@@ -293,14 +293,12 @@
 
   <dialog id="dlgAlgo" style="--w:900px"><div class="dlg-head"><h2 data-i18n="algorithms"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
     <div class="dlg-body"><div id="flow" class="flow"></div><div id="flowNow" class="flow-now" aria-live="polite"><b></b><p></p><small></small></div>
-      <div id="algoCompare" class="algo-compare hidden"></div>
       <details class="flow-more"><summary data-i18n="flow_details"></summary><ol id="route" class="route"></ol></details>
       <details><summary data-i18n="when_algos"></summary><div id="algoList" class="field"></div><span class="count" id="algoRule"></span></details></div></dialog>
 
   <dialog id="dlgChart" style="--w:960px"><div class="dlg-head"><h2 data-i18n="chart_title"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
     <div class="dlg-body">
       <div class="bar-row">
-        <span class="count" data-i18n="chart_hint"></span>
         <div class="grow"></div>
         <span id="chartWindows" class="chips"><button class="om-btn active" type="button" onclick="setChartWindow(0, this)" data-i18n="win_all"></button><button class="om-btn" type="button" onclick="setChartWindow(15, this)">15 s</button><button class="om-btn" type="button" onclick="setChartWindow(5, this)">5 s</button></span>
       </div>
@@ -308,9 +306,11 @@
       <ul class="chart-legend">
         <li><i class="lg-line"></i><span data-i18n="lg_line"></span></li>
         <li><i class="lg-dot good"></i><span data-i18n="lg_down"></span></li>
+        <li><i class="lg-test ok">✓</i><span data-i18n="lg_test_ok"></span></li>
+        <li><i class="lg-test bad">✕</i><span data-i18n="lg_test_bad"></span></li>
         <li><i class="lg-dot warn"></i><span data-i18n="lg_up"></span></li>
-        <li><i class="lg-band"></i><span data-i18n="lg_band"></span></li>
       </ul>
+      <p class="chart-note" data-i18n="chart_hint"></p>
       <div class="kpis">
         <div><span data-i18n="area_now"></span><b id="chartArea">—</b></div><div><span data-i18n="gain_lbl"></span><b id="chartGain">—</b></div><div><span data-i18n="ser_evals"></span><b id="geekAttemptsTxt">—</b></div><div><span data-i18n="idle_time_lbl"></span><b id="stagTxt">—</b></div>
       </div>

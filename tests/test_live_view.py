@@ -37,3 +37,22 @@ def test_memory_of_the_computer_and_of_the_app() -> None:
     got = client.get("/api/telemetry").json()
     assert 0 < got["ram_percent"] <= 100
     assert 0 < got["ram_app_gb"] < got["ram_total_gb"]
+
+
+def test_the_race_knows_every_way_and_the_tests_in_the_game() -> None:
+    """The Algorithms window races the ways of building; the chart marks every layout measured in Factorio (1.0.1)."""
+    sim, module = _search()
+    w, h = module.tile_width, module.tile_height
+    cells = module.model_copy(update={"variant_id": "cells", "strategy_tag": "auto|cells|med|s4"})
+    shape = module.model_copy(update={"variant_id": "shape", "strategy_tag": "auto|bare|med|s4", "tile_width": w - 1})
+    block = module.model_copy(update={"variant_id": "block", "strategy_tag": "compact|vlsi_2d|sub|s4", "tile_width": w + 2})
+    parts = cells.model_copy(update={"variant_id": "parts", "tile_width": w + 9})
+    with sim.lock:
+        sim.note_ways({"cells": cells, "whole": shape, "block": block, "parts": parts})
+    assert sim.ways == {"cells": w * h, "whole": (w - 1) * h, "block": (w + 2) * h, "parts": (w + 9) * h}
+    sim.note_test(module.area, 0.8, 1.0, False)
+    sim.note_test(module.area + 50, 1.02, 1.0, True)
+    got = client.get("/api/sim/live").json()
+    assert got["ways"]["whole"] == (w - 1) * h
+    assert [(x["area"], x["ok"]) for x in got["tests"]] == [(module.area, False), (module.area + 50, True)]
+    assert got["tests"][0]["real"] == 0.8 and got["tests"][0]["goal"] == 1.0

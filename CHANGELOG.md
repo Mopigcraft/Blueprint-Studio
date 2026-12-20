@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.1]
+- Algorithms: four stations on a belt (count the machines, the ways race, the smallest wins, the test in Factorio) and a race of the ways of building, one bar per way, the shortest wins.
+- Progress chart: every test in Factorio is a mark (tick or cross), the end names the result and whether the game confirmed it, a note says why the line can go up.
+
 ## [1.0.0]
 The first public release.
 

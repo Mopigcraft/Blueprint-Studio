@@ -170,7 +170,6 @@ function renderAlgorithms() {
   el("btnAlgo").classList.toggle("running", !!now);
   el("btnAlgo").replaceChildren(...(now ? [t("working"), algoLabel(now.name)] : [t("algorithms")]));
   if (!el("dlgAlgo").open) return;
-  renderCompare(runs);
   if (typeof renderFlow === "function") renderFlow();
   renderRoute();
   const top = currentSim && currentSim.variants && currentSim.variants[0];
@@ -188,29 +187,6 @@ function renderAlgorithms() {
     add(row, "p", "when", t(`when_${name}`).replace(/\{(\w+)\}/g, num));
     if (run && run.note) add(row, "p", "", t(`n_${run.note}`));
     if (run && run.best_area && currentSim.status !== "running" && top && top.algorithm === name) add(row, "p", "won", t("winner"));
-    return row;
-  }));
-}
-// Which method gave how many tiles: the shortest bar won. A winner measured in the game says so.
-function renderCompare(runs) {
-  const box = el("algoCompare"), done = runs.filter(r => r.best_area > 0);
-  box.classList.toggle("hidden", !done.length);
-  if (!done.length) return;
-  const most = Math.max(...done.map(r => r.best_area)), top = currentSim.variants && currentSim.variants[0];
-  const won = currentSim.status !== "running" && top ? top.algorithm : "";
-  const real = top && (top.real_items_per_sec ?? null);
-  const head = document.createElement("b"); head.textContent = t("cmp_title");
-  box.replaceChildren(head, ...done.sort((a, b) => a.best_area - b.best_area).map(r => {
-    const row = document.createElement("div"); row.className = `cmp${r.name === won ? " won" : ""}`;
-    const bar = document.createElement("i"); bar.style.width = `${(r.best_area / most) * 100}%`;
-    const size = document.createElement("span"); size.textContent = `${fieldsOf(r.best_area)}, ${fmtNum(r.seconds, 0)} s`;
-    row.append(algoLabel(r.name), size, bar);
-    if (r.name === won) {
-      const seal = document.createElement("span");
-      seal.className = real != null ? "seal ok" : "seal guess";
-      seal.textContent = real != null ? `${t("seal_ok")} ${fmtNum(real, 2)}/s` : t("cmp_won");
-      row.append(seal);
-    }
     return row;
   }));
 }
@@ -978,7 +954,8 @@ function drawGeekChart(sim) {
   }
 
   // Compute time window [tStart, tEnd] — strictly clamped to [0, fullMaxT] so zoom/pan NEVER vanishes or collapses!
-  const lastHistT = allHist[allHist.length - 1].t;
+  // The time runs to the last test in the game too: it comes after the last change of the line
+  const lastHistT = Math.max(allHist[allHist.length - 1].t, ...(sim.tests || []).map(x => x.t));
   const fullMaxT = Math.max(0.5, lastHistT, isRunning ? liveNowT : 0);
   const effWin = (chartWinSec > 0 && chartWinSec < fullMaxT * 0.99) ? Math.max(0.5, chartWinSec) : fullMaxT;
   let tEnd = chartPanEnd !== null ? Math.min(fullMaxT, Math.max(effWin, chartPanEnd)) : fullMaxT;
@@ -994,7 +971,8 @@ function drawGeekChart(sim) {
   const vis = inside.slice(Math.max(0, before)).map(p => (latest = Math.max(latest, p.t), p.t < latest ? {...p, t: latest} : p));
   svg._fullMaxT = fullMaxT;
 
-  const sizes = vis.map(p => p.area);
+  const tests = (sim.tests || []).filter(x => x.area > 0 && x.t >= tStart - 0.05 && x.t <= tEnd + 0.05);
+  const sizes = [...vis.map(p => p.area), ...tests.map(x => x.area)];
   const low = Math.min(...sizes), high = Math.max(...sizes), room = Math.max(4, (high - low) * 0.16, low * 0.01);
   // Round values on the scale (100, 150, 200), and the line kept off the edges, so its first and last points stand free
   const raw = (high - low + 2 * room) / 3, pow = 10 ** Math.floor(Math.log10(raw)), f = raw / pow;
@@ -1012,48 +990,38 @@ function drawGeekChart(sim) {
     tx.textContent = str; svg.append(tx); return tx;
   };
 
-  // 1. Steps of the work as bands behind the line
-  const bands = [];
-  for (const p of allHist) {
-    if (!p.step) continue;
-    const last = bands[bands.length - 1];
-    if (!last || last.step !== p.step) { if (last) last.to = p.t; bands.push({step: p.step, from: p.t, to: p.t}); } else last.to = p.t;
-  }
-  if (bands.length) { bands[0].from = 0; bands[bands.length - 1].to = fullMaxT; }
-  const tint = {parts: "#c9a2ff", join: "#6db0ff", rows: "#f0b866", block: "#6db0ff", cells: "#c9a2ff", puzzle: "#6db0ff", tighten: "#7fd19b", modules: "#f0b866", test: "#a3b0c2"};
-  for (const b of bands) {
-    const x1 = Math.max(padL, px(b.from)), x2 = Math.min(padL + cw, px(b.to));
-    if (x2 - x1 < 1) continue;
-    plot.append(svgEl("rect", {x: x1, y: padT, width: x2 - x1, height: ch, fill: tint[b.step] || "#a3b0c2", opacity: 0.07}));
-    if (x1 > padL + 1) plot.append(svgEl("line", {x1, y1: padT, x2: x1, y2: padT + ch, stroke: tint[b.step] || "#a3b0c2", opacity: 0.35}));  // not over the edge
-  }
+  // 1. Hairlines of the scale
   for (let a = minA; a <= maxA + step / 2; a += step) {
     const gy = py(a);
     svg.append(svgEl("line", {x1: padL, y1: gy, x2: W - padR, y2: gy, stroke: a === minA ? "#344255" : "#283342", "stroke-width": 1}));
   }
   const marks = svgEl("g", {});  // points are not cut by the edge of the chart
   svg.append(defs, plot);
-  for (const b of bands) {
-    const x1 = Math.max(padL, px(b.from)), x2 = Math.min(padL + cw, px(b.to)), name = t(`r_${b.step}`);
-    if (x2 - x1 > name.length * 7 + 8) addTxt(x1 + 6, padT - 8, name, tint[b.step] || "#a3b0c2");
-  }
 
   // 2. The scale: tiles on the left, time below
   for (let a = minA; a <= maxA + step / 2; a += step) addTxt(padL - 8, py(a) + 4, fmtNum(a), "#a3b0c2", "end");
   addTxt(padL, H - 6, `${fmtNum(tStart, 0)} s`, "#a3b0c2");
   addTxt(padL + cw, H - 6, `${fmtNum(tEnd, 0)} s`, "#a3b0c2", "end");
 
-  // 3. Area of the best layout
+  // 3. Area of the smallest sketch: blue until a test in the game says more
   let d = "";
   vis.forEach((p, i) => { d += i ? ` H ${px(p.t).toFixed(1)} V ${py(p.area).toFixed(1)}` : `M ${px(p.t).toFixed(1)} ${py(p.area).toFixed(1)}`; });
-  const last = vis[vis.length - 1], tipX = px(isRunning && chartPanEnd === null ? Math.max(last.t, liveNowT) : last.t), tipY = py(last.area);
+  // the line runs on to now, or after the search to its last test in the game
+  const last = vis[vis.length - 1], tipX = px(isRunning && chartPanEnd === null ? Math.max(last.t, liveNowT) : Math.min(tEnd, Math.max(last.t, lastHistT))), tipY = py(last.area);
   d += ` H ${tipX.toFixed(1)}`;
-  plot.append(svgEl("path", {d: `${d} V ${padT + ch} H ${px(vis[0].t).toFixed(1)} Z`, fill: "#7fd19b", opacity: 0.09}));
-  plot.append(svgEl("path", {d, fill: "none", stroke: "#7fd19b", "stroke-width": 2.2, "stroke-linejoin": "round"}));
+  plot.append(svgEl("path", {d: `${d} V ${padT + ch} H ${px(vis[0].t).toFixed(1)} Z`, fill: "#6db0ff", opacity: 0.08}));
+  plot.append(svgEl("path", {d, fill: "none", stroke: "#6db0ff", "stroke-width": 2.2, "stroke-linejoin": "round"}));
 
   // 4. Every jump is a dot; what made it is told under the pointer
   const jumps = vis.slice(1).map((p, i) => ({p, from: vis[i].area, diff: p.area - vis[i].area})).filter(j => j.diff && j.p.t >= tStart);
-  for (const j of jumps) marks.append(svgEl("circle", {cx: px(j.p.t), cy: py(j.p.area), r: 3.6, fill: j.diff < 0 ? "#7fd19b" : "#f0b866", stroke: "#0d1117", "stroke-width": 1.4}));
+  for (const j of jumps) marks.append(svgEl("circle", {cx: px(j.p.t), cy: py(j.p.area), r: 3.6, fill: j.diff < 0 ? "#6db0ff" : "#f0b866", stroke: "#0d1117", "stroke-width": 1.4}));
+  // Every layout measured in Factorio: a tick when it made its rate, a cross when it made too little
+  for (const x of tests) {
+    const g = svgEl("g", {transform: `translate(${px(x.t).toFixed(1)} ${py(x.area).toFixed(1)})`});
+    g.append(svgEl("circle", {r: 7.5, fill: x.ok ? "#7fd19b" : "#f0b866", stroke: "#0d1117", "stroke-width": 1.6}),
+      svgEl("path", {d: x.ok ? "M-3.4 0.2l2.3 2.4 4.5-5" : "M-2.8-2.8l5.6 5.6M2.8-2.8l-5.6 5.6", fill: "none", stroke: "#0c1a2b", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round"}));
+    marks.append(g);
+  }
   // A jump up says why: the smallest sketch made too little in the game, so a bigger layout that works took its place
   const up = jumps.filter(j => j.diff > 0).pop();
   if (up) {
@@ -1065,8 +1033,17 @@ function drawGeekChart(sim) {
     lbl.textContent = `${txt} (+${fmtNum(up.diff)})`;
     marks.append(lbl);
   }
-  if (isRunning) marks.append(svgEl("circle", {cx: tipX, cy: tipY, r: 5 + 2 * Math.sin(performance.now() / 220), fill: "#7fd19b", opacity: 0.25}));
+  if (isRunning) marks.append(svgEl("circle", {cx: tipX, cy: tipY, r: 5 + 2 * Math.sin(performance.now() / 220), fill: "#6db0ff", opacity: 0.25}));
   marks.append(svgEl("circle", {cx: tipX, cy: tipY, r: 4, fill: "#e6ebf2", stroke: "#0d1117", "stroke-width": 1.4}));
+  // The end of the search: what won, and whether the game has confirmed it
+  const top = !isRunning && sim.status !== "verifying" && sim.variants && sim.variants[0];
+  if (top && chartPanEnd === null) {
+    const proven = top.real_items_per_sec != null;
+    const below = tipY + 22 < padT + ch - 2;  // under the end of the line, where the jumps above it do not reach
+    const lbl = svgEl("text", {x: tipX - 10, y: below ? tipY + 22 : Math.max(padT + 12, tipY - 12), fill: proven ? "#7fd19b" : "#e6ebf2", "font-size": 12.5, "font-weight": 600, "text-anchor": "end"});
+    lbl.textContent = fill(t(proven ? "c_result_ok" : "c_result"), {a: fieldsOf(top.area)});
+    marks.append(lbl);
+  }
   svg.append(marks);
 
   // 5. The pointer: a line through the whole chart and what was true at that moment
@@ -1084,7 +1061,9 @@ function drawGeekChart(sim) {
     mark(chartHoverT, "#a3b0c2");
     plot.append(svgEl("circle", {cx: px(chartHoverT), cy: py(p.area), r: 4.5, fill: "#e6ebf2", stroke: "#0d1117", "stroke-width": 1.5}));
     const tries = p.evals ? `\n${fmtCount(p.evals)} ${t("c_tries")}${speed > 0 ? `, ${fmtCount(speed)} ${t("c_tries")}/s` : ""}` : "";
-    tip.textContent = `${fmtNum(chartHoverT, 1)} s, ${fieldsOf(p.area)}${who ? `, ${who}` : ""}${jump ? `\n${t("c_change")} ${jump < 0 ? "−" : "+"}${fmtNum(Math.abs(jump))}` : ""}${tries}`;
+    const near = (sim.tests || []).filter(x => Math.abs(x.t - chartHoverT) <= tSpan * 0.015);
+    const tested = near.map(x => `\n${fill(t(x.ok ? "c_test_ok" : "c_test_bad"), {a: fieldsOf(x.area), r: fmtNum(x.real, 2), g: fmtNum(x.goal, 2)})}`).join("");
+    tip.textContent = `${fmtNum(chartHoverT, 1)} s, ${fieldsOf(p.area)}${who ? `, ${who}` : ""}${jump ? `\n${t("c_change")} ${jump < 0 ? "−" : "+"}${fmtNum(Math.abs(jump))}` : ""}${tries}${tested}`;
     tip.style.display = "block";
     const x = px(chartHoverT), wide = tip.offsetWidth;
     tip.style.transform = `translateX(${Math.round(x + wide + 18 > W ? x - wide - 12 : x + 12)}px)`;

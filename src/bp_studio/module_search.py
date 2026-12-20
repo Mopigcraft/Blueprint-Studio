@@ -179,6 +179,7 @@ class ModuleSearch(SearchBase):
             return
         top = vs[0]
         sim.note_areas(vs)
+        sim.note_ways(best_map)
         sim.elapsed_sec = round(time.perf_counter() - sim.started_at, 2)
         sim.best_eff = top.score_breakdown.efficiency if top.score_breakdown else 0.0
         sim.best_area = top.area
@@ -570,6 +571,9 @@ class ModuleSearch(SearchBase):
         for v in tried:
             v.real_items_per_sec = real.get(v.variant_id)
         target = cfg.target_items_per_sec
+        for v in tried:
+            rate = real.get(v.variant_id, 0.0)
+            sim.note_test(v.area, rate, min(target, v.items_per_sec), reaches_rate(rate, min(target, v.items_per_sec)))
         options: list[tuple[int, BlueprintVariant, int]] = []  # area, puzzle, number of modules
         for v in tried:
             rate = real.get(v.variant_id, 0.0)

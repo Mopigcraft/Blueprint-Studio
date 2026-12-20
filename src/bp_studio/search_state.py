@@ -250,6 +250,8 @@ class ContinuousSimJob:
         self.algorithms: dict[Algorithm, AlgorithmRun] = {"block": AlgorithmRun(), "puzzle": AlgorithmRun(), "rows": AlgorithmRun()}
         self.working: Algorithm | None = None
         self._working_since = 0.0
+        self.ways: dict[str, int] = {}  # the smallest layout of every way of building (whole, cells, block, rows, parts) at the moment
+        self.tests: list[dict[str, Any]] = []  # every layout measured in Factorio: when, how big, what it made and what it had to make
 
     def begin(self, name: Algorithm) -> None:
         with self.lock:
@@ -278,6 +280,29 @@ class ContinuousSimJob:
         with self.lock:
             for name, run in self.algorithms.items():
                 run.best_area = areas.get(name, 0)
+
+    def note_ways(self, best: dict[str, BlueprintVariant]) -> None:
+        """The smallest layout of every way of building, for the race in the Algorithms window. Call it with `lock` held."""
+        ways: dict[str, int] = {}
+        for key, v in best.items():
+            if v.items_per_sec <= 0 or v.flow_problems:
+                continue
+            way = (
+                "whole" if (v.strategy_tag or "").split("|")[1:2] == ["bare"]
+                else "parts" if key == "parts"
+                else "rows" if key == "long_rows" or v.algorithm == "rows"
+                else "block" if v.algorithm == "block"
+                else "cells"
+            )
+            ways[way] = min(v.area, ways.get(way, v.area))
+        self.ways = ways
+
+    def note_test(self, area: int, real: float, goal: float, ok: bool) -> None:
+        """A layout was measured in Factorio: the chart shows it as a mark, passed or not."""
+        with self.lock:
+            t = round(time.perf_counter() - self.started_at, 2)
+            self.tests.append({"t": t, "area": area, "real": round(real, 3), "goal": round(goal, 3), "ok": ok})
+            del self.tests[:-40]
 
     def keep(self, name: str, v: BlueprintVariant | None) -> None:
         """Keep this layout, so that it can be looked at after later steps have changed it."""

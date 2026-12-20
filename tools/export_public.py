@@ -40,7 +40,7 @@ def _people(dst: Path) -> None:
 
 
 def _copy(src: Path, dst: Path) -> None:
-    if any(part in SKIP_PARTS for part in src.parts) or src.suffix in SKIP_SUFFIXES:
+    if any(part in SKIP_PARTS or part.endswith(".egg-info") for part in src.parts) or src.suffix in SKIP_SUFFIXES:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dst)

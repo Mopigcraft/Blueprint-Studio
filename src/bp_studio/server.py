@@ -546,6 +546,8 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         "history": hist,
         "event_log": logs,
         "book": sim.book,
+        "ways": dict(sim.ways),
+        "tests": list(sim.tests),
         "telemetry": read_telemetry(active_workers=SESSION_MANAGER.active_workers()),
     }
 

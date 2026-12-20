@@ -1,153 +1,179 @@
-// How the search works, as a picture (4.14.8): every step is a machine, the steps are joined by belts, and items ride
-// the belt into the step that works now. Parallel ways (the whole factory at once, cells and a puzzle, long rows, parts
-// of a very big factory) meet where the smallest layout wins, and that one goes to the test in Factorio.
-// Built once; every poll only changes classes and texts, so the animation runs on without restarting.
+// How the search works, as a picture (1.0.1). Four stations on a belt: count the machines, the ways of building race each
+// other, the smallest one wins, the test in Factorio. Below them the race itself: a lane for every way of building, its
+// bar as long as its smallest layout, so the shortest bar wins. Built once per language; every poll only changes classes,
+// widths and texts, so the animations run on without restarting.
 
-const FLOW_W = 900, FLOW_H = 440;
-const FLOW_NODES = {
-  plan: [56, 225],
-  block: [360, 34], whole: [360, 124],
-  cells: [190, 225], puzzle: [320, 225], tighten: [450, 225], modules: [580, 225],
-  rows: [400, 305],
-  parts: [320, 377], join: [480, 377],
-  pick: [715, 225], test: [845, 225],
+const FL_STATIONS = ["plan", "race", "pick", "test"];
+const FL_WAYS = {  // way of building: its steps in the search
+  whole: ["whole"], cells: ["cells", "puzzle", "tighten", "modules"], block: ["block"], rows: ["rows"], parts: ["parts", "join"],
 };
-const FLOW_EDGES = [
-  ["plan", "block"], ["plan", "cells"], ["cells", "puzzle"], ["puzzle", "tighten"], ["tighten", "modules"], ["modules", "pick"],
-  ["block", "pick"], ["plan", "whole"], ["whole", "pick"], ["plan", "rows"], ["rows", "pick"], ["plan", "parts"], ["parts", "join"], ["join", "pick"], ["pick", "test"],
-];
+const FL_ALGO = {cells: "puzzle", block: "block", rows: "rows"};  // a way left out says why through its algorithm
 // Small pictures on a 24-tile grid, in the line style of the page
-const FLOW_ICONS = {
+const FL_ICONS = {
   plan: "M7 4h10v16H7zM10 8h4M10 12h4M10 16h2",
-  block: "M5 5h14v14H5z",
-  whole: "M4 5h16M4 19h16M6 9h4v6H6zM14 9h4v6h-4z",
-  cells: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
-  puzzle: "M4 4h7v3a2 2 0 1 0 0 4v2H4zM13 4h7v9h-3a2 2 0 1 0-4 0zM4 15h9v5H4zM15 15h5v5h-5z",
-  tighten: "M3 12h6M6 9l3 3-3 3M21 12h-6M18 9l-3 3 3 3M12 4v16",
-  modules: "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4",
-  rows: "M4 5h16v3H4zM4 10.5h16v3H4zM4 16h16v3H4z",
-  parts: "M4 4h7v16H4zM13 4h7v7h-7zM13 13h7v7h-7z",
-  join: "M4 6h6l4 6-4 6H4M14 12h6M17 9l3 3-3 3",
+  race: "M4 6h10M4 12h14M4 18h7M20 3v18",
   pick: "M8 4h8v5a4 4 0 0 1-8 0zM6 5H4a3 3 0 0 0 4 4M18 5h2a3 3 0 0 1-4 4M12 13v4M8 20h8",
   test: "M9 4h6M10 4v6l-5 9h14l-5-9V4M8 15h8",
+  whole: "M4 5h16M4 19h16M6 9h4v6H6zM14 9h4v6h-4z",
+  cells: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  block: "M5 5h14v14H5z",
+  rows: "M4 5h16v3H4zM4 10.5h16v3H4zM4 16h16v3H4z",
+  parts: "M4 4h7v16H4zM13 4h7v7h-7zM13 13h7v7h-7z",
 };
-const FLOW_R = 22;
-
-function flowPath(a, b) {
-  const [x1, y1] = FLOW_NODES[a], [x2, y2] = FLOW_NODES[b];
-  const sx = x1 + FLOW_R, ex = x2 - FLOW_R, mx = (sx + ex) / 2;
-  return y1 === y2 ? `M${sx} ${y1}H${ex}` : `M${sx} ${y1}C${mx} ${y1} ${mx} ${y2} ${ex} ${y2}`;
-}
-
-// A long name on two lines, split at the space nearest its middle
-function flowLines(text) {
-  if (text.length <= 12 || !text.includes(" ")) return [text];
-  const mid = text.length / 2;
-  let at = -1;
-  for (let i = 0; i < text.length; i++) if (text[i] === " " && (at < 0 || Math.abs(i - mid) < Math.abs(at - mid))) at = i;
-  return [text.slice(0, at), text.slice(at + 1)];
-}
+const flIcon = name => {
+  const svg = svgEl("svg", {viewBox: "0 0 24 24", class: "fl-ico", "aria-hidden": "true"});
+  svg.append(svgEl("path", {d: FL_ICONS[name]}));
+  return svg;
+};
+const flMake = (tag, cls, text) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
 
 function buildFlow() {
   const box = el("flow");
   if (box.dataset.built === currentLang) return;
   box.dataset.built = currentLang;
-  const svg = svgEl("svg", {viewBox: `0 0 ${FLOW_W} ${FLOW_H}`, class: "flow-svg", role: "img"});
-  svg.setAttribute("aria-label", t("flow_aria"));
-  const edges = svgEl("g", {class: "f-edges"});
-  for (const [a, b] of FLOW_EDGES) {
-    const g = svgEl("g", {class: "f-edge", "data-a": a, "data-b": b});
-    const d = flowPath(a, b);
-    g.append(svgEl("path", {d, class: "f-bed"}), svgEl("path", {d, class: "f-belt"}));
-    // three items riding the belt; they show only while the step at its end works
-    for (let k = 0; k < 3; k++) {
-      const item = svgEl("rect", {x: -3.5, y: -3.5, width: 7, height: 7, rx: 1.5, class: "f-item"});
-      const move = svgEl("animateMotion", {dur: "1.8s", repeatCount: "indefinite", begin: `${-k * 0.6}s`, path: d, rotate: "auto"});
-      item.append(move);
-      g.append(item);
+  const line = flMake("ol", "fl-line");
+  line.setAttribute("aria-label", t("fl_aria"));
+  FL_STATIONS.forEach((name, i) => {
+    if (i) {  // the belt into this station: items ride on it while the station works
+      const belt = flMake("li", "fl-belt");
+      belt.setAttribute("aria-hidden", "true");
+      belt.dataset.to = name;
+      for (let k = 0; k < 3; k++) belt.append(flMake("i"));
+      line.append(belt);
     }
-    edges.append(g);
+    const st = flMake("li", "fl-st");
+    st.dataset.name = name;
+    const badge = flMake("span", "fl-badge");
+    const tick = svgEl("svg", {viewBox: "0 0 24 24", class: "fl-tick", "aria-hidden": "true"});
+    tick.append(svgEl("path", {d: "M6 12.5l4 4 8-9"}));
+    badge.append(flIcon(name), tick);
+    st.append(badge, flMake("b", "fl-name", t(`st_${name}`)), flMake("small", "fl-say", ""));
+    line.append(st);
+  });
+  const race = flMake("section", "fl-race");
+  race.append(flMake("h3", "fl-race-head", t("race_title")));
+  const lanes = flMake("div", "fl-lanes");
+  for (const way of Object.keys(FL_WAYS)) {
+    const lane = flMake("div", "fl-lane");
+    lane.dataset.way = way;
+    const who = flMake("div", "fl-who");
+    who.append(flIcon(way), flMake("b", "", t(`way_${way}`)), flMake("small", "", t(`wd_${way}`)));
+    const track = flMake("div", "fl-track");
+    track.append(flMake("i", "fl-bar"));
+    lane.append(who, track, flMake("span", "fl-val"), flMake("span", "fl-tag"));
+    lanes.append(lane);
   }
-  const nodes = svgEl("g", {class: "f-nodes"});
-  for (const [name, [x, y]] of Object.entries(FLOW_NODES)) {
-    const g = svgEl("g", {class: "f-node", "data-name": name, transform: `translate(${x} ${y})`});
-    g.append(svgEl("circle", {r: FLOW_R + 7, class: "f-halo"}), svgEl("circle", {r: FLOW_R, class: "f-body"}));
-    const icon = svgEl("path", {d: FLOW_ICONS[name], class: "f-icon", transform: "translate(-12 -12)"});
-    const tick = svgEl("path", {d: "M-6 0l4 4 8-9", class: "f-tick"});
-    const label = svgEl("text", {y: FLOW_R + 17, class: "f-label"});
-    flowLines(name === "pick" ? t("flow_pick") : t(`r_${name}`)).forEach((line, k) => {
-      const span = svgEl("tspan", {x: 0, dy: k ? 14 : 0});
-      span.textContent = line;
-      label.append(span);
-    });
-    const time = svgEl("text", {y: -FLOW_R - 9, class: "f-time"});
-    g.append(icon, tick, label, time);
-    const title = svgEl("title", {});
-    title.textContent = name === "pick" ? t("flow_pick_d") : t(`rd_${name}`);
-    g.append(title);
-    nodes.append(g);
-  }
-  // the other ways, named left of where they start (the cells and the puzzle are the main line)
-  const lanes = svgEl("g", {class: "f-lanes"});
-  for (const [key, node] of [["flow_lane_whole", "block"], ["flow_lane_parts", "parts"]]) {
-    const [x, y] = FLOW_NODES[node];
-    const tx = svgEl("text", {x: x - FLOW_R - 12, y: y + 4, class: "f-lane", "text-anchor": "end"});
-    tx.textContent = t(key);
-    lanes.append(tx);
-  }
-  svg.append(edges, lanes, nodes);
-  box.replaceChildren(svg);
+  race.append(lanes, flMake("p", "fl-skipped"));
+  box.replaceChildren(line, race);
 }
 
-// States from the search: waiting, running, done, skipped. "pick" is done once the test starts or the search ends.
+// The way of building a layout comes from: a shape people build, one block, long rows or cells in a puzzle
+function flWayOf(v, ways) {
+  if (!v) return "";
+  if ((v.strategy_tag || "").split("|")[1] === "bare") return "whole";
+  if (v.algorithm === "block" || v.algorithm === "rows") return v.algorithm;
+  return ways.parts === v.area ? "parts" : "cells";
+}
+
 function renderFlow() {
   buildFlow();
-  const steps = (currentSim && currentSim.steps) || [];
+  const sim = currentSim, steps = (sim && sim.steps) || [];
   const by = Object.fromEntries(steps.map(x => [x.name, x]));
-  const ended = currentSim && currentSim.status && currentSim.status !== "running";
-  const test = by.test;
-  const pickState = test && test.state !== "waiting" ? "done" : ended ? "done" : by.modules && by.modules.state === "done" ? "running" : "waiting";
-  const state = name => name === "pick" ? (steps.length ? pickState : "idle") : by[name] ? by[name].state : (steps.length ? "skipped" : "idle");
-  // Once a layout has won, its way lights up and the ways that lost step back
-  const top = currentSim && currentSim.variants && currentSim.variants[0];
-  // a shape people build ("bare") counts as a puzzle cell in the ranking, but here it has its own way
-  const shape = top && (top.strategy_tag || "").split("|")[1] === "bare";
-  const way = !top || (!ended && !(test && test.state !== "waiting")) ? null
-    : shape ? ["plan", "whole", "pick", "test"]
-    : top.algorithm === "block" ? ["plan", "block", "pick", "test"]
-    : top.algorithm === "rows" ? ["plan", "rows", "pick", "test"]
-    : by.parts && by.parts.state === "done" ? ["plan", "parts", "join", "pick", "test"]
-    : ["plan", "cells", "puzzle", "tighten", "modules", "pick", "test"];
-  const onWay = (a, b) => way && way.includes(a) && way.includes(b) && way.indexOf(b) === way.indexOf(a) + 1;
+  const started = steps.length > 0;
+  const ended = started && !!sim.status && sim.status !== "running" && sim.status !== "verifying";
+  const ways = (sim && sim.ways) || {}, tests = (sim && sim.tests) || [];
+  const algos = Object.fromEntries(((sim && sim.algorithms) || []).map(a => [a.name, a]));
+  const top = sim && sim.variants && sim.variants[0];
+  const goal = (sim && sim.target_items_per_sec) || 0;
+
+  // Every way: running while one of its steps works; done once one of them is done; left out when none of them ran
+  // before the race was over (the test in the game starts once it is)
+  const testing = by.test && by.test.state === "running";
+  const over = ended || testing || (by.test && by.test.state === "done");
+  const wayState = way => {
+    const own = FL_WAYS[way].map(n => by[n]).filter(Boolean);
+    if (!started) return "idle";
+    if (own.some(x => x.state === "running")) return "running";
+    if (own.some(x => x.state === "done")) return "done";
+    return !own.length || over || own.every(x => x.state === "skipped") ? "skipped" : "waiting";
+  };
+  const states = Object.fromEntries(Object.keys(FL_WAYS).map(w => [w, wayState(w)]));
+  // separate parts are only for huge factories: they count once they run
+  const racing = Object.keys(FL_WAYS).filter(w => states[w] !== "skipped" && (w !== "parts" || states[w] === "running" || states[w] === "done"));
+  const sizes = racing.map(w => ways[w] || 0).filter(a => a > 0);
+  const most = Math.max(1, ...sizes), least = sizes.length ? Math.min(...sizes) : 0;
+  const raceOn = racing.some(w => states[w] === "running");
+  const raceDone = started && !raceOn && over;
+  const winWay = ended && top ? flWayOf(top, ways) : "";
+
+  // 1. The four stations and the belts between them
+  const real = top && top.real_items_per_sec != null ? top.real_items_per_sec : null;
+  const lastTest = tests[tests.length - 1];
+  const rate = (r, g) => fill(t("st_test_s"), {r: fmtNum(r, 2), g: fmtNum(g, 2)});
+  const st = {plan: "idle", race: "idle", pick: "idle", test: "idle"}, say = {plan: "", race: "", pick: "", test: ""};
+  if (started) {
+    st.plan = by.plan ? by.plan.state : "done";
+    const n = by.plan && by.plan.detail && by.plan.detail.machines;
+    say.plan = n ? fill(t("st_plan_s"), {n: fmtNum(n)}) : "";
+    st.race = raceOn ? "running" : raceDone ? "done" : "waiting";
+    say.race = fill(t("st_race_s"), {k: racing.filter(w => states[w] === "done").length, n: racing.length});
+    st.pick = raceDone && top ? "done" : least ? "live" : "waiting";
+    say.pick = raceDone && top ? fieldsOf(top.area) : least ? fill(t("st_pick_s"), {a: fieldsOf(least)}) : "";
+    if (testing) { st.test = "running"; say.test = t("st_test_run"); }
+    else if (ended && real !== null) { st.test = real >= goal * 0.97 ? "done" : "bad"; say.test = rate(real, goal); }
+    else if (lastTest) { st.test = "live"; say.test = `${lastTest.ok ? "✓" : "✕"} ${rate(lastTest.real, lastTest.goal)}`; }
+    else if (ended) { st.test = "skipped"; say.test = t("st_test_off"); }
+    else st.test = "waiting";
+  }
   const box = el("flow");
-  box.classList.toggle("has-winner", !!way);
-  for (const g of box.querySelectorAll(".f-node")) {
-    const name = g.dataset.name, s = state(name);
-    g.setAttribute("class", `f-node ${s}${way ? (way.includes(name) ? " won" : " lost") : ""}`);
-    const x = by[name];
-    g.querySelector(".f-time").textContent = x && (x.state === "running" || x.state === "done") && x.seconds >= 0.5 ? `${fmtNum(x.seconds, 0)} s` : "";
+  for (const node of box.querySelectorAll(".fl-st")) {
+    const name = node.dataset.name;
+    node.className = `fl-st ${st[name]}`;
+    node.querySelector(".fl-say").textContent = say[name];
   }
-  for (const g of box.querySelectorAll(".f-edge")) {
-    const a = state(g.dataset.a), b = state(g.dataset.b);
-    const live = b === "running" && (a === "done" || a === "running");
-    const used = a === "done" && (b === "done" || b === "running");
-    const won = onWay(g.dataset.a, g.dataset.b);
-    g.setAttribute("class", `f-edge${live ? " live" : used ? " used" : ""}${a === "skipped" || b === "skipped" ? " skipped" : ""}${way ? (won ? " won" : " lost") : ""}`);
+  for (const belt of box.querySelectorAll(".fl-belt")) {
+    const s = st[belt.dataset.to];
+    belt.className = `fl-belt${s === "running" ? " live" : s === "done" || s === "bad" ? " used" : ""}`;
   }
-  // In words: what works now, what it has done so far
+
+  // 2. The race: one lane for every way that runs or ran, the shortest bar leads
+  for (const lane of box.querySelectorAll(".fl-lane")) {
+    const w = lane.dataset.way, s = states[w], a = ways[w] || 0;
+    const lead = a > 0 && a === least && !ended, won = w === winWay, lost = ended && !won;
+    const none = s === "done" && !a;  // it ended without a working layout
+    lane.className = `fl-lane ${s}${a ? " has" : ""}${lead ? " lead" : ""}${won ? " won" : ""}${lost || none ? " lost" : ""}`;
+    lane.hidden = started ? !racing.includes(w) : w === "parts";
+    lane.querySelector(".fl-bar").style.width = a ? `${Math.max(4, (a / most) * 100)}%` : s === "running" ? "100%" : "0%";
+    lane.querySelector(".fl-val").textContent = a ? fieldsOf(a) : "";
+    lane.querySelector(".fl-tag").textContent = won ? t("race_won") : lead ? t("race_lead") : s === "running" ? t("race_search")
+      : s === "waiting" ? t("race_wait") : none ? t("race_none") : "";
+  }
+  const left = started ? Object.keys(FL_WAYS).filter(w => states[w] === "skipped" && (w !== "parts" || algos.parts)) : [];
+  const skipped = box.querySelector(".fl-skipped");
+  skipped.textContent = left.length ? fill(t("race_skipped"), {w: left.map(w => t(`way_${w}`)).join(", ")}) : "";
+  skipped.title = left.map(w => {
+    const note = FL_ALGO[w] && algos[FL_ALGO[w]] && algos[FL_ALGO[w]].note;
+    return note ? `${t(`way_${w}`)}: ${t(`n_${note}`)}` : "";
+  }).filter(Boolean).join("\n");
+
+  // 3. In words: what works now, what it has done so far
   const now = steps.find(x => x.state === "running");
   const card = el("flowNow");
   const head = card.querySelector("b"), body = card.querySelector("p"), facts = card.querySelector("small");
-  if (!steps.length) {
-    head.textContent = t("flow_idle_t"); body.textContent = t("flow_idle_b"); facts.textContent = "";
+  if (!started) {
+    head.textContent = t("flow_idle_t"); body.textContent = t("fl_idle_b"); facts.textContent = "";
   } else if (now) {
     head.textContent = fill(t("flow_now"), {s: t(`r_${now.name}`)});
     body.textContent = t(`fx_${now.name}`) || t(`rd_${now.name}`);
     facts.textContent = Object.entries(now.detail || {}).map(([k, n]) => `${t(`f_${k}`)} ${k === "tries" ? fmtCount(n) : fmtNum(n)}`).join(", ");
   } else if (ended) {
     head.textContent = t("flow_done_t");
-    const top = currentSim.variants && currentSim.variants[0];
-    body.textContent = top ? fill(t("flow_done_b"), {a: fieldsOf(top.area), w: shape ? t("r_whole") : t(`a_${top.algorithm}`)}) : t("no_working");
+    body.textContent = top ? fill(t("fl_done_b"), {a: fieldsOf(top.area), w: t(`way_${winWay}`)}) : t("no_working");
     facts.textContent = "";
   } else {
     head.textContent = t("flow_between"); body.textContent = ""; facts.textContent = "";

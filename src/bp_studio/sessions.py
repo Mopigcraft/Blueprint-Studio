@@ -353,6 +353,11 @@ class StudioSessionManager(ModuleSearch, Joining):
                     sim.phase = "🎮 Verifying top blueprints inside real Factorio 2.1..."
                 rep = verify_variants_in_factorio([v for v in sim.variants[:4] if v.real_items_per_sec is None], whole, measure_ticks=max(PROOF_TICKS, ticks_for_rate(whole.target_items_per_sec)), stop=lambda: sim.stop_requested)
                 real = {r["variant_id"]: r["real_items_per_sec"] for r in rep["results"]}
+                goal = whole.target_items_per_sec
+                for v in sim.variants:
+                    if v.variant_id in real:
+                        need = min(goal, v.items_per_sec)
+                        sim.note_test(v.area, real[v.variant_id], need, reaches_rate(real[v.variant_id], need))
                 with sim.lock:
                     sim.oracle_report = rep
                     for v in sim.variants:
@@ -366,6 +371,7 @@ class StudioSessionManager(ModuleSearch, Joining):
                     self._more_machines(sim, whole)
                     if req.modules == "repeat" and not sim.stop_requested:
                         self._make_piece(sim, whole)
+                self._last_point(sim)
 
             with sim.lock:
                 sim.step(None)
@@ -401,6 +407,25 @@ class StudioSessionManager(ModuleSearch, Joining):
                 release_cores(sim.sim_id)  # the last search to end gives all cores back
                 with self._lock:
                     self._forget_old_sims()
+
+    @staticmethod
+    def _last_point(sim: ContinuousSimJob) -> None:
+        """After the test in Factorio the winner can be another layout than the last one on the chart: the chart ends on it."""
+        with sim.lock:
+            top = next(iter(sim.variants), None)
+            if top is None or (sim.history and sim.history[-1].get("area") == top.area):
+                return
+            snap = max(sim.snaps, default=0) + 1
+            sim.snaps[snap] = top
+            sim.elapsed_sec = round(time.perf_counter() - sim.started_at, 2)
+            sim.best_area, sim.best_ips = top.area, top.items_per_sec
+            sim.history.append(
+                {
+                    "snap": snap, "t": sim.elapsed_sec, "eff": round(sim.best_eff, 4), "area": top.area, "ips": round(top.items_per_sec, 2),
+                    "pwr": round(top.power_mw, 2), "evals": sim.placement_evals, "routes": sim.routing_evals, "imp": False,
+                    "algo": None, "step": "test", "by": "",
+                }
+            )
 
     @staticmethod
     def _save_result(sim: ContinuousSimJob) -> None:
