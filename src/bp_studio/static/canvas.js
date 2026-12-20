@@ -21,6 +21,7 @@ function getCachedIcon(name) {
   if (item === "loading") return null;
   iconCache.set(name, "loading");
   const img = new Image();
+  img.crossOrigin = "anonymous";  // from the helper on another address: without this the picture cannot be saved
   img.onload = () => { iconCache.set(name, img); scheduleCanvasDraw(); };
   img.onerror = () => { iconCache.set(name, "err"); };
   img.src = API + `/api/icon/${encodeURIComponent(name)}`;

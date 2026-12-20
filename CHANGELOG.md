@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.0.3]
+- "Picture" works on the page from GitHub Pages (it said "Copying failed": icons from the helper made the browser refuse to save the drawing).
+
 ## [1.0.2]
 - Cryogenic plants get only the recipes they can make in the game: oil cracking, lubricant, holmium solution and solid fuel go to chemical plants. On Vulcanus with molten metal, red circuits made 0/s in the game; now 1.44/s of 1.25/s.
 
