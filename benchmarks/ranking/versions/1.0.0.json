@@ -1,0 +1,987 @@
+{
+ "version": "1.0.0",
+ "cases": [
+  {
+   "product": "electronic-circuit",
+   "person": "-LWY-DinCSVmp1fy3OVa:6df1ed95",
+   "task": {
+    "target_recipe": "electronic-circuit",
+    "target_items_per_sec": 89.946,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1000,
+   "status": "converged",
+   "error": "",
+   "seconds": 138.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:34",
+    "[  0.0s] Target: electronic-circuit @ 89.946/s (2 stages, 8 threads): 1 module(s) of 24 machines.",
+    "[  1.9s] One piece as people build it: 14x53.",
+    "[  2.0s] One piece as people build it: 14x63.",
+    "[ 42.7s] 1 ways to split the factory were assembled; number 1 is the smallest so far (1054 tiles).",
+    "[ 49.3s] Cells: 6x electronic-circuit (4 machines)",
+    "[ 49.9s] One cell without wall lanes: 0 layout(s) ",
+    "[117.6s] Second stage: 1054 -> 1023 tiles and 415 -> 385 things per module.",
+    "[133.2s] Factorio confirmed the puzzle: 88.379/s on 1023 tiles.",
+    "[133.2s] Cell puzzle took 131s.",
+    "[138.0s] Made inside, at most a second / what its users can take at most: copper-cable 261.598/301.599."
+   ],
+   "config": {
+    "target_recipe": "electronic-circuit",
+    "target_items_per_sec": 89.946,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 742,
+   "width": 14,
+   "height": 53,
+   "real": 100.917,
+   "measured": true,
+   "estimated": 89.946,
+   "machines": 20,
+   "power_mw": 86.81,
+   "reached": true,
+   "raw_inputs": [
+    "copper-plate",
+    "iron-plate"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "advanced-circuit",
+   "person": "-KjmZa8RznafImLVCmO1:c31b2d04",
+   "task": {
+    "target_recipe": "advanced-circuit",
+    "target_items_per_sec": 1.25,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "electronic-circuit",
+      "plastic-bar"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1001,
+   "status": "converged",
+   "error": "",
+   "seconds": 122.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:36",
+    "[  0.0s] Target: advanced-circuit @ 1.25/s (2 stages, 8 threads): 1 module(s) of 7 machines.",
+    "[ 37.1s] 2 ways to split the factory were assembled; number 1 is the smallest so far (238 tiles).",
+    "[ 44.4s] Cells: 1x copper-cable (2 machines), 1x advanced-circuit (6 machines)",
+    "[ 50.9s] One cell without wall lanes: 0 layout(s) ",
+    "[109.2s] Second stage: 238 -> 210 tiles and 102 -> 101 things per module.",
+    "[115.0s] Factorio confirmed the puzzle: 1.25/s on 210 tiles.",
+    "[115.0s] Cell puzzle took 100s.",
+    "[120.5s] Made inside, at most a second / what its users can take at most: copper-cable 10/5."
+   ],
+   "config": {
+    "target_recipe": "advanced-circuit",
+    "target_items_per_sec": 1.25,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "copper-plate",
+      "electronic-circuit",
+      "plastic-bar"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 210,
+   "width": 15,
+   "height": 14,
+   "real": 1.25,
+   "measured": true,
+   "estimated": 1.25,
+   "machines": 8,
+   "power_mw": 3.79,
+   "reached": true,
+   "raw_inputs": [
+    "copper-plate",
+    "electronic-circuit",
+    "plastic-bar"
+   ],
+   "bp": "0eNqtmt9v2zYQx/8VQcCAFpMciT8k0sAesgJ9G1aswPaQBYUscYkAWRIkumna+X8vbcexl5DN3WVPURz5c1+e7o7HU77Fq25jxqntbbz8FrfWrOPl2WdJ/NlMczv08VIWTEvBhOJKFZlK4q5amc7dfdl8rvraNNG7dqo3rY3e/GGat9FVLr/kIvo3yhfsYr52qMbM9dSOdo+Lfz0aiT7aTdMO7r5skUVv/qz6tuuq6H1V22Fyn7NFHv0cfRyr2kSXN+bt3/2Hyt4uo3em66Jx8/VrZyLGlbN0OZlqGbHcUfbG3a2/b+y4scudCHkxu3s+DHdmWkZ8Uerot7/cB++dtWVUqkXxk9PY1kM/x8sr54u+MV/iZZ7Ec3vTV93OP/Z+NE763k1J3Ffr3W/Vw/rT+rD+eLu9dl/qqzG1Q3oztc3uqzuUXGRJfO8uxCLbJrHpbWtbczC3/+X+U79Zr8y0N/uA/6eabdr2s5ms+0MSj8PcHlx4gGYLeYDmC+mgTTuZ+vD3nG2TZ2D2CO6G/ia9rdwyGxCfPeULD56f3DLPZr3qWmdkXdW3bW9S7sGzMD6J3XW793g9jKOZ0rpadSb2mBXIVZVBp/kWJaEPowwuxvssCqSzZFg1wlflf1djp6qfx2GyqUtn+9yoDhpVHrjCwVXQYT64foSvTdNu1qnp3O1TW6fj4NYalr6je3h5Bn2wRxLsueY5MhyPeA7DM6xsCeNyouwChhdY2SWMK4myFQyPzdJdoviD5TxLn+8aHtMl1bR8tWlFNa1ebVqD9z6OyhuWocECBs7RYFhoM4Yrp66xCDjEV04ZNt+LYGD76OB0L0KivVhJFC1A9AIrWoKwJVF0CaIrrGgFwmpkCRD/V93jGdHyq8sez4mWX131OHhTZ5h04RyLBeUJF1gsKJK5RNY7TLnjBa03LUFwalcN2gc4ta0GSdc4eHnmdN9RLEN26ceilAV4OZL3uMcWASAjCgzxOJLHzqqVjydoSbA7qb+cYuJJim3cTjTdTIP7GeBzHL/A8k8ThsxTRB9GLsN+juM9+pfEHum5OV92CGTqZajJgtBob+EmFxmWr340Y3jxYcicWKhgHbxE9sPsHO/jcax72AsjBSmoRL33wMsellQDKqC4IPsAqLikPTRQuZGKWs5geE3NH1ItKzJaFwGqZEWOXUsWaiN8rioYFl8G8RBXcepqNGg16DwugnjIaiStB9P+nC4K6p4Ie9SnjG7aeeyq+3SsetP9IIIOEWrNF+u+xBbFxRz9EunjG5fgu5WHWbYzYXez7Ljq7qr7+dN8O9zFSzttjE+dwqp7Ik4CxR3avKF3jd7pYAeTqLESFU2iQ8/W6VtVE1RbmRH3WFBBLZENQo7rbkvswAypniPxuN65FMS0FZD6X0oiXYLo1JJTgOjUJh90eC8Vka5AdE2ka9ALt4x2WgSFjMppcFDEKEaDgwJGcRocFC+KeEIHhYsizsBg0UKcgYFez6qSBgdN7xRxBAaLc02Dg+JcZzQ4KM51Tmschb9x1IyGC4yyNKfhApM2LWi4MoAjNt2Bg7QuaDjg7EMjs6tA4pH5JZF4ZIYJHD7PkEnGsfwc2rGfzlLsvGff/xec69nliz27522Rp3G/TuI7J3r3z2NXgiUyETyR18mVyHbXbH+tT5ciP15fb7ffAe8nFJ0="
+  },
+  {
+   "product": "processing-unit",
+   "person": "-LI0gc-a-2_VLWR-tx1d:d09415ce",
+   "task": {
+    "target_recipe": "processing-unit",
+    "target_items_per_sec": 3.38,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "advanced-circuit",
+      "electronic-circuit",
+      "sulfuric-acid"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1002,
+   "status": "converged",
+   "error": "",
+   "seconds": 122.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:38",
+    "[  0.0s] Target: processing-unit @ 3.38/s (1 stages, 8 threads): 1 module(s) of 30 machines.",
+    "[ 35.6s] 1 ways to split the factory were assembled; number 1 is the smallest so far (861 tiles).",
+    "[ 43.9s] Cells: 3x processing-unit (10 machines)",
+    "[ 53.0s] One cell without wall lanes: 0 layout(s) ",
+    "[116.3s] Second stage: 861 -> 760 tiles and 375 -> 358 things per module.",
+    "[121.6s] Factorio confirmed the puzzle: 3.375/s on 760 tiles.",
+    "[121.6s] Cell puzzle took 121s."
+   ],
+   "config": {
+    "target_recipe": "processing-unit",
+    "target_items_per_sec": 3.38,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "advanced-circuit",
+      "electronic-circuit",
+      "sulfuric-acid"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 760,
+   "width": 20,
+   "height": 38,
+   "real": 3.375,
+   "measured": true,
+   "estimated": 3.381,
+   "machines": 30,
+   "power_mw": 13.17,
+   "reached": true,
+   "raw_inputs": [
+    "advanced-circuit",
+    "electronic-circuit",
+    "sulfuric-acid"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "plastic-bar",
+   "person": "-LI0gc-a-2_VLWR-tx1d:0d064ff4",
+   "task": {
+    "target_recipe": "plastic-bar",
+    "target_items_per_sec": 24.0,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "coal",
+      "petroleum-gas"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1003,
+   "status": "converged",
+   "error": "",
+   "seconds": 124.5,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:40",
+    "[  0.0s] Target: plastic-bar @ 24.0/s (1 stages, 8 threads): 1 module(s) of 12 machines.",
+    "[ 17.5s] One piece as people build it: 18x12.",
+    "[ 17.5s] One piece as people build it: 36x7.",
+    "[ 29.0s] 1 ways to split the factory were assembled; number 1 is the smallest so far (276 tiles).",
+    "[ 37.8s] Cells: 1x plastic-bar (12 machines)",
+    "[ 46.3s] One cell without wall lanes: 8 layout(s) 240, 216, 216, 276, 276, 252, 324, 336",
+    "[113.0s] Second stage: 276 -> 216 tiles and 128 -> 109 things per module.",
+    "[117.4s] Factorio confirmed the puzzle: 24.0/s on 216 tiles.",
+    "[117.4s] Cell puzzle took 100s."
+   ],
+   "config": {
+    "target_recipe": "plastic-bar",
+    "target_items_per_sec": 24.0,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "coal",
+      "petroleum-gas"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 216,
+   "width": 18,
+   "height": 12,
+   "real": 24.0,
+   "measured": true,
+   "estimated": 24.0,
+   "machines": 12,
+   "power_mw": 3.29,
+   "reached": true,
+   "raw_inputs": [
+    "coal",
+    "petroleum-gas"
+   ],
+   "bp": "0eNqlmt+PmzgQx/8VhHRSqyMUG2Mb3tqHvp26UqW7h210IsS3a4kAAnLtqpf//RzS/aHdODPjvDkJ85kvmO94bOVnvGn3ZhhtN8fVz9jOZhdXL75L4n/NONm+i6tC8rIQXOhca5npJG7rjWnd1TdtPc22iT7VY3TL9A/Go/8iLtLsw7R2gK2ZmtEO8wKJPz2io6/zfmv7iKVZmkXv/qw727Z19Llu5n503/OURb9HX4e6MdHHO/P+W3dTz/dV9KUzUWPaNuJMujwfR1NXy/jdktpd92U/D/u5WiQ4De6im/67GasoT3kZ/fGX++Kzy1VFpUjL35xC2/TdFFe37v67rfkRVyyJJ3vX1e3xmcwPg3HCl0eTxF29O34aTve82tRjfDis3fVdPazmfnU32u0x6kjRaZbED27A0+yQxKab7WzNKdPy4eHvbr/bmHHJ+Iv8jwOvbDeZcXY/JPHQT/b07BZolhYLU6SFQ27taJrTr/qQvKHyJ2rbd3er+9rd3vYCnL+An8HlWJGCIlIQRRaXRRZYkZIiUhJF6ssiFVYkI823Jqpk7LLMEi2TU2SyjKozv6yToe3DCpJQqoGYBIQ+W6i5Nzvb1O3KlZKl0L5G/SLxRaiTaYc3hedMAoFOIMISFOgEKiyBxD+iLCyDwmfIwzJofAYZluHZmsMxwLtOZOdfRJ4B8RyIZ0B8DsRzIL4A4nMgXgLxAojXQHwBxJdAvATin0qzD6AgADSDGgIIAAC9ggyYwxx6B5kCAIxYnh9NoTw8jl1G+AsQuIrkOVFmDsgU1D4MJ7MgypSATImVqUkyFVFmCcjU6N6BkXSW1N6BXxYqMrTQnCJUUF305GufULSNmCQJpTdP5RsufokV9FbqqnT0xuqqdAFt1lX5Apquq/IFtGBX5cM2ZMcqcnbfiu3IvABsS+YFYHsyLwDblHkB2K7MC8C2ZV4Aui/zEtCNmZeA7sy8BHRr5iNIdG/mJbzak89j3U1DP86rjWlnvz+K1yYU5+CcBn+6Xxw9p9EfJ1Si4IIoXZHozwbYma3d71amddePrnANfXuhKHgOLKQk8oDeQCoirwT0aSKPCQBYhgI9d6wy4nxT3lTFwt5UHJxospwEJ3pMkOBEj5GqgypocEmCSxpckeCKBtckuKbBSxK8JJqItJpoqkVJHtVEjzKSSTV1JSS5VBNdykg21SKswKBWQl2EFRgcXIYVGBxchRUYHFyHFRgcvAwrMCh4mYUVGBycBRYYHJ0HFhgcPQ8sMDi6CCwwOHoRWGBwdBm4TcDRiT5lJKOW4C7w8uF4Ce0BgeN9lkFbQAUBoAMJlkEE6ESC5RABOpJgEiII5Dz4NsIsK5Az4SdI5FT4CQo7F36Exk6GH1FiZ+OEWCfxd+eS4z9mbt1Or0jc7qxYJ7dul+vG8jSWx7E6jdVx7C5crw+H/wH91elf"
+  },
+  {
+   "product": "battery",
+   "person": "-MIMpsZJa9WHxI4H6fcD:7c0dbf70",
+   "task": {
+    "target_recipe": "battery",
+    "target_items_per_sec": 45.05,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate",
+      "sulfuric-acid"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1004,
+   "status": "converged",
+   "error": "",
+   "seconds": 308.5,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:42",
+    "[  0.0s] Target: battery @ 45.05/s (1 stages, 8 threads): 2 module(s) of 24 machines.",
+    "[  0.1s] One piece as people build it: 52x23.",
+    "[  0.1s] One piece as people build it: 37x33.",
+    "[ 36.7s] Cells: 2x battery (14 machines)",
+    "[110.8s] Second stage: 980 -> 960 tiles and 386 -> 392 things per module.",
+    "[136.8s] The modules share inputs and exits: 52x40, 50.183/s in Factorio (2009 -> 2080 tiles).",
+    "[136.8s] Factorio confirmed the puzzle: 50.183/s on 2080 tiles.",
+    "[136.8s] Cell puzzle took 137s.",
+    "[293.8s] Long rows: 3x battery (16 machines)",
+    "[302.3s] Long rows: 50x36 = 1800 tiles, 47.546/s in Factorio (166s)."
+   ],
+   "config": {
+    "target_recipe": "battery",
+    "target_items_per_sec": 45.05,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "copper-plate",
+      "iron-plate",
+      "sulfuric-acid"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 1196,
+   "width": 52,
+   "height": 23,
+   "real": 44.867,
+   "measured": true,
+   "estimated": 45.05,
+   "machines": 34,
+   "power_mw": 87.82,
+   "reached": true,
+   "raw_inputs": [
+    "copper-plate",
+    "iron-plate",
+    "sulfuric-acid"
+   ],
+   "bp": "0eNrdXU1vIzcS/SuCgAWyWNtpsopfuiWH3BYJEGD3MDEC2e6dCOuRBUmeZJD1f9+27IxnMO7he9UXom+W3a5XVc1Hsh5Y1J/Lq9v7frffbI/L1Z/LzbF/t1x98ruz5ft+f9jcbZerEH0J6jVLzrHLZ8vb9VV/Ozz9/fp47PcfFm+C/8PL4n8LDRfdt4fL4Z9v+sP1frM7ngwsv//L7OLn4/3N5m7hLrqLbvHNv9bbze3tevHD+vp4tx9+7y/c4h+Ln3fr637x3dv+779sf1off1stftz2i92mH37rXIkD0nf7fr16+vDNCX149Mf74+7+uDp5Eb49DE/9dPd7v18tcrrIfvHPfw+/+WHAWy2KXOjfBi8313fbw3L1Zoh/e9P/sVy5s+Vh83a7vn3MyfHDrh+cP6XmbLldv3v8dPUU8/Lh4XJ4drvenR/vzt/uNzeP/zFYCP6iO1t+WK68XHQPZ8t+e9wcN/0TyunDh1+39++u+v0J7dnq9W/9u831+vZ8d7s+JX93d9g8Je9k1V+Ek9F4EQabjx49u32CfTay29/d3F8fN+8HjPN3w8+3/bksX55/jPLXzfb94MXdEMFT2B8/6RDOcX393+VqcHvkL270L/7h8pSRm82+v35yfBgow8+b3WdZO/siCR5OQphvEgROQp5vEhROgnPzzULAs6DzzULEs5Dmm4WELxDdfLOQ8SzIfLNQ8CzE+WbBdXgayozTgG8dZcZ7R4dvHmXGu0eHbx9lxvtHh28gdcYbSIfvIHXGO0iHbyF1xltIh+8hw4z3kC7TWotrPg1Q4IXWV+YRuO9oTWUmgTteR5lJ5J7XTmYSufB6yUwiV14jmUnkgddFZhJ55LWQmUSeePljJpFnXvGYSeSFFznmEbl0vK4xk8gdL2XMJHLPqxcziVx4wWImkSuvUcwk8pc93FW/vh7CHJcjvhbvYdf3N3ygbjRQ90mgj+G85nus+h6a9T1Vfc/N+p6rvr/U9c05X+rOa6vOa1d3PjXrvKtPNV2zzvu689Ks81J3PjbrvNadL806X19epdn1VevrqzS7wGp9gZVmV1itr7Da7Aqr9RVWm11hQ32F1WZX2FBfYUOzK2zweCXSnvOClyLtOa94LdKe84EoRtrzPhLVSHveJ6Icac/7TNQj7XlfiIKkOe9jR1Qk7XnviJKkPe89UZO0570QRUl73itRlbTnfSDKkva8j0Rd0p73iShM2vM+E5VJe94XuDTxzTmfOrg0adB5B5cmDTrv8dKkQe8FL00a9F7x0qRB7wNemjTofcRLkwa9T3hp0qD3GS9NGvS+4KVJe97nDi9NGvTe4aVJg957vDRp0HvBS5MGvVe8NGnQ+4CXJg16/7LW/md9OJ5vtod+fxz+8uV25zmGYRw9vGYosYbyiKGXFWi32fVPtxPd3W9vxoumfMrqJz11+prd8pndV2anr/tVOjRA/XqmikMNxYpHvhKRVv5f4EyHsUw7/5phRSNMlVQF1tBYqBEONTODqqTKKygVvzLMmgr/SoEt+a/75LquEpTrahYcnG7nqKHlOg/HKV/PmOuENjUasOIBKzPAXBdqLyPUfMOn+FjLGD7J55pXuRZXrFkoeM4TN8gcPNe7UkmZc7SpsYCdx1fGjhpkTiovw7uab/CU730tY/Ck77XmVazFVZsLXcJzLuQgg+d+H2opK7SpsYB9hwccqUHmXe1lpJpv8Nzva7T08NwvtcXOay2u2lzoA57zwg0yD0/+4mopS7Sp0YDxPb54bpBVd/m1pVzguV8qG30n8NwvtcVOant9qc2Fgu/2hdvuO4Enf0m1lAXa1GjA+J5fqE2/k9quX2pLucBzv3a1jMFzv9YWO61t/LU2Fyq+8Vdy46/w5K+1jb8KbWo0YHzjr9zGX2sbf60t5QrP/VqjpcJzv9YWO61t/LU2Fyq+8Vdy4x9wkae2wwiONjUWcMA3/oHb+Ifaxj/UlvKAE6Aj38ULAfo/dvv+cDg/7tfbw+5ufzy/6m+P4wiCBR9pAMcBJBrAcwCZBhAOoNAASgF8cpATBQgcgKMBIgfgaYDEAcgXAAO9+v0TzUYgMgehBgg3Toazv7564O70jQav327I09tx7IgGfnP0iDzBHckPnuGOJAhPcccxJPEcdxxFEk9yxzEk8Sz/qOeBCMIvFtx6l5RH4Ba8xHPac5xOPKc9x+lkWLQ5Tiee057jdCqG+dxzrM6dBaNMWjMyz3PhOJJ5ngvHkczzXDiOZJ7nwnEk8zwXjiOZ57lwHMk8z4VkiGF3zq17mV+7hVv3Cr92C7fuFZ7TynG68JxWjtOF57RynC48p5XjdAmG+Vw5VpdowUiT1ozC81xJjvA8V5IjxaxUFATAd51ZqQABnFmpAAG8WakAAcSsVIAAalYqQIBgVipAAH7RzhwAz+XCARjK7Y5DMFCZ47Lr7MIKiODswgqI4O3CCoggdmEFRFC7sAIiBLuwAiJEu7ACIiS7sAIiZLuwAiIUu7CCIfjOLqyACM4urIAI3i6sgAhiF1ZABIOExnHaGyQ0jtPeIKFxnPYGCY3jtM92IQhEKHYhCEOQzi4EgQjOLgSBCN4uBIEIYheCQAS1C0EgQrALQSBCtAtBIEKyC0EgQrYLQSBCsQtBGIJ2diEIRHB2IQhEMFTSHKfVIJdxnFaDXMZxWnlOK8dpjXbhCkRIduEKROA5HThOK8/pwHEaPxP28e6iL0445VcNO9qwYoY93UL5peXXcyFgE6UbORbng7JtlGg2A9tWiWYzgm2W4zEnutHyS99ePSTnQ2Y7JNF0Ftowls7Y0a2Y4OCMDmzGHH1R0dPtmGA6o9DtmWg+Fe3WHA878O2a6ACNkW6yRFOaeMtgSjPfzYmO0YK2c46+rdTR/ZxgRpOj2zvBjCaPdnuOhy18uyc6SJPSTZpoSgNvGUxp5LtBwUGaEtoOOv62Mt0Pima00O2hYEZzh3aLjoadHd8uig7S7OkmTzClWXjLYEqV7yYFB2kOaDvp+NuKdD8pmtFEt5eiGc1ot+l42IVvN0UHKX5LipA7KPzaFCHLpeL5blRwkBZB21FH3xZ+mYqQFRN+u4qQJVOJaLfqeNiJb1eFB2mmm0zRlBbeMpRS6Tq+mxUbpNI5tJ117G0JfivLR8kWy6jgl7SoJzOqaLfreNiBb3cFB6ng17aokClNvGUwpZnvhkUHaUHbYUffFn6ri3K0F/ySF+UKJ3Ee7ZYdD1v4dll0kOLXvmghUxp4y2BKI99NCw5Sl9B22vG3lel+WvhlFXNDrYOkcjEcU3EkgjMfVEURvPmkKoog5qOqKIKaz6qiCMF8WBVFiObTqihCmtBYi2LkKZ21r4AAR97FcHbFkSwxHF5xJE0Mp1ccyRPD8RVHEsVwfsWRTDEcYHEkVQwnWBzJFMMRlhfJFIRI9pOgKES2HwVFIYr9LCgIYTjG4kl2G86xeJLdhoMsnmS3ypRGWxREp3TaGtcQw/kWIbliOOAiJFcMJ1yE5Uq2H7JEIYr9lCUIETr7MUsUwtnPWaIQ3n7QEoUQ+0lLFELtRy1RiGA/a4lCRPthSxQi2U9bohDZftwShShTGm9BkNhN6bw1riGGu5eU5Irh9iUluRLFLmoIhqB2UQNECHZRA0SIdlEDREh2UQNEyHZRA0QodlEDQzBctpRJBGduwkURvL0LF4UQexsuCqETVBgQIkxQYUCIOEGFASHSBBUGhMgTVBgQokxQYTCI3E1QYUAIN0GFASH8BBUGhJAJKgwIoRNUGBAiTFBhQIg4QYUBIdIEFQaEyPauXBSi2NtyQQjDVUueZLfhriVPsttw2ZKQ7DbctiQkuw3XLQnJ7hIm6EYgRJygG4EQaYJuBELkCboRCFEm6EYQhBpuWJJMQrgJuhEI4SfoRiCETNCNQAidoBuBEGGCbgRCRHufLgqR7I26KES2d+qiEMXeqgtCGO5cUpLdhkuXlGS34dalQLLbcO1SINn9yZm0w/3V4bg+PfuaYtA9f4FD9/CqnQDZGfZgFTsRsjOM6oqdxMU11GUjhjIX2LihwkX2ZOjybPn78AofvwD3zePLCmePoYXLszePKX/8lJ8/xdOn8vzp6cnw2ZPDE5eXDw//B0/TP40="
+  },
+  {
+   "product": "low-density-structure",
+   "person": "-MIMpsZJa9WHxI4H6fcD:77a08c7d",
+   "task": {
+    "target_recipe": "low-density-structure",
+    "target_items_per_sec": 4.29,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "plastic-bar",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "nauvis_tier1",
+    "beacon_strategy": "none",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1005,
+   "status": "converged",
+   "error": "",
+   "seconds": 276.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:47",
+    "[  0.0s] Target: low-density-structure @ 4.29/s (1 stages, 8 threads): 2 module(s) of 30 machines.",
+    "[ 12.1s] 1 ways to split the factory were assembled; number 1 is the smallest so far (924 tiles).",
+    "[ 12.7s] Cells: 2x low-density-structure (14 machines)",
+    "[ 75.4s] Second stage: 924 -> 806 tiles and 412 -> 431 things per module.",
+    "[ 99.5s] Ways to place the modules: 55x31=1705, 35x59=2065, 68x32=2176 tiles.",
+    "[114.9s] The modules share inputs and exits: 55x31, 4.5/s in Factorio (1674 -> 1705 tiles).",
+    "[114.9s] Factorio confirmed the puzzle: 4.5/s on 1705 tiles.",
+    "[114.9s] Cell puzzle took 115s.",
+    "[264.6s] Long rows: 5x low-density-structure (12 machines)",
+    "[276.1s] Long rows: 44x45 = 1980 tiles, 4.362/s in Factorio (161s)."
+   ],
+   "config": {
+    "target_recipe": "low-density-structure",
+    "target_items_per_sec": 4.29,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "copper-plate",
+      "plastic-bar",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "nauvis_tier1",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 1705,
+   "width": 55,
+   "height": 31,
+   "real": 4.5,
+   "measured": true,
+   "estimated": 4.292,
+   "machines": 56,
+   "power_mw": 60.76,
+   "reached": true,
+   "raw_inputs": [
+    "copper-plate",
+    "plastic-bar",
+    "steel-plate"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "engine-unit",
+   "person": "-N8_DKC5AVE1L5tfVX4l:fd9e2e33",
+   "task": {
+    "target_recipe": "engine-unit",
+    "target_items_per_sec": 0.33,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "iron-gear-wheel",
+      "pipe",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1006,
+   "status": "converged",
+   "error": "",
+   "seconds": 18.0,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:52",
+    "[  0.0s] Target: engine-unit @ 0.33/s (1 stages, 8 threads): 1 module(s) of 1 machines."
+   ],
+   "config": {
+    "target_recipe": "engine-unit",
+    "target_items_per_sec": 0.33,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "iron-gear-wheel",
+      "pipe",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 56,
+   "width": 8,
+   "height": 7,
+   "real": 0.333,
+   "measured": true,
+   "estimated": 0.332,
+   "machines": 1,
+   "power_mw": 3.03,
+   "reached": true,
+   "raw_inputs": [
+    "iron-gear-wheel",
+    "pipe",
+    "steel-plate"
+   ],
+   "bp": "0eNqlll1r2zAUhv+K0Bh0LPYsf8ewi45tMNhYoay76EpRbC0Rc2QhyU1Dl/++Y9dN00WmtnvlD8nPec8r6fjc4UVZM6m4MDi7w9ywNc4O3s3wDVOaVwJnUezPo9AP0yBNYy+d4ZIuWAmzP4klFwz9ENygy/Q2QX+R5wbv9BV8XTCdKy5NS8AfHrjo3NQFrxBxPddDJxdU8LKk6DPNTaXgve8S9BadS5ozdLpkb36JM2pWGbr4ev4F+R/RK4IImUOgU8VohqIYnUBgmPa9NrI2WSMAFMCEs2rDVIYC1wvQt5/w4jNEylCauNFr0MfzSmicXULqomC3OCMzrPlS0LKxw2wlA9mtKzMs6Lp5Ym26Tg3p4t3uCuYLKh1TOUvFi+YroKSuN8NbnCWut5vBF4Ybzu7jtA/ba1GvF0y18Tou1ZqtFyUXS2dN81UTI4CostL83r6WHLhRS4YrkBtlnfw2dIeSqirq3PAbiOSs4b5sWI/zm2yvubgBLZXadunvn0JIydD8D85AfM8I6R3xe0eC3VXrl2I5l0dOzo6s8ffWLBiFdTo2Ix5ihpaMFeNdIL0ukAMXmows0oO99N9UG4cLzZSBgaMM/C4DAhlYOOFQTthxIjsnGsohHcdvHS04rNX9KPEt2HisvJ40k8fDdSsV09oxigotK2UcqDGmH+j9rzO14NPReH8Mfr7H63oBO6OdadmrXmeBZ7OAeKNFen1rFdr4ZDT/odTE9kUj/hGxhhqqlqqC6zPMnn1KghcwSetDV7Or9kdgKysknOyEN8jpaPJKhoP48Wg+OeDbiMkE18lB7bUx0xcwh67kfLITg1bSH38mk4Mz8zz/8UwWXMuSbh1JBfRUvRukM4bdQreGPdcPocd5j8hDJ9Pbs2jDWOlABMOaHyAtN3Srr/Wq2uDMqJrZxPljxUUTxXFVCWfJqHI2K5A5WGAwVmDwVGCYtAL9ZwXKpl0Zqiocqiqx29b2rUNse9o9DRMXTf7RDtvQ40tTNIo/vlGIR/HTyaV7GH96wRrED7zJnY6FD73tP+NIo5A="
+  },
+  {
+   "product": "logistic-science-pack",
+   "person": "-LZqEY3DcOLBx_kiyjim:ead3d96b",
+   "task": {
+    "target_recipe": "logistic-science-pack",
+    "target_items_per_sec": 1.5,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "electronic-circuit",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "assembling-machine-2",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1007,
+   "status": "converged",
+   "error": "",
+   "seconds": 124.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:52",
+    "[  0.0s] Target: logistic-science-pack @ 1.5/s (4 stages, 8 threads): 1 module(s) of 16 machines.",
+    "[  6.9s] One piece as people build it: 27x10.",
+    "[  6.9s] One piece as people build it: 30x10.",
+    "[ 48.1s] 3 ways to split the factory were assembled; number 1 is the smallest so far (290 tiles).",
+    "[ 55.6s] Cells: 1x logistic-science-pack (16 machines)",
+    "[ 57.9s] One cell without wall lanes: 4 layout(s) 250, 270, 300, 310",
+    "[112.4s] Second stage: 280 -> 280 tiles and 110 -> 110 things per module.",
+    "[118.3s] Factorio confirmed the puzzle: 1.496/s on 250 tiles.",
+    "[118.3s] Cell puzzle took 111s.",
+    "[124.0s] Made inside, at most a second / what its users can take at most: iron-gear-wheel 3/3; inserter 1.5/1.5; transport-belt 3/1.5."
+   ],
+   "config": {
+    "target_recipe": "logistic-science-pack",
+    "target_items_per_sec": 1.5,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "electronic-circuit",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "assembling-machine-2",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 250,
+   "width": 25,
+   "height": 10,
+   "real": 1.496,
+   "measured": true,
+   "estimated": 1.5,
+   "machines": 16,
+   "power_mw": 3.47,
+   "reached": true,
+   "raw_inputs": [
+    "electronic-circuit",
+    "iron-plate"
+   ],
+   "bp": "0eNqlml1v2zYYhf+KIGBAikkuP0SR0l130d1saIAA60VmDIrMOkRlyZDkpUHn/z5aTtIgla33yFfWB/285DGPDin4e3hX7ey2dXUf5t9D19tNmL+6FoX/2rZzTR3mKhWZSkRipDEpM1FYFXe28q3/aNau610Z3JTO1qUNrovya3D1e2tt/S64FeobZ8F/AV+o993SE1e2K1u37Qdq+NtzreCm361c49uxBQuu/ipqV1VF8LEo+6b118WCB78GN9vCV/iwtu/+rq+L/j4PPtU2KG1VBUIdynxobZEPx1dDZd/u067f7vr80AP2vvNtrpsH2+aBXCQ6+POzv/DRl8qDTCzYL76DrmzqLsxvvR71yn4Lcx6FnVvXRXXQqH/cWt/vQaoorIvN4ax60iDujhrEvptfw/1+6b9ZF9u4b+J161aH73ueUAsWhY8e7Ie6j0Jb96539lhzOHn8p95t7mw71H6qUXSd3dxVrl7Hm6K8d7WNhe/BtuncUcuB7Qd5RC+UJ7e2dEN3+7aou23T9rH/0fpwH/1USLwajC9xX/ixr2JXd7bt/f2TheRQaOV8qeNdMwKXL/AvRdefoYpX1BFOAqqhxtVwbVPHa1u08cO99ZN4pJIC5UgQOVIQrhC4pmotn6jsLTUZoZqZ89C8Uf65NyMlMmrHn9np+CThDJRXvOJNysv5zDlo4DnIBVWRZEIRic4JTZkTHLWjGbfjiafnSEFFHYdGHMNRP5rzTymuUbPwS4UxZO8wSJkMTQV+XhrBUGmSC6URnCyNRKQRcGCqCWkkKo2+VJqELE0KSYOGJ9cT0qSgNIJdKg05RXkGSWPQbGIT0mSoNPJCaSQjL+YEtEbkqDTyvDRSzIwnM1cZCY5An49tSfanQVYwUs2Np9nCoAH7klKnlKHbk0PSmLnxNFsaOGHleWkSsj15gkiT8LnxNFeaBE7YdEIa8jKYQ4ZKkrnxNFsaOGGzCWlS8kOdQdLoufE0Wxo4YcWENOR9qZCINOqHUd+8nTm5QU0ouzLF6VwMLMjg56WuInElmctO9XdU4ATmnpgCSsEk2shTMldD3B+u29iV221iW/n2rbfPtqns6W3/iZWUMiBPTeiZgTw+8V4wZShwoocpB4FiYuObirnAUz2ku0YiLk/prkkgroKfHjQu3UMpxNWwN2lcQ+YaiJuRuRnC1fSY4gwC03PqZRFPA9NzikMBqOmW45DnNN1zHDKdppuOQ67TdNdxyHaabjsO+U7Tfcch42m68TjkPAMsECHnGWCFCDnPAM5D1jNGwktlGjeBM5TGVXCG0rgpnB00roazg8Y1eHbQwBmeHSRwxvDsoIE5nh00sMCzgwaWeHbQwAmeHTSwwrODBk7x7KCBNZ4dNLDBs4MGzvDsIIE5Y/h7CyIZyDuJkenmE2fMt4zCB39++APQrd95qsjvFtUyuvX7eBX5zfdwnB2us+H48PHSxhza+JvL5X7/P+7JWeo="
+  },
+  {
+   "product": "chemical-science-pack",
+   "person": "-KnQ865j-qQ21WoUPbd3:09fd3dab",
+   "task": {
+    "target_recipe": "chemical-science-pack",
+    "target_items_per_sec": 0.726,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "advanced-circuit",
+      "iron-plate",
+      "steel-plate",
+      "sulfur"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1008,
+   "status": "converged",
+   "error": "",
+   "seconds": 162.5,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:54",
+    "[  0.0s] Target: chemical-science-pack @ 0.726/s (4 stages, 8 threads): 1 module(s) of 24 machines.",
+    "[  0.3s] One piece as people build it: 21x24.",
+    "[  0.3s] One piece as people build it: 27x24.",
+    "[ 54.8s] 4 ways to split the factory were assembled; number 1 is the smallest so far (729 tiles).",
+    "[ 61.0s] Cells: 1x iron-gear-wheel (1 machines), 1x pipe (1 machines), 1x chemical-science-pack (22 machines)",
+    "[ 77.7s] One cell without wall lanes: 0 layout(s) ",
+    "[138.8s] Second stage: 729 -> 675 tiles and 300 -> 316 things per module.",
+    "[147.8s] Factorio confirmed the puzzle: 0.725/s on 675 tiles.",
+    "[147.8s] Cell puzzle took 147s.",
+    "[161.2s] Made inside, at most a second / what its users can take at most: engine-unit 0.75/0.75; pipe 3/1.5; iron-gear-wheel 3/0.75."
+   ],
+   "config": {
+    "target_recipe": "chemical-science-pack",
+    "target_items_per_sec": 0.726,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "advanced-circuit",
+      "iron-plate",
+      "steel-plate",
+      "sulfur"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 504,
+   "width": 21,
+   "height": 24,
+   "real": 0.733,
+   "measured": true,
+   "estimated": 0.726,
+   "machines": 26,
+   "power_mw": 6.63,
+   "reached": true,
+   "raw_inputs": [
+    "advanced-circuit",
+    "iron-plate",
+    "steel-plate",
+    "sulfur"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "utility-science-pack",
+   "person": "-LZqEY3DcOLBx_kiyjim:b4ba69b9",
+   "task": {
+    "target_recipe": "utility-science-pack",
+    "target_items_per_sec": 0.797,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "battery",
+      "electronic-circuit",
+      "iron-plate",
+      "low-density-structure",
+      "lubricant",
+      "processing-unit",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal",
+    "research": "space"
+   },
+   "seed": 1009,
+   "status": "converged",
+   "error": "",
+   "seconds": 178.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.0.0, 2026-12-20 15:57",
+    "[  0.0s] Target: utility-science-pack @ 0.797/s (6 stages, 8 threads): 1 module(s) of 26 machines.",
+    "[  0.0s] One piece as people build it: 24x25.",
+    "[ 65.0s] 8 ways to split the factory were assembled; number 1 is the smallest so far (783 tiles).",
+    "[ 72.5s] Cells: 1x engine-unit (6 machines), 1x electric-engine-unit (4 machines), 1x utility-science-pack (16 machines)",
+    "[ 87.2s] One cell without wall lanes: 0 layout(s) ",
+    "[159.7s] Second stage: 783 -> 756 tiles and 377 -> 374 things per module.",
+    "[169.0s] Factorio confirmed the puzzle: 0.9/s on 756 tiles.",
+    "[169.0s] Cell puzzle took 169s.",
+    "[176.4s] Made inside, at most a second / what its users can take at most: engine-unit 0.3/0.3; electric-engine-unit 0.3/0.3; flying-robot-frame 0.3/0.286; pipe 1.5/0.6; iron-gear-wheel 1.5/0.3."
+   ],
+   "config": {
+    "target_recipe": "utility-science-pack",
+    "target_items_per_sec": 0.797,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "battery",
+      "electronic-circuit",
+      "iron-plate",
+      "low-density-structure",
+      "lubricant",
+      "processing-unit",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "research": "space",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   },
+   "area": 600,
+   "width": 24,
+   "height": 25,
+   "real": 0.85,
+   "measured": true,
+   "estimated": 0.797,
+   "machines": 26,
+   "power_mw": 6.14,
+   "reached": true,
+   "raw_inputs": [
+    "battery",
+    "electronic-circuit",
+    "iron-plate",
+    "low-density-structure",
+    "lubricant",
+    "processing-unit",
+    "steel-plate"
+   ],
+   "bp": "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"
+  }
+ ],
+ "date": "2026-12-20",
+ "machine": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel, 20 threads"
+}
