@@ -17,10 +17,10 @@ from bp_studio.vlsi_bridge import RUST_BIN, _build_problem_spec
 YELLOW = {"transport-belt", "underground-belt", "splitter"}
 
 
-def _run(cfg: StudioConfig, drop: tuple[str, ...] = (), **over: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _run(cfg: StudioConfig, drop: tuple[str, ...] = (), budget_ms: int = 3000, **over: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     strat = BeaconStrategy.COMPACT
     dag = solve_production_dag(cfg, beacon_strategy_override=strat)
-    spec = _build_problem_spec(cfg, dag, strat, "balanced", 3000, 4, 7)
+    spec = _build_problem_spec(cfg, dag, strat, "balanced", budget_ms, 4, 7)
     spec.update(stream=True, max_workers=4, stagnation_window_ms=0)
     spec.update(over)
     for k in drop:
@@ -85,7 +85,7 @@ def test_small_poles_power_every_machine_with_one_grid() -> None:
 
 def test_long_inserters_off_means_none_in_either_engine() -> None:
     cfg = StudioConfig(target_recipe="advanced-circuit", target_items_per_sec=8.0, allow_long_inserters=False)
-    spec, sols = _run(cfg)
+    spec, sols = _run(cfg, budget_ms=12000)  # a hard case: 3 s found nothing on GitHub's slower machines
     assert spec["allow_long_inserters"] is False
     assert sols
     for sol in sols:
