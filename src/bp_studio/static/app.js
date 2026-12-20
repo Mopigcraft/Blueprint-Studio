@@ -1736,6 +1736,16 @@ showMotion();
 el("selMotion").addEventListener("change", showMotion);
 el("prefsFile").textContent = prefsHere.file;
 // The welcome: once, at the first opening (kept in the settings and in this browser), and again from Options
+// Icons that would not load: say once why the drawing has plain circles and what to check
+let iconsTold = false;
+function iconsMissing() {
+  if (iconsTold || !el("dlgIcons")) return;
+  if (document.querySelector("dialog:modal")) { setTimeout(iconsMissing, 1500); return; }  // not over another window
+  iconsTold = true;
+  el("dlgIcons").querySelector("a").hidden = !API;  // on the page of the app itself there is no helper to get
+  openDlg("dlgIcons"); el("btnIconsOk").focus();
+}
+el("btnIconsOk").onclick = () => el("dlgIcons").close();
 function openWelcome() { openDlg("dlgWelcome"); el("btnWelcomeGo").focus(); }
 el("btnWelcomeGo").onclick = () => el("dlgWelcome").close();
 el("dlgWelcome").addEventListener("close", () => { PREFS.welcome = 1; try { localStorage.setItem("bp_studio_welcome", "1"); } catch { /* private window */ } keepSoon(); });

@@ -87,7 +87,7 @@ async def security_headers(request: Request, call_next: Any) -> Response:
     resp: Response = await call_next(request)
     if web:
         resp.headers["Access-Control-Allow-Origin"] = web
-        resp.headers["Vary"] = "Origin"
+    resp.headers["Vary"] = "Origin"  # always: an answer kept without leave must not be given to a page that asks for it
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "no-referrer"

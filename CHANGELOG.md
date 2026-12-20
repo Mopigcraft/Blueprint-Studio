@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.4]
+- The icons on the drawing are back on the page from GitHub Pages (1.0.3 lost them while fixing "Picture").
+- If icons still do not load, a window says why and what to check.
+
 ## [1.0.3]
 - "Picture" works on the page from GitHub Pages (it said "Copying failed": icons from the helper made the browser refuse to save the drawing).
 

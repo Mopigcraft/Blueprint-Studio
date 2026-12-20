@@ -705,6 +705,7 @@
   .welcome-body p.welcome-fan { font-size: 12px; margin-top: 6px; }
   .welcome-act { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
   .welcome-act a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+  .welcome-act a.btn[hidden], .welcome-act [hidden] { display: none; }
   html.calm .welcome-belt { animation: none; }
   @media (prefers-reduced-motion: reduce) { .welcome-belt { animation: none; } }
   .tips-body { grid-template-columns: 220px minmax(0, 1fr); gap: 18px; min-height: 380px; }

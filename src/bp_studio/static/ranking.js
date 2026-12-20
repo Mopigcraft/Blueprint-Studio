@@ -214,7 +214,7 @@ function drawPlan(cv, plan, span) {
   for (const r of icons) {
     const img = Object.assign(new Image(), {crossOrigin: "anonymous"}), s = Math.min(r.w, r.h) * px * 0.6;
     img.onload = () => g.drawImage(img, (r.x + r.w / 2) * px - s / 2, (r.y + r.h / 2) * px - s / 2, s, s);
-    img.src = API + `/api/icon/${encodeURIComponent(r.r)}`;
+    img.src = API + `/api/icon/${encodeURIComponent(r.r)}?cors=1`;
   }
 }
 
@@ -370,7 +370,7 @@ async function rkPicture(btn) {
   g.fillStyle = "#a3b0c2"; g.font = "16px Segoe UI, sans-serif";
   g.fillText(`${t("rk_version")} ${latest.version} • ${t("rk_wins")}: ${shares.filter(x => x < 100).length} / ${tried} • ${latest.date || ""}`, 32, 82);
   const max = Math.max(...rows.flatMap(r => [r.c.area, r.person.measured.area]));
-  const icons = await Promise.all(rows.map(r => new Promise(res => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => res(null); i.src = API + `/api/icon/${encodeURIComponent(r.p)}`; })));
+  const icons = await Promise.all(rows.map(r => new Promise(res => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => res(null); i.src = API + `/api/icon/${encodeURIComponent(r.p)}?cors=1`; })));
   rows.forEach((r, k) => {
     const y = top + k * rowH, x0 = 300, bw = W - x0 - 170;
     if (icons[k]) g.drawImage(icons[k], 32, y - 4, 28, 28);

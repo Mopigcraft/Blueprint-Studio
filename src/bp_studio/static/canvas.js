@@ -13,6 +13,7 @@ const iconCache = new Map();
 let bpState = null;
 let canvasRafId = 0;
 
+let iconsFailed = 0;
 function getCachedIcon(name) {
   if (!name || !(catalog && catalog.icons_available)) return null;
   let item = iconCache.get(name);
@@ -21,10 +22,19 @@ function getCachedIcon(name) {
   if (item === "loading") return null;
   iconCache.set(name, "loading");
   const img = new Image();
-  img.crossOrigin = "anonymous";  // from the helper on another address: without this the picture cannot be saved
+  // From the helper on another address: without crossOrigin the picture cannot be saved. "?cors=1" keeps these apart in the
+  // browser's memory from the icons of the page itself, kept for a day without leave, which would then fail (1.0.3).
+  img.crossOrigin = "anonymous";
   img.onload = () => { iconCache.set(name, img); scheduleCanvasDraw(); };
-  img.onerror = () => { iconCache.set(name, "err"); };
-  img.src = API + `/api/icon/${encodeURIComponent(name)}`;
+  img.onerror = () => {  // the drawing comes first: without leave the icon still shows, only "Picture" cannot save it
+    if (!img.crossOrigin) {
+      iconCache.set(name, "err");
+      if (++iconsFailed === 3 && typeof iconsMissing === "function") iconsMissing();  // one bad icon is the game's gap, three are the connection
+      return;
+    }
+    img.removeAttribute("crossorigin"); img.src = API + `/api/icon/${encodeURIComponent(name)}`;
+  };
+  img.src = API + `/api/icon/${encodeURIComponent(name)}?cors=1`;
   return null;
 }
 
