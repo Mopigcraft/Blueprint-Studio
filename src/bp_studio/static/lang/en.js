@@ -753,7 +753,7 @@ I18N["en"] = {
     vulcanus_raw_planet: "Vulcanus 100% Raw Planet (Lava, Calcite, Coal, Acid)",
     vulcanus_molten_bus: "Vulcanus Molten Bus (Molten Iron and Copper instead of Lava)",
     direct_only: "Direct Recipe Only (1 Stage)",
-    exact: "Only the Chosen Inputs (as in the Ranking)",
+    exact: "Only the Chosen Inputs",
   },
   actions: {
     max_output_beacons: "Max Output (Beacons & Packing)",
@@ -878,6 +878,7 @@ I18N["en"] = {
   off_web_go: "Continue anyway",
   wl_fan: "An unofficial fan project, not made or endorsed by Wube Software. Factorio is a trademark of Wube Software Ltd.; the icons and data come from your own copy of the game.",
   gm_no_game: "Factorio was not found, so layouts are not tested in the game. Set FACTORIO_EXE to the game's factorio.exe and start again.",
+  gm_browser: "In the browser, layouts are checked by the program itself, not run in Factorio. The desktop version (Download on GitHub) also runs every layout in your game.",
   gm_version: "Your Factorio is {v}; Blueprint Studio is made for 2.1. Layouts may not match the game.",
   gm_no_space_age: "Space Age was not found in your Factorio. Blueprint Studio needs Factorio 2.1 with Space Age for its machines and the test in the game.",
 };

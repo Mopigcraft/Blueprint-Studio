@@ -712,7 +712,7 @@ I18N["ja"] = {
     vulcanus_raw_planet: "ヴルカヌス 100%天然資源（溶岩・方解石・石炭・硫酸）",
     vulcanus_molten_bus: "ヴルカヌス 溶融バス（溶岩の代わりに溶融鉄・溶融銅）",
     direct_only: "直接レシピのみ（1段階）",
-    exact: "選択した入力のみ（ランキングと同じ）",
+    exact: "選択した入力のみ",
   },
   actions: {
     max_output_beacons: "最大生産（ビーコン・高密度配置）",
@@ -838,6 +838,7 @@ I18N["ja"] = {
   off_how: "bp-studio コマンドでサーバーを起動してください（README 参照）。サーバーが戻るとページは自動で接続されます。",
   rk_same_rules: "同じ条件：生産速度、入力、マシン、搬送ベルト、モジュールの種類は同じ。どちらも Factorio 内で無限供給のもと計測しています。比較するのは1つの課題の面積だけで、作者の腕前ではありません。人のレイアウトは手作業での建設や拡張、見やすさも考えて作られています。",
   gm_no_game: "Factorio が見つからないため、ゲーム内でのレイアウト検証は行われません。FACTORIO_EXE にゲームの factorio.exe を設定して再起動してください。",
+  gm_browser: "ブラウザ版ではFactorioを起動せず、プログラム自身でレイアウトを確認します。デスクトップ版（GitHubでダウンロード）では、すべてのレイアウトをゲーム内でも実行します。",
   gm_version: "お使いの Factorio は {v} です。Blueprint Studio は 2.1 向けのため、レイアウトがゲームと一致しない場合があります。",
   gm_no_space_age: "お使いの Factorio に Space Age が見つかりません。Blueprint Studio のマシンやゲーム内テストには Space Age 導入済みの Factorio 2.1 が必要です。",
   fl_aria: "探索のしくみ：ベルト上の4つのステーション",

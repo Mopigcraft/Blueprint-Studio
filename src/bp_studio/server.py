@@ -20,7 +20,7 @@ from bp_studio.catalog import BELTS, INSERTERS, MODULE_PRESET_INFO, POLES, RECIP
 from bp_studio.book import block_text, book_text, bundle, test_copy
 from bp_studio.exporter import export_blueprint_string, export_book_string, panel_texts
 from bp_studio.icons import get_icon_png, icons_available
-from bp_studio import ranking, saves
+from bp_studio import saves
 from bp_studio.oracle import game_check, oracle_available, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.vlsi_bridge import vlsi_engine_available
 from bp_studio.models import (
@@ -195,10 +195,6 @@ def lang_file(name: str) -> FileResponse:
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(STATIC_DIR / "lang" / name, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
-
-@app.get("/ranking.js")
-def ranking_script() -> Response:
-    return Response((STATIC_DIR / "ranking.js").read_text(encoding="utf-8"), media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/icon/{name}")
@@ -630,50 +626,6 @@ class SaveEdit(BaseModel):
     note: str | None = Field(default=None, max_length=4000)
     tags: list[str] | None = Field(default=None, max_length=20)
     star: bool | None = None
-
-
-class RankingRun(BaseModel):
-    products: list[str] = Field(default_factory=list, max_length=40)
-    max_time_sec: float = Field(default=300.0, ge=30.0, le=300.0)
-
-
-@app.get("/api/ranking")
-def api_ranking() -> dict[str, Any]:
-    return ranking.table()
-
-
-@app.get("/api/ranking/plan")
-def api_ranking_plan(person: str = "", version: str = "", product: str = "") -> dict[str, Any]:
-    """The drawing of a person's layout, or of ours from one version."""
-    t = ranking.table()
-    if person:
-        found = next((p.get("bp") for p in t["people"] if p["id"] == person), None)  # the public copy has none
-    else:
-        run = next((v for v in t["versions"] if v.get("version") == version), None)
-        found = next((c.get("bp") for c in (run or {}).get("cases", []) if c["product"] == product), None)
-    if not found:
-        raise HTTPException(status_code=404, detail="Layout not found.")
-    return ranking.plan(found)
-
-
-@app.delete("/api/ranking/person/{person_id}")
-def api_ranking_drop(person_id: str) -> dict[str, Any]:
-    ranking.drop_person(person_id)
-    return {"deleted": person_id}
-
-
-@app.post("/api/ranking/run")
-def api_ranking_run(req: RankingRun) -> dict[str, Any]:
-    products = [p for p in req.products if p in RECIPES] or list(ranking.PRODUCTS)
-    try:
-        return ranking.start_run(products, req.max_time_sec)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-@app.post("/api/ranking/stop")
-def api_ranking_stop() -> dict[str, Any]:
-    return ranking.stop_run()
 
 
 @app.get("/api/saves")

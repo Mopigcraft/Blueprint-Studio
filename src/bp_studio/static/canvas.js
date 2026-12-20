@@ -15,6 +15,7 @@ let canvasRafId = 0;
 
 let iconsFailed = 0;
 function getCachedIcon(name) {
+  if (name && name.includes("|")) name = name.split("|").find(Boolean);  // "left|right" lanes of one belt: the item that rides on it
   if (!name || !(catalog && catalog.icons_available)) return null;
   let item = iconCache.get(name);
   if (item === "err") return null;

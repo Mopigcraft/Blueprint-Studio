@@ -766,3 +766,12 @@
     .ml-stage { order: -1; }
     .ml-side { border-right: 0; border-top: 1px solid var(--line); overflow: visible; }
   }
+
+/* Blueprint Studio in the browser (1.1): the box shown while the program starts */
+.web-start .offline-box { border-color: var(--accent); }
+.web-start .offline-box b { color: var(--text); }
+.ws-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.ws-bar[hidden] { display: none; }
+.ws-bar i { display: block; height: 100%; width: 3%; background: var(--accent); border-radius: 3px; transition: width .45s ease; }
+.ws-note { color: var(--muted) !important; font-size: 13px; }
+html.calm .ws-bar i { transition: none; }

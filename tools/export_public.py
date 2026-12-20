@@ -1,8 +1,8 @@
 """Make the public copy of Blueprint Studio: the files people get on GitHub, without the history of this repository.
 
 Only what is on the list below goes out. The working notes (docs, reviews, handoffs, settings, saves, the cache) stay
-here, and the layouts of other people from Factorio Prints go out without their blueprints: the ranking keeps the
-author, the link and the measured numbers, the blueprint itself stays on Factorio Prints.
+here, and so does the old ranking against other people's layouts (from 1.1 the program is measured on its own fixed
+tasks, `benchmarks/suite`).
 
     python tools/export_public.py <folder of the public repository>
 
@@ -20,26 +20,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # Folders that go out whole (but not their caches), and single files
-TREES = ["src", "tests", "tools", "rust_vlsi/src", "benchmarks/ranking/versions", "examples"]
-FILES = ["pyproject.toml", ".gitignore", "rust_vlsi/Cargo.toml", "rust_vlsi/Cargo.lock",
-         "benchmarks/ranking/community/results.json", "benchmarks/ranking/community/tasks.json",
-         "benchmarks/ranking/time-quality.json"]
+TREES = ["src", "tests", "tools", "rust_vlsi/src", "benchmarks/suite", "examples", "web", "screenshots"]
+FILES = ["pyproject.toml", ".gitignore", "rust_vlsi/Cargo.toml", "rust_vlsi/Cargo.lock"]
+SKIP_FILES = {"tests/test_ranking.py"}  # needs the people's layouts, which stay here
 PUBLIC = ROOT / "public"  # README.md, LICENSE, CHANGELOG.md of the public repository
 SKIP_PARTS = {"__pycache__", ".pytest_cache", "target"}
 SKIP_SUFFIXES = {".pyc", ".log"}
 
 
-def _people(dst: Path) -> None:
-    """The layouts of people, without the blueprints themselves: they belong to their authors."""
-    people = json.loads((ROOT / "benchmarks/ranking/people.json").read_text(encoding="utf-8"))
-    for p in people:
-        p.pop("bp", None)
-    out = dst / "benchmarks/ranking/people.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(people, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
 def _copy(src: Path, dst: Path) -> None:
+    if str(src.relative_to(ROOT)).replace("\\", "/") in SKIP_FILES:
+        return
     if any(part in SKIP_PARTS or part.endswith(".egg-info") for part in src.parts) or src.suffix in SKIP_SUFFIXES:
         return
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -61,7 +52,6 @@ def export(dst: Path) -> list[str]:
     for f in PUBLIC.rglob("*"):  # README, LICENSE, CHANGELOG and .github/workflows
         if f.is_file():
             _copy(f, dst / f.relative_to(PUBLIC))
-    _people(dst)
     return sorted(str(f.relative_to(dst)).replace("\\", "/") for f in dst.rglob("*") if f.is_file() and ".git" not in f.parts)
 
 

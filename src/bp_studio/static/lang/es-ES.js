@@ -712,7 +712,7 @@ I18N["es-ES"] = {
     vulcanus_raw_planet: "Vulcanus 100% en bruto (lava, calcita, carbón, ácido)",
     vulcanus_molten_bus: "Bus fundido de Vulcanus (hierro y cobre fundidos en vez de lava)",
     direct_only: "Solo receta directa (1 etapa)",
-    exact: "Solo las entradas elegidas (como en el ranking)",
+    exact: "Solo las entradas elegidas",
   },
   actions: {
     max_output_beacons: "Producción máx. (faros y compactación)",
@@ -838,6 +838,7 @@ I18N["es-ES"] = {
   rk_same_rules: "Mismas reglas: mismo ritmo, entradas, máquinas, cintas y tipo de módulos. Ambos medidos en Factorio con suministro infinito. Compara el área de una tarea, no la habilidad de los autores: sus diseños también están hechos para construirse a mano, ampliarse y leerse.",
   wl_fan: "Proyecto no oficial hecho por fans, no creado ni avalado por Wube Software. Factorio es una marca registrada de Wube Software Ltd.; los iconos y datos provienen de tu propia copia del juego.",
   gm_no_game: "No se ha encontrado Factorio, así que los diseños no se prueban en el juego. Configura FACTORIO_EXE con el factorio.exe del juego y reinicia.",
+  gm_browser: "En el navegador, los diseños los comprueba el propio programa, sin ejecutarlos en Factorio. La versión de escritorio (Descargar en GitHub) también ejecuta cada diseño en tu juego.",
   gm_version: "Tu Factorio es {v}; Blueprint Studio está hecho para 2.1. Los diseños pueden no coincidir con el juego.",
   gm_no_space_age: "No se ha encontrado Space Age en tu Factorio. Blueprint Studio necesita Factorio 2.1 con Space Age para sus máquinas y la prueba en el juego.",
   fl_aria: "Cómo funciona la búsqueda: cuatro estaciones en una cinta",

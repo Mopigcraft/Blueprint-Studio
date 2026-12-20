@@ -2,6 +2,7 @@
 access from that page only."""
 
 import json
+import zipfile
 from pathlib import Path
 import sys
 
@@ -33,17 +34,25 @@ def test_the_page_is_told_what_game_the_player_has(tmp_path: Path, monkeypatch: 
     assert got["found"] and got["version"] == version and got["problem"] == problem
 
 
-def test_the_page_for_github_pages_loads_its_scripts_after_the_helper(tmp_path: Path) -> None:
+def test_the_page_for_github_pages_runs_whole_in_the_browser(tmp_path: Path) -> None:
     sys.path.insert(0, str(ROOT / "tools"))
-    from build_site import build
+    import build_site
 
-    out = build(tmp_path / "site", "http://127.0.0.1:8765")
+    if not build_site.WASM.is_file() or not (ROOT / "web" / "data" / "icons").is_dir():
+        pytest.skip("needs the engine as WebAssembly and web/data (tools/build_web_data.py)")
+    out = build_site.build(tmp_path / "site")
     page = (out / "index.html").read_text(encoding="utf-8")
-    assert 'window.BP_HELPER = "http://127.0.0.1:8765"' in page and "BP_SCRIPTS" in page
+    assert 'window.BP_HELPER = "."' in page and "window.BP_WEB" in page and "web/bridge.js" in page
     assert '<script src="/static/' not in page and 'href="/static/' not in page  # relative: GitHub Pages serves it under /Blueprint-Studio/
     scripts = json.loads(page.split("window.BP_SCRIPTS = ", 1)[1].split(";</script>", 1)[0])
     assert all((out / s.split("?")[0]).is_file() for s in scripts)
-    assert (out / ".nojekyll").is_file() and not list(out.rglob("*.png"))  # no game files in the site
+    for f in ("sw.js", "web/bridge.js", "web/py-worker.js", "web/engine-worker.js", "web/engine.wasm", "web/bundle.zip", ".nojekyll"):
+        assert (out / f).is_file(), f
+    assert (out / "web" / "data" / "icons" / "iron-plate.png").is_file()
+    with zipfile.ZipFile(out / "web" / "bundle.zip") as z:
+        names = set(z.namelist())
+    assert "src/bp_studio/web.py" in names and "src/bp_studio/milp.py" in names and "data/names/en.json" in names
+    assert not any(n.startswith("src/bp_studio/static/") for n in names)  # the page itself is not in the program's bundle
 
 
 def test_only_the_page_on_github_pages_may_use_the_helper() -> None:

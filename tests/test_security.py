@@ -15,11 +15,11 @@ def test_only_local_names_are_answered() -> None:
 
 def test_changes_come_from_the_apps_own_page_only() -> None:
     c = TestClient(app)
-    assert c.post("/api/ranking/stop", headers={"origin": "https://evil.example"}).status_code == 403
-    assert c.post("/api/ranking/stop", headers={"origin": "null"}).status_code == 403
-    assert c.post("/api/ranking/stop", headers={"sec-fetch-site": "cross-site"}).status_code == 403
-    assert c.post("/api/ranking/stop", headers={"origin": "http://localhost:8765"}).status_code == 200
-    assert c.post("/api/ranking/stop").status_code == 200  # tools without a browser send no origin
+    assert c.post("/api/sim/reset-warm", headers={"origin": "https://evil.example"}).status_code == 403
+    assert c.post("/api/sim/reset-warm", headers={"origin": "null"}).status_code == 403
+    assert c.post("/api/sim/reset-warm", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert c.post("/api/sim/reset-warm", headers={"origin": "http://localhost:8765"}).status_code == 200
+    assert c.post("/api/sim/reset-warm").status_code == 200  # tools without a browser send no origin
 
 
 def test_host_names() -> None:

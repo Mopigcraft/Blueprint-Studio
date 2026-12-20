@@ -19,7 +19,7 @@ Settings used for all of them: assembling machine 3, chemical plants, modules an
 | Chemical science pack | 0.733/s | 0.726/s | 21×24 (504) | 26 | advanced-circuit, iron-plate, steel-plate, sulfur | [chemical-science-pack.txt](chemical-science-pack.txt) |
 | Utility science pack | 0.85/s | 0.797/s | 24×25 (600) | 26 | battery, electronic-circuit, iron-plate, low-density-structure, lubricant, processing-unit, steel-plate | [utility-science-pack.txt](utility-science-pack.txt) |
 
-These are the same layouts as in the [ranking](../README.md). Make your own for any product, rate and settings in the app.
+Make your own for any product, rate and settings in the app.
 
 ## Strings
 

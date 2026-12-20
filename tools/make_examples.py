@@ -1,4 +1,4 @@
-"""Writes examples/: the layouts of the newest ranking, each measured in the real game.
+"""Writes examples/: layouts measured in the real game (from the 1.0.0 measurements, kept in the private repository).
 
 python tools/make_examples.py  ->  examples/README.md, examples/book.txt, examples/<product>.txt
 """
@@ -59,7 +59,7 @@ Settings used for all of them: {task['machines']['assembling'].replace('-', ' ')
 |---|---|---|---|---|---|---|
 """ + "\n".join(rows) + """
 
-These are the same layouts as in the [ranking](../README.md). Make your own for any product, rate and settings in the app.
+Make your own for any product, rate and settings in the app.
 
 ## Strings
 

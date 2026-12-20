@@ -1,3 +1,4 @@
+mod clock;
 mod placement;
 mod power;
 mod puzzle;
@@ -6,12 +7,15 @@ mod tune;
 mod router;
 mod score;
 mod types;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -214,6 +218,95 @@ struct LiveCmd {
     workers: usize,
 }
 
+/// One thread of the streaming search (in the browser: one Web Worker). `stop` says when to end,
+/// `park` waits a moment while this thread is switched off (`wid >= active`).
+fn stream_worker(spec: &ProblemSpec, wid: usize, deadline: Instant, stop: &dyn Fn() -> bool, park: &dyn Fn(),
+    active: &AtomicUsize, tot_pl: &AtomicU64, tot_rt: &AtomicU64, shared: &Mutex<SharedBest>) {
+    let mut rng = Rng::new(spec.seed ^ ((wid as u64).wrapping_mul(0x9E3779B97F4A7C15)));
+    let total_m_area: i32 = spec.machines.iter().map(|m| (m.w + 2) * (m.h + 2)).sum();
+    let base_side = ((total_m_area as f64).sqrt().ceil() as i32).max(16);
+    // Hybrid 50/50 Warm-Start:
+    // Even workers (50%) start from the previous champion's tight box & placement (basin-hopping refinement)!
+    // Odd workers (50%) start completely cold from zero (global topology exploration, avoids local minima)!
+    let is_warm_worker = (wid % 2 == 0) && spec.seed_placement.is_some();
+    let (mut box_w, mut box_h) = if is_warm_worker {
+        let sp = spec.seed_placement.as_ref().unwrap();
+        (sp.box_w.max(base_side), sp.box_h.max(base_side))
+    } else {
+        (base_side + 16, base_side + 16)
+    };
+    let mut local_best_score = f64::INFINITY;
+    let mut attempt = 0u64;
+    let sa_iters: u64 = if spec.machines.len() <= 10 { 2200 } else { 3400 };
+
+    while !stop() && Instant::now() < deadline {
+        // Live CPU throttling: park idle worker threads at 0% CPU when wid >= active_workers!
+        if wid >= active.load(Ordering::Relaxed) {
+            park();
+            continue;
+        }
+        attempt += 1;
+        let (try_w, try_h) = match (attempt + wid as u64) % 3 {
+            0 => (box_w, box_h),
+            1 => ((box_w as f64 * 1.25) as i32, (box_h as f64 * 0.85).max(12.0) as i32),
+            _ => ((box_w as f64 * 0.85).max(12.0) as i32, (box_h as f64 * 1.25) as i32),
+        };
+
+        let seed_ref = if is_warm_worker { spec.seed_placement.as_ref() } else { None };
+        let (pl, pe) = run_2d_placement_sa_seeded(&spec, try_w, try_h, sa_iters, &mut rng, seed_ref);
+        tot_pl.fetch_add(pe, Ordering::Relaxed);
+        if stop() {
+            break;
+        }
+        let routed = route_placement(&pl, &spec);
+        tot_rt.fetch_add(1, Ordering::Relaxed);
+
+        if let Some(sol) = build_solution_metrics(routed, &spec, pe, 1) {
+            if sol.score < local_best_score {
+                local_best_score = sol.score;
+                box_w = (sol.tile_width - 1).max(base_side);
+                box_h = (sol.tile_height - 1).max(base_side);
+            }
+            if let Ok(mut guard) = shared.lock() {
+                // Track top 4 distinct layouts, ranked by the shared score (lower = better).
+                let dup = guard.top_solutions.iter().position(|u| {
+                    u.tile_width == sol.tile_width && u.tile_height == sol.tile_height && u.beacons_count == sol.beacons_count
+                });
+                let changed_top = match dup {
+                    Some(di) if sol.score < guard.top_solutions[di].score - 1e-9 => {
+                        guard.top_solutions[di] = sol;
+                        true
+                    }
+                    Some(_) => false,
+                    None => {
+                        let enters = guard.top_solutions.len() < 4
+                            || guard.top_solutions.last().is_some_and(|l| sol.score < l.score);
+                        if enters {
+                            guard.top_solutions.push(sol);
+                        }
+                        enters
+                    }
+                };
+                if changed_top {
+                    guard.top_solutions.sort_by(|a, b| a.score.total_cmp(&b.score));
+                    guard.top_solutions.truncate(4);
+                    guard.dirty = true;
+                    let best = guard.top_solutions[0].score;
+                    // Reset the stagnation timer whenever the best score improves by >= min_improve_pct.
+                    let gain = 1.0 + spec.min_improve_pct.max(0.0) / 100.0;
+                    if guard.anchor_time.is_none() || best * gain <= guard.anchor_score {
+                        guard.anchor_score = best;
+                        guard.anchor_time = Some(Instant::now());
+                    }
+                }
+            }
+        } else if local_best_score.is_infinite() && attempt % 2 == 0 {
+            box_w += 6;
+            box_h += 6;
+        }
+    }
+}
+
 fn run_streaming_mode(spec: ProblemSpec, t0: Instant) {
     let max_w = spec.max_workers.max(spec.workers).clamp(1, 32);
     let init_w = spec.workers.clamp(1, max_w);
@@ -268,89 +361,9 @@ fn run_streaming_mode(spec: ProblemSpec, t0: Instant) {
         let sh_c = Arc::clone(&shared);
 
         handles.push(thread::spawn(move || {
-            let mut rng = Rng::new(s_clone.seed ^ ((wid as u64).wrapping_mul(0x9E3779B97F4A7C15)));
-            let total_m_area: i32 = s_clone.machines.iter().map(|m| (m.w + 2) * (m.h + 2)).sum();
-            let base_side = ((total_m_area as f64).sqrt().ceil() as i32).max(16);
-            // Hybrid 50/50 Warm-Start:
-            // Even workers (50%) start from the previous champion's tight box & placement (basin-hopping refinement)!
-            // Odd workers (50%) start completely cold from zero (global topology exploration, avoids local minima)!
-            let is_warm_worker = (wid % 2 == 0) && s_clone.seed_placement.is_some();
-            let (mut box_w, mut box_h) = if is_warm_worker {
-                let sp = s_clone.seed_placement.as_ref().unwrap();
-                (sp.box_w.max(base_side), sp.box_h.max(base_side))
-            } else {
-                (base_side + 16, base_side + 16)
-            };
-            let mut local_best_score = f64::INFINITY;
-            let mut attempt = 0u64;
-            let sa_iters: u64 = if s_clone.machines.len() <= 10 { 2200 } else { 3400 };
-
-            while !stop_c.load(Ordering::Relaxed) && Instant::now() < deadline {
-                // Live CPU throttling: park idle worker threads at 0% CPU when wid >= active_workers!
-                if wid >= aw_c.load(Ordering::Relaxed) {
-                    thread::sleep(Duration::from_millis(60));
-                    continue;
-                }
-                attempt += 1;
-                let (try_w, try_h) = match (attempt + wid as u64) % 3 {
-                    0 => (box_w, box_h),
-                    1 => ((box_w as f64 * 1.25) as i32, (box_h as f64 * 0.85).max(12.0) as i32),
-                    _ => ((box_w as f64 * 0.85).max(12.0) as i32, (box_h as f64 * 1.25) as i32),
-                };
-
-                let seed_ref = if is_warm_worker { s_clone.seed_placement.as_ref() } else { None };
-                let (pl, pe) = run_2d_placement_sa_seeded(&s_clone, try_w, try_h, sa_iters, &mut rng, seed_ref);
-                pl_c.fetch_add(pe, Ordering::Relaxed);
-                if stop_c.load(Ordering::Relaxed) {
-                    break;
-                }
-                let routed = route_placement(&pl, &s_clone);
-                rt_c.fetch_add(1, Ordering::Relaxed);
-
-                if let Some(sol) = build_solution_metrics(routed, &s_clone, pe, 1) {
-                    if sol.score < local_best_score {
-                        local_best_score = sol.score;
-                        box_w = (sol.tile_width - 1).max(base_side);
-                        box_h = (sol.tile_height - 1).max(base_side);
-                    }
-                    if let Ok(mut guard) = sh_c.lock() {
-                        // Track top 4 distinct layouts, ranked by the shared score (lower = better).
-                        let dup = guard.top_solutions.iter().position(|u| {
-                            u.tile_width == sol.tile_width && u.tile_height == sol.tile_height && u.beacons_count == sol.beacons_count
-                        });
-                        let changed_top = match dup {
-                            Some(di) if sol.score < guard.top_solutions[di].score - 1e-9 => {
-                                guard.top_solutions[di] = sol;
-                                true
-                            }
-                            Some(_) => false,
-                            None => {
-                                let enters = guard.top_solutions.len() < 4
-                                    || guard.top_solutions.last().is_some_and(|l| sol.score < l.score);
-                                if enters {
-                                    guard.top_solutions.push(sol);
-                                }
-                                enters
-                            }
-                        };
-                        if changed_top {
-                            guard.top_solutions.sort_by(|a, b| a.score.total_cmp(&b.score));
-                            guard.top_solutions.truncate(4);
-                            guard.dirty = true;
-                            let best = guard.top_solutions[0].score;
-                            // Reset the stagnation timer whenever the best score improves by >= min_improve_pct.
-                            let gain = 1.0 + s_clone.min_improve_pct.max(0.0) / 100.0;
-                            if guard.anchor_time.is_none() || best * gain <= guard.anchor_score {
-                                guard.anchor_score = best;
-                                guard.anchor_time = Some(Instant::now());
-                            }
-                        }
-                    }
-                } else if local_best_score.is_infinite() && attempt % 2 == 0 {
-                    box_w += 6;
-                    box_h += 6;
-                }
-            }
+            let stop = || stop_c.load(Ordering::Relaxed);
+            let park = || thread::sleep(Duration::from_millis(60));
+            stream_worker(&s_clone, wid, deadline, &stop, &park, &aw_c, &pl_c, &rt_c, &sh_c);
         }));
     }
 

@@ -712,7 +712,7 @@ I18N["fr"] = {
     vulcanus_raw_planet: "Vulcanus 100 % brut (Lave, Calcite, Charbon, Acide)",
     vulcanus_molten_bus: "Bus fondu Vulcanus (Fer et cuivre fondus au lieu de la lave)",
     direct_only: "Recette directe uniquement (1 étape)",
-    exact: "Uniquement les entrées choisies (comme dans le classement)",
+    exact: "Uniquement les entrées choisies",
   },
   actions: {
     max_output_beacons: "Production max (Diffuseurs et compacité)",
@@ -838,6 +838,7 @@ I18N["fr"] = {
   rk_same_rules: "Mêmes règles : même cadence, mêmes entrées, machines, convoyeurs et type de modules. Les deux sont mesurés dans Factorio avec un approvisionnement infini. On compare la surface d'une tâche, pas le talent des auteurs : leurs plans sont aussi faits pour être construits à la main, agrandis et lisibles.",
   wl_fan: "Projet de fan non officiel, ni créé ni approuvé par Wube Software. Factorio est une marque de Wube Software Ltd. ; les icônes et les données proviennent de votre propre copie du jeu.",
   gm_no_game: "Factorio est introuvable, donc les plans ne sont pas testés en jeu. Définissez FACTORIO_EXE sur le fichier factorio.exe du jeu et relancez.",
+  gm_browser: "Dans le navigateur, les agencements sont vérifiés par le programme lui-même, sans être lancés dans Factorio. La version de bureau (Télécharger sur GitHub) lance aussi chaque agencement dans votre jeu.",
   gm_version: "Votre Factorio est en version {v} ; Blueprint Studio est conçu pour la 2.1. Les plans risquent de ne pas correspondre au jeu.",
   gm_no_space_age: "Space Age est introuvable dans votre Factorio. Blueprint Studio a besoin de Factorio 2.1 avec Space Age pour ses machines et le test en jeu.",
   fl_aria: "Comment fonctionne la recherche : quatre stations sur un convoyeur",

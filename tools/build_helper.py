@@ -2,8 +2,7 @@
 
     python tools/build_helper.py [out_dir]          # needs PyInstaller and the built engine (cargo build --release)
 
-The package holds the program, the page, the words, the engine and the measured ranking results (people's layouts without
-their blueprints, as in the public repository). No game files: icons and recipes come from the player's own Factorio.
+The package holds the program, the page, the words and the engine. No game files: icons and recipes come from the player's own Factorio.
 Writes out_dir/BlueprintStudio/ and out_dir/BlueprintStudio-<version>-windows.zip.
 """
 
@@ -20,27 +19,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "src" / "bp_studio"
 ENGINE = ROOT / "rust_vlsi" / "target" / "release" / "factorio-vlsi.exe"
-RANKING = ROOT / "benchmarks" / "ranking"
 sys.path.insert(0, str(ROOT / "src"))
-
-
-def _ranking(into: Path) -> None:
-    """The measured results that come with the helper; people's layouts keep their numbers and links, not blueprints."""
-    for rel in ("versions", "community/results.json", "community/tasks.json", "time-quality.json"):
-        src = RANKING / rel
-        if src.is_dir():
-            shutil.copytree(src, into / rel)
-        elif src.is_file():
-            (into / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, into / rel)
-    people = RANKING / "people.json"
-    if people.is_file():
-        data = json.loads(people.read_text(encoding="utf-8"))
-        rows = data if isinstance(data, list) else data.get("people", data)
-        for row in rows if isinstance(rows, list) else []:
-            if isinstance(row, dict):
-                row.pop("bp", None)
-        (into / "people.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
 VERSION_INFO = """VSVersionInfo(
@@ -66,12 +45,11 @@ def build(out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        _ranking(tmp / "ranking")
         # Name, version and author in the file's properties: an unsigned program without them looks more suspicious
         nums = tuple(int(x) for x in (__version__.split(".") + ["0", "0", "0"])[:4])
         (tmp / "version.txt").write_text(VERSION_INFO.format(nums=nums, version=__version__), encoding="utf-8")
         sep = os.pathsep
-        data = [(PKG / "static", "bp_studio/static"), (PKG / "rival_control.lua", "bp_studio"), (tmp / "ranking", "benchmarks/ranking")]
+        data = [(PKG / "static", "bp_studio/static"), (PKG / "rival_control.lua", "bp_studio")]
         if (PKG / "words").is_dir():
             data.append((PKG / "words", "bp_studio/words"))
         args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--name", "BlueprintStudio", "--console", "--noupx",

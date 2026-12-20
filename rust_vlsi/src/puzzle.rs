@@ -9,7 +9,8 @@ use std::collections::BinaryHeap;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -1402,11 +1403,25 @@ pub fn run(line: &str) {
             scope.spawn(move || if spec.tighten { tighten::work(spec, id, shared, deadline) } else { work(spec, id, shared, deadline) });
         }
     });
+    let _ = writeln!(std::io::stdout().lock(), "{}", answer(shared));
+}
+
+fn answer(shared: Shared) -> String {
     let mut found = shared.best.into_inner().unwrap();
     found.reverse(); // smallest first; the next ones are there in case it fails a later check
     found.truncate(6);
     let answer = Answer { found, attempts: shared.attempts.into_inner(), wired: shared.wired.into_inner(),
         tries: shared.tries.iter().map(|t| t.load(Ordering::Relaxed)).collect(), gains: shared.gains.into_inner().unwrap(),
         clock: shared.clock.iter().map(|t| t.load(Ordering::Relaxed) as f64 / 1e9).collect(), count: shared.count.iter().map(|t| t.load(Ordering::Relaxed)).collect() };
-    let _ = writeln!(std::io::stdout().lock(), "{}", serde_json::to_string(&answer).unwrap());
+    serde_json::to_string(&answer).unwrap()
+}
+
+/// One thread of a puzzle task, for the browser (one Web Worker each); `web::merge` joins the answers.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn run_one(line: &str, id: usize) -> Result<String, String> {
+    let spec: PuzzleSpec = serde_json::from_str(line).map_err(|e| format!("Invalid puzzle: {e}"))?;
+    let deadline = Instant::now() + Duration::from_millis(spec.time_limit_ms);
+    let shared = Shared::default();
+    if spec.tighten { tighten::work(&spec, id, &shared, deadline) } else { work(&spec, id, &shared, deadline) }
+    Ok(answer(shared))
 }

@@ -1,4 +1,4 @@
-# The page on GitHub Pages: the same page as the helper serves; it talks to the helper on the reader's computer.
+# The page on GitHub Pages (1.1): Blueprint Studio whole in the browser (Python in Pyodide, the engine as WebAssembly).
 name: Page
 on:
   push:
@@ -22,6 +22,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: Engine as WebAssembly
+        working-directory: rust_vlsi
+        env:
+          RUSTFLAGS: "-C link-arg=--export=alloc -C link-arg=--export=dealloc -C link-arg=--export=out_ptr -C link-arg=--export=run_part -C link-arg=--export=merge"
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo build --release --target wasm32-unknown-unknown
       - run: python tools/build_site.py site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

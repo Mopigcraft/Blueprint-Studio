@@ -712,7 +712,7 @@ I18N["zh-CN"] = {
     vulcanus_raw_planet: "祝融星 100% 原矿（岩浆、方解石、煤矿、硫酸）",
     vulcanus_molten_bus: "祝融星熔融总线（用熔融铁和熔融铜代替岩浆）",
     direct_only: "仅直接配方（1个阶段）",
-    exact: "仅使用所选输入（同排行榜）",
+    exact: "仅使用所选输入",
   },
   actions: {
     max_output_beacons: "最大产出（插件效果分享塔与紧凑排布）",
@@ -838,6 +838,7 @@ I18N["zh-CN"] = {
   off_how: "使用命令 bp-studio 启动服务器（见 README）。服务器恢复后页面会自动连接。",
   rk_same_rules: "相同规则：相同的速率、输入、机器、传送带和插件类型。双方均在 Factorio 中以无限供给实测。这里只比较单个任务的占地面积，而非作者的水平：他们的布局同样注重便于手动建造、扩展和阅读。",
   gm_no_game: "未找到 Factorio，因此不会在游戏内测试布局。请将 FACTORIO_EXE 设为游戏的 factorio.exe 路径后重启。",
+  gm_browser: "在浏览器中，布局由程序自行检查，不会在 Factorio 中运行。桌面版（在 GitHub 下载）还会在你的游戏中运行每个布局。",
   gm_version: "你的 Factorio 版本为 {v}，而 Blueprint Studio 是为 2.1 设计的。布局可能与游戏不匹配。",
   gm_no_space_age: "在你的 Factorio 中未找到 Space Age。Blueprint Studio 需要 Factorio 2.1 及 Space Age 来提供其机器并进行游戏内测试。",
   fl_aria: "搜索原理：传送带上的四个站点",

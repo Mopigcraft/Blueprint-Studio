@@ -3,7 +3,7 @@
 
 use std::cmp::Reverse;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
+use crate::clock::Instant;
 
 use serde::Serialize;
 

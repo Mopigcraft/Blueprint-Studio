@@ -821,7 +821,7 @@ I18N["pl"] = {
     vulcanus_raw_planet: "Vulcanus 100% Surowy (Lawa, Kalcyt, Węgiel, Kwas)",
     vulcanus_molten_bus: "Vulcanus Stopiony Bus (Płynne żelazo i miedź zamiast lawy)",
     direct_only: "Tylko 1 etap (Gotowe składniki)",
-    exact: "Tylko wybrane wejścia (jak w rankingu)",
+    exact: "Tylko wybrane wejścia",
   },
   actions: {
     max_output_beacons: "Maks. produkcja (Nadajniki i upchanie)",
@@ -994,6 +994,7 @@ I18N["pl"] = {
   off_web_go: "Mimo to dalej",
   wl_fan: "Nieoficjalny projekt fanowski, niezwiązany z Wube Software. Factorio jest znakiem towarowym Wube Software Ltd.; ikony i dane pochodzą z Twojej kopii gry.",
   gm_no_game: "Nie znaleziono Factorio, więc układy nie są sprawdzane w grze. Ustaw FACTORIO_EXE na factorio.exe gry i uruchom ponownie.",
+  gm_browser: "W przeglądarce układy sprawdza sam program, bez uruchamiania w Factorio. Wersja na komputer (Pobierz na GitHubie) uruchamia też każdy układ w Twojej grze.",
   gm_version: "Twoje Factorio to {v}; Blueprint Studio jest zrobione dla 2.1. Układy mogą nie zgadzać się z grą.",
   gm_no_space_age: "W Twoim Factorio nie ma Space Age. Blueprint Studio potrzebuje Factorio 2.1 ze Space Age do swoich maszyn i testu w grze.",
 };

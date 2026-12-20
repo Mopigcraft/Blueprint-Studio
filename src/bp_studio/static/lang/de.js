@@ -712,7 +712,7 @@ I18N["de"] = {
     vulcanus_raw_planet: "Vulcanus 100 % Rohstoffe (Lava, Kalzit, Kohle, Säure)",
     vulcanus_molten_bus: "Vulcanus Schmelz-Bus (Geschmolzenes Eisen und Kupfer statt Lava)",
     direct_only: "Nur direktes Rezept (1 Stufe)",
-    exact: "Nur gewählte Eingänge (wie in der Rangliste)",
+    exact: "Nur gewählte Eingänge",
   },
   actions: {
     max_output_beacons: "Max. Produktion (Effektverteiler & kompakt)",
@@ -838,6 +838,7 @@ I18N["de"] = {
   off_web_go: "Trotzdem fortfahren",
   wl_fan: "Ein inoffizielles Fanprojekt, weder erstellt noch unterstützt von Wube Software. Factorio ist eine Marke von Wube Software Ltd.; die Symbole und Daten stammen aus deiner eigenen Kopie des Spiels.",
   gm_no_game: "Factorio wurde nicht gefunden, daher werden Layouts nicht im Spiel getestet. Setze FACTORIO_EXE auf die factorio.exe des Spiels und starte neu.",
+  gm_browser: "Im Browser prüft das Programm Layouts selbst, statt sie in Factorio zu starten. Die Desktop-Version (Auf GitHub herunterladen) führt jedes Layout auch in deinem Spiel aus.",
   gm_version: "Dein Factorio hat Version {v}; Blueprint Studio ist für 2.1 gemacht. Layouts passen möglicherweise nicht zum Spiel.",
   gm_no_space_age: "Space Age wurde in deinem Factorio nicht gefunden. Blueprint Studio braucht Factorio 2.1 mit Space Age für seine Maschinen und den Test im Spiel.",
   fl_aria: "So funktioniert die Suche: vier Stationen an einem Fließband",
