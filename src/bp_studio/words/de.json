@@ -1,0 +1,31 @@
+{
+ "book": {
+  "book": "Eine Fabrik aus {n} Blöcken: {goal}. Baue sie in der Reihenfolge ihrer Nummern; die Fließbänder dazwischen verlegst du selbst. Eingänge und Ausgänge: Feld (x,y) ab der oberen linken Ecke.",
+  "outside": "Von außen:",
+  "block": "Block {n}/{of}: {item}",
+  "copies": "×{k}, je {w}×{h}",
+  "copy": "{w}×{h}",
+  "makes": "Benötigt {total}/s",
+  "measured": "Factorio {real}/s",
+  "unmeasured": "nicht gemessen",
+  "needs": "Eingänge einer Kopie:",
+  "gives": "Ausgänge einer Kopie:",
+  "from_block": "aus Block {n}",
+  "from_out": "von außen",
+  "to_blocks": "→ {n}",
+  "to_goal": "Ziel",
+  "away": "abführen"
+ },
+ "mall": {
+  "made": "hier hergestellt",
+  "empty": "leer",
+  "chest": "Anfragekisten",
+  "segment": "Segment",
+  "whole": "Mall",
+  "products": "Produkte",
+  "bus": "Der Bus kommt von Westen, von oben (Nordspur | Südspur):",
+  "belt": "Fließband",
+  "fluid_in": "{f} kommt über ein Rohr am Ostrand herein, Feld {y} von oben",
+  "fluid_in_south": "{f} kommt von Süden: ein unterirdisches Rohr unter Feld {x} von Westen"
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "book": {
+  "book": "Une usine de {n} blocs : {goal}. Construisez-les dans l'ordre de leurs numéros ; vous posez les convoyeurs entre eux. Entrées et sorties : case (x,y) depuis le coin supérieur gauche.",
+  "outside": "De l'extérieur :",
+  "block": "Bloc {n}/{of} : {item}",
+  "copies": "×{k}, chacun {w}×{h}",
+  "copy": "{w}×{h}",
+  "makes": "Requis {total}/s",
+  "measured": "Factorio {real}/s",
+  "unmeasured": "non mesuré",
+  "needs": "Entrées d'une copie :",
+  "gives": "Sorties d'une copie :",
+  "from_block": "du bloc {n}",
+  "from_out": "de l'extérieur",
+  "to_blocks": "→ {n}",
+  "to_goal": "objectif",
+  "away": "à évacuer"
+ },
+ "mall": {
+  "made": "fabriqué ici",
+  "empty": "vide",
+  "chest": "Coffres logistiques de demandes",
+  "segment": "Segment",
+  "whole": "Mall",
+  "products": "produits",
+  "bus": "Le bus arrive par l'ouest, en partant du haut (voie nord | voie sud) :",
+  "belt": "Convoyeur",
+  "fluid_in": "{f} arrive par un tuyau au bord est, case {y} depuis le haut",
+  "fluid_in_south": "{f} arrive par le sud : un tuyau souterrain sous la case {x} depuis l'ouest"
+ }
+}

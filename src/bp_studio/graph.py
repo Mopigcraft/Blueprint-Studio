@@ -1,0 +1,87 @@
+"""What the app draws besides the entities: the production diagram, fluids and module slots of machines."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from bp_studio.catalog import MACHINES, get_fluidbox_ports, get_recipe
+from bp_studio.models import BlueprintVariant
+
+
+def production_graph(v: BlueprintVariant) -> dict[str, list[dict[str, Any]]]:
+    """Nodes (inputs, stages, byproducts) with their column, and edges with the amount per second."""
+    nodes: dict[str, dict[str, Any]] = {}
+    made: dict[str, str] = {}  # item -> node that makes it
+    use: list[tuple[str, str, float]] = []
+    extra: list[tuple[str, str, float]] = []
+    for s in v.stages:
+        key = f"stage:{s.item_name}:{s.machine_name}"
+        nodes[key] = {
+            "id": key, "kind": "stage", "item": s.item_name, "rate": s.required_per_sec, "machine": s.machine_name,
+            "machines": s.machine_count, "busy": s.utilization_pct,
+        }
+        made.setdefault(s.item_name, key)
+        rec = get_recipe(s.recipe_name)
+        amount = next((a for name, a, _ in rec.results if name == s.item_name), 1.0)
+        crafts = s.required_per_sec / max(1e-9, amount * s.effective_productivity)
+        use += [(key, name, crafts * a) for name, a, _ in rec.ingredients]
+        extra += [(key, name, crafts * a * s.effective_productivity) for name, a, _ in rec.results if name != s.item_name]
+    edges = []
+    for key, item, rate in use:
+        if item not in made:
+            made[item] = f"in:{item}"
+            nodes[made[item]] = {"id": made[item], "kind": "input", "item": item, "rate": 0.0}
+        source = nodes[made[item]]
+        if source["kind"] == "input":
+            source["rate"] += rate
+        edges.append({"from": source["id"], "to": key, "item": item, "rate": round(rate, 3)})
+    for key, item, rate in extra:
+        if item in v.byproducts_per_sec:
+            node = nodes.setdefault(f"out:{item}", {"id": f"out:{item}", "kind": "waste", "item": item, "rate": 0.0})
+            node["rate"] += rate
+            edges.append({"from": key, "to": node["id"], "item": item, "rate": round(rate, 3)})
+    # The planner knows exactly what comes in and goes out, so the diagram says the same as the panels
+    for node in nodes.values():
+        exact = {"input": v.raw_inputs_per_sec, "waste": v.byproducts_per_sec}.get(node["kind"], {}).get(node["item"])
+        if exact and node["rate"]:
+            for e in edges:
+                if node["id"] in (e["from"], e["to"]):
+                    e["rate"] = round(e["rate"] * exact / node["rate"], 3)
+            node["rate"] = exact
+    # A node stands one column to the right of everything it needs
+    column = dict.fromkeys(nodes, 0)
+    for _ in nodes:
+        for e in edges:
+            column[e["to"]] = max(column[e["to"]], min(len(nodes), column[e["from"]] + 1))
+    for e in edges:  # inputs stand right before the first stage that takes them
+        if nodes[e["from"]]["kind"] == "input":
+            column[e["from"]] = min(column[o["to"]] for o in edges if o["from"] == e["from"]) - 1
+    for key, node in nodes.items():
+        node["column"] = column[key]
+        node["rate"] = round(node["rate"], 3)
+    return {"nodes": list(nodes.values()), "edges": edges}
+
+
+def drawing_extras(v: BlueprintVariant) -> list[dict[str, Any]]:
+    """Per entity: where fluids enter and leave a machine, and how many modules it can take."""
+    pipes = {(e.x, e.y): e.fluid_name for e in v.entities if e.role == "pipe"}
+    out: list[dict[str, Any]] = []
+    for e in v.entities:
+        info: dict[str, Any] = {}
+        if e.role == "beacon":
+            info["slots"] = 2
+        elif e.recipe and e.name in MACHINES:
+            info["slots"] = MACHINES[e.name].module_slots
+            rec = get_recipe(e.recipe)
+            fluids = []
+            for kind, parts in (("input", rec.ingredients), ("output", rec.results)):
+                names = [name for name, _, what in parts if what == "fluid"]
+                if names:
+                    for k, (x, y, d) in enumerate(get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, kind)):
+                        item = pipes.get((x, y)) or (names[k] if k < len(names) else None)
+                        if item in names:
+                            fluids.append({"x": x, "y": y, "d": d, "item": item, "out": kind == "output"})
+            if fluids:
+                info["fluids"] = fluids
+        out.append(info)
+    return out

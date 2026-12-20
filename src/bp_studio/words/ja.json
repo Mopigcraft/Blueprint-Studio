@@ -1,0 +1,31 @@
+{
+ "book": {
+  "book": "{n}ブロックの工場: {goal}。番号順に建設し、間のベルトは自分で敷きます。入出力: 左上からのタイル (x,y)。",
+  "outside": "外部から:",
+  "block": "ブロック {n}/{of}: {item}",
+  "copies": "×{k}、各 {w}×{h}",
+  "copy": "{w}×{h}",
+  "makes": "必要 {total}/s",
+  "measured": "Factorio {real}/s",
+  "unmeasured": "未計測",
+  "needs": "1つあたりの入力:",
+  "gives": "1つあたりの出力:",
+  "from_block": "ブロック {n} から",
+  "from_out": "外部から",
+  "to_blocks": "→ {n}",
+  "to_goal": "目標",
+  "away": "外へ搬出"
+ },
+ "mall": {
+  "made": "ここで生産",
+  "empty": "空き",
+  "chest": "要求チェスト",
+  "segment": "セグメント",
+  "whole": "モール",
+  "products": "製品",
+  "bus": "バスは西から入ります。上から順に (北レーン | 南レーン):",
+  "belt": "ベルト",
+  "fluid_in": "{f}は東端、上から{y}タイル目のパイプから入ります",
+  "fluid_in_south": "{f}は南から入ります: 西から{x}タイル目の下の地下パイプ"
+ }
+}

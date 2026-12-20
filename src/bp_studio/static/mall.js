@@ -1,0 +1,810 @@
+// Mall mode: a list of products, where every ingredient comes from, the buildings, then the book and a run in the game.
+// The choice of mode comes first when the page opens; the production line mode is the rest of the page.
+
+const MALL = {
+  options: null, step: 1, rows: [], built: null, check: null, busy: false,
+  products: [], sources: {},
+  gear: {belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole", chest: "iron-chest", rows: "3", shape: "blocks", fill_minutes: 10, search_sec: 15, target_minutes: 60},
+};
+const ML_STEPS = 4;
+const mlName = n => GAME_NAMES[n] || (MALL.options && MALL.options.names[n]) || pretty(n);
+
+function mallPrefs() {
+  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, mode: document.body.classList.contains("mode-mall") ? "mall" : "line"};
+}
+(() => {
+  const kept = PREFS.mall;
+  if (kept && typeof kept === "object") {
+    if (Array.isArray(kept.products)) MALL.products = kept.products.filter(p => p && typeof p.recipe === "string").map(p => ({recipe: p.recipe, slots: Math.max(1, Math.min(48, parseInt(p.slots, 10) || 1))}));
+    if (kept.sources && typeof kept.sources === "object") MALL.sources = kept.sources;
+    if (kept.gear && typeof kept.gear === "object") Object.assign(MALL.gear, kept.gear);
+  }
+})();
+
+// "blocks": blocks 23 tiles high that work alone (4.14.5); "2".."4": the long strip with that many rows
+const mlRequest = () => ({products: MALL.products, sources: MALL.sources, ...MALL.gear,
+  layout: MALL.gear.shape === "blocks" ? "blocks" : "strip", rows: MALL.gear.shape === "blocks" ? 3 : Number(MALL.gear.shape) || 3,
+  fill_minutes: Number(MALL.gear.fill_minutes) || 10, search_sec: mlSearchSec(), target_minutes: mlTarget(), lang: currentLang});
+// Minutes after which the last chest should be full (4.14.8); 0 = no target
+function mlTarget() {
+  const v = Number(MALL.gear.target_minutes);
+  return Number.isFinite(v) ? Math.max(0, Math.min(600, v)) : 60;
+}
+// Seconds the blocks are searched for a narrower layout (0: the first one found); the strip does not search
+function mlSearchSec() {
+  const v = Number(MALL.gear.search_sec);
+  return Number.isFinite(v) ? Math.max(0, Math.min(60, v)) : 15;
+}
+
+const mlMinutes = x => x == null ? "?" : (Math.round(x * 10) / 10).toLocaleString(numLocale());
+
+async function mlPost(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r.json();
+}
+
+// ---- Mode ----
+function showModePick() {
+  const box = el("modePick");
+  box.classList.remove("hidden");
+  requestAnimationFrame(() => box.classList.add("open"));
+  box.querySelector(".mode-card").focus();
+}
+function hideModePick() {
+  const box = el("modePick");
+  box.classList.remove("open");
+  setTimeout(() => box.classList.add("hidden"), calmMotion.matches ? 0 : 260);
+}
+// A click beside the window or Esc keeps the mode we were in; on the very first start that is the production line
+function leaveModePick() {
+  if (document.body.classList.contains("mode-picked")) hideModePick();
+  else pickMode("line");
+}
+function pickMode(mode) {
+  hideModePick();
+  // windows of one mode (progress chart, algorithms, saved) do not belong over the other one
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  if (typeof FIND !== "undefined" && FIND.open) findClose();  // the search belongs to the drawing of the mode left behind
+  const mall = mode === "mall";
+  document.body.classList.add("mode-picked");
+  document.body.classList.toggle("mode-mall", mall);
+  el("mallView").classList.toggle("hidden", !mall);
+  if (!mall) mlStage(false);
+  el("btnModeName").textContent = t(mall ? "md_mall" : "md_line");
+  if (mall) mlOpen();
+  keepSoon();
+}
+
+async function mlOpen() {
+  if (!MALL.options) {
+    try {
+      MALL.options = await (await fetch("/api/mall/options")).json();
+    } catch (e) { mlStatus(t("ml_err") + " " + e.message, true); return; }
+    mlFillSelects();
+  }
+  mlRender();
+}
+
+// A choice with an icon at every option (a plain select cannot show pictures)
+function mlPick(id, list, key, onPick, name = mlName, icon = n => n) {
+  const box = el(id);
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "btn ml-pick-btn";
+  btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+  const label = box.previousElementSibling;
+  if (label) btn.setAttribute("aria-label", label.textContent);
+  const menu = document.createElement("div");
+  menu.className = "menu down"; menu.setAttribute("role", "listbox");
+  if (!list.includes(MALL.gear[key])) MALL.gear[key] = list[Math.min(1, list.length - 1)];
+  const face = () => {
+    btn.replaceChildren(makeIcon(icon(MALL.gear[key])), name(MALL.gear[key]));
+    const arrow = document.createElementNS(SVG_NS, "svg");
+    for (const [k, v] of [["width", "12"], ["height", "8"], ["viewBox", "0 0 12 8"], ["aria-hidden", "true"]]) arrow.setAttribute(k, v);
+    const path = document.createElementNS(SVG_NS, "path");
+    for (const [k, v] of [["d", "M1 1l5 5 5-5"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"]]) path.setAttribute(k, v);
+    arrow.append(path);
+    btn.append(arrow);
+    for (const o of menu.children) o.setAttribute("aria-checked", String(o.dataset.value === MALL.gear[key]));
+  };
+  let show = () => {};
+  for (const n of list) {
+    const o = document.createElement("button");
+    o.type = "button"; o.dataset.value = n; o.setAttribute("role", "option");
+    o.append(makeIcon(icon(n)), name(n));
+    o.onclick = () => { MALL.gear[key] = n; face(); show(false); btn.focus(); onPick(); keepSoon(); };
+    menu.append(o);
+  }
+  box.replaceChildren(btn, menu);
+  show = wireMenu(btn, menu);
+  face();
+}
+
+function mlFillSelects() {
+  const o = MALL.options;
+  const changed = key => () => { MALL.built = null; MALL.check = null; if (key === "machine") mlLoadTable(); };
+  for (const [id, list, key] of [["mlBelt", o.belts, "belt"], ["mlInserter", o.inserters, "inserter"], ["mlMachine", o.machines, "machine"],
+                                 ["mlPole", o.poles, "pole"], ["mlChest", o.chests, "chest"]]) mlPick(id, list, key, changed(key));
+  // Blocks as people build them, or the long strip with 2 to 4 rows (fewer is lower and longer)
+  const shapes = ["blocks", "2", "3", "4"];
+  if (!shapes.includes(String(MALL.gear.shape))) MALL.gear.shape = "blocks";
+  MALL.gear.shape = String(MALL.gear.shape);
+  const hint = () => {
+    el("mlRowsHint").textContent = t(MALL.gear.shape === "blocks" ? "ml_blocks_hint" : "ml_rows_hint");
+    el("mlSearchField").hidden = MALL.gear.shape !== "blocks";
+  };
+  const s = el("mlSearchSec");
+  s.value = mlSearchSec();
+  s.onchange = () => { const v = Math.max(0, Math.min(60, Math.round(parseFloat(s.value)))); s.value = Number.isFinite(v) ? v : 15; MALL.gear.search_sec = Number(s.value); MALL.built = null; MALL.check = null; keepSoon(); };
+  mlPick("mlRows", shapes, "shape", () => { changed("shape")(); hint(); },
+         n => n === "blocks" ? t("ml_shape_blocks") : fill(t("ml_rows_n"), {n}), () => MALL.gear.machine);
+  hint();
+  const f = el("mlFill");
+  f.value = MALL.gear.fill_minutes;
+  f.onchange = () => { const v = Math.max(1, Math.min(120, parseFloat(f.value) || 10)); f.value = v; MALL.gear.fill_minutes = v; MALL.built = null; MALL.check = null; };
+}
+
+function mlStatus(text, bad = false) {
+  const s = el("mlStatus");
+  s.textContent = text || "";
+  s.classList.toggle("bad", bad);
+}
+
+// ---- Steps ----
+function mlGo(step) {
+  MALL.step = Math.max(1, Math.min(ML_STEPS, step));
+  if (MALL.step !== 4 && typeof FIND !== "undefined" && FIND.open) findClose();  // no drawing on the other steps
+  if (MALL.step === 2) mlLoadTable();
+  if (MALL.step === 4 && !MALL.built) mlBuild();
+  mlRender();
+}
+
+function mlRender() {
+  for (const b of document.querySelectorAll("#mlSteps .tab-btn")) {
+    const n = Number(b.dataset.step);
+    b.classList.toggle("active", n === MALL.step);
+    b.setAttribute("aria-selected", String(n === MALL.step));
+    b.tabIndex = n === MALL.step ? 0 : -1;  // one stop for Tab; the arrows move between the steps
+    b.disabled = n > 1 && !MALL.products.length;
+  }
+  for (const p of document.querySelectorAll(".mall-page")) p.classList.toggle("hidden", Number(p.dataset.page) !== MALL.step);
+  el("mlBack").disabled = MALL.step === 1;
+  const next = el("mlNext");
+  next.classList.toggle("hidden", MALL.step === ML_STEPS);
+  next.textContent = t(MALL.step === 3 ? "ml_build" : "ml_next");
+  next.disabled = !MALL.products.length || MALL.busy;
+  mlRenderPresets();
+  mlRenderProducts();
+  if (MALL.step === 2) mlRenderTable();
+  if (MALL.step === 4) mlRenderResult();
+  else { mlStage(false); mlRenderRail(); }
+  if (!MALL.busy) mlStatus(MALL.products.length ? fill(t("ml_count"), {n: MALL.products.length}) : t("ml_empty"));
+}
+
+// ---- The column next to steps 1-3: what the mall holds so far, and a tip for the step ----
+const ML_TIP = {1: "mall_lists", 2: "mall_sources", 3: "mall_gear"};
+function mlRenderRail() {
+  const n = MALL.products.length;
+  el("mlRailCount").textContent = n ? fill(t("ml_count"), {n}) : t("ml_empty");
+  const icons = names => {
+    const box = document.createElement("div"); box.className = "rail-icons";
+    box.append(...names.map(x => { const i = makeIcon(x); i.title = mlName(x); return i; }));
+    return box;
+  };
+  const group = (label, names) => {
+    const g = document.createElement("div"); g.className = "rail-group";
+    const s = document.createElement("span"); s.textContent = `${label} (${names.length})`;
+    g.append(s, icons(names));
+    return g;
+  };
+  const parts = [];
+  if (n) parts.push(icons(MALL.products.map(p => p.recipe)));
+  if (MALL.step === 2 && MALL.rows.length) {
+    for (const s of ["belt", "made", "chest"]) {
+      const items = MALL.rows.filter(r => r.source === s).map(r => r.item);
+      if (items.length) parts.push(group(t("rail_src_" + s), items));
+    }
+  }
+  if (MALL.step === 3 && MALL.options) {
+    const g = document.createElement("div"); g.className = "rail-group rail-gear";
+    for (const [k, label] of [["belt", "ml_g_belt"], ["inserter", "ml_g_inserter"], ["machine", "ml_g_machine"], ["pole", "ml_g_pole"], ["chest", "ml_g_chest"]]) {
+      const s = document.createElement("span"); s.textContent = t(label).replace(/\s*\(.*\)$/, "");
+      const b = document.createElement("b"); b.append(makeIcon(MALL.gear[k]), mlName(MALL.gear[k]));
+      g.append(s, b);
+    }
+    parts.push(g);
+  }
+  el("mlRailBody").replaceChildren(...parts);
+  const tip = ML_TIP[MALL.step] || "mall_lists";
+  el("mlTipTitle").textContent = t(`tip_${tip}_t`);
+  el("mlTipText").textContent = t(`tip_${tip}_b`).split("\n")[0];
+  el("mlTipMore").onclick = () => openTips(tip);
+}
+
+// ---- 1. Products ----
+// New products get the slots set for all ("Slots for all" stays in force for what is added later)
+const mlSlots = () => Math.max(1, Math.min(48, parseInt(el("mlSlotsAll").value, 10) || 1));
+function mlFocusSearch() {
+  if (MALL.step !== 1) mlGo(1);
+  el("mlSearch").focus();
+  el("mlSearch").select();
+}
+// A ready list is on when all its products are chosen. A click turns it on (adds what is missing) or off (takes away
+// its products, except those another list that is on still holds; products added by hand stay)
+function mlPresetLists() {
+  const lists = Object.entries(MALL.options.presets);
+  return [["all", [...new Set(lists.flatMap(([, list]) => list))]], ...lists];
+}
+function mlPresetOn(list) {
+  const have = new Set(MALL.products.map(p => p.recipe));
+  return list.length > 0 && list.every(r => have.has(r));
+}
+function mlTogglePreset(key) {
+  const lists = mlPresetLists(), list = new Map(lists).get(key);
+  if (!mlPresetOn(list)) {
+    const have = new Set(MALL.products.map(p => p.recipe));
+    for (const r of list) if (!have.has(r)) MALL.products.push({recipe: r, slots: mlSlots()});
+  } else {
+    const kept = new Set(key === "all" ? [] : lists.filter(([k, l]) => k !== key && k !== "all" && mlPresetOn(l)).flatMap(([, l]) => l));
+    const drop = new Set(list.filter(r => !kept.has(r)));
+    MALL.products = MALL.products.filter(p => !drop.has(p.recipe));
+  }
+  mlChanged();
+}
+// A picture for every ready list, as the game shows its item groups
+const ML_PRESET_ICON = {all: "blueprint-book", early: "burner-mining-drill", belts: "transport-belt", inserters: "inserter", chests: "iron-chest",
+  trains: "locomotive", power: "medium-electric-pole", fluids: "pipe", production: "assembling-machine-2", circuits: "arithmetic-combinator",
+  military: "gun-turret", robots: "construction-robot", modules: "speed-module"};
+function mlRenderPresets() {
+  const box = el("mlPresets");
+  if (!MALL.options) return;
+  const lists = mlPresetLists();
+  if (!box.childElementCount) {
+    for (const [key, list] of lists) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "ml-preset"; b.dataset.preset = key;
+      const tick = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      tick.setAttribute("viewBox", "0 0 16 16"); tick.setAttribute("aria-hidden", "true"); tick.classList.add("ml-tick");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M3.5 8.5l3 3 6-7");
+      tick.append(path);
+      const name = document.createElement("span");
+      name.textContent = key === "all" ? t("ml_pre_every") : t(`ml_pre_${key}`);
+      const n = document.createElement("small");
+      n.textContent = list.length;
+      b.append(tick, ...(ML_PRESET_ICON[key] ? [makeIcon(ML_PRESET_ICON[key])] : []), name, n);
+      b.onclick = () => mlTogglePreset(key);
+      box.append(b);
+    }
+  }
+  for (const b of box.children) {
+    const on = mlPresetOn(new Map(lists).get(b.dataset.preset));
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    b.title = t(on ? "ml_pre_off" : "ml_pre_on");
+  }
+}
+
+// Search with icons: the list opens under the field, arrows move, Enter or a click adds
+let mlHits = [], mlAt = 0;
+function mlSuggest(open = true) {
+  const input = el("mlSearch"), box = el("mlSuggest");
+  const text = input.value.trim().toLowerCase();
+  const have = new Set(MALL.products.map(p => p.recipe));
+  const starts = r => mlName(r.name).toLowerCase().startsWith(text) ? 1 : 0;
+  mlHits = !MALL.options ? [] : MALL.options.recipes
+    .filter(r => !have.has(r.name) && (!text || mlName(r.name).toLowerCase().includes(text) || r.display_name.toLowerCase().includes(text) || r.name.includes(text)))
+    .sort((a, b) => (starts(b) - starts(a)) || mlName(a.name).localeCompare(mlName(b.name), numLocale()))
+    .slice(0, 80);
+  mlAt = Math.min(mlAt, Math.max(0, mlHits.length - 1));
+  box.replaceChildren(...mlHits.map((r, k) => {
+    const o = document.createElement("button");
+    o.type = "button"; o.tabIndex = -1; o.id = `mlHit${k}`; o.setAttribute("role", "option");
+    o.setAttribute("aria-selected", String(k === mlAt));
+    o.append(makeIcon(r.name), mlName(r.name));
+    o.onmousedown = e => e.preventDefault();  // the field keeps the focus
+    o.onclick = () => mlAdd(r.name);
+    return o;
+  }));
+  const on = open && mlHits.length > 0;
+  box.classList.toggle("open", on);
+  input.setAttribute("aria-expanded", String(on));
+  if (on) { input.setAttribute("aria-activedescendant", `mlHit${mlAt}`); box.children[mlAt].scrollIntoView({block: "nearest"}); }
+  else input.removeAttribute("aria-activedescendant");
+}
+function mlAdd(name) {
+  if (!MALL.products.some(p => p.recipe === name)) MALL.products.push({recipe: name, slots: mlSlots()});
+  el("mlSearch").value = ""; mlAt = 0;
+  mlChanged();
+  mlSuggest(document.activeElement === el("mlSearch"));
+}
+function mlAddFromSearch() {
+  if (mlHits.length) mlAdd(mlHits[mlAt].name);
+  else if (el("mlSearch").value.trim()) mlStatus(t("ml_not_found"), true);
+}
+
+function mlChanged() {
+  MALL.built = null; MALL.check = null; MALL.rows = [];
+  mlRender();
+}
+
+function mlRenderProducts() {
+  const box = el("mlProducts");
+  glide(box, () => {
+    box.replaceChildren(...MALL.products.map((p, k) => {
+      const li = document.createElement("li");
+      li.dataset.key = p.recipe;
+      const name = document.createElement("span");
+      name.className = "ml-name";
+      name.append(makeIcon(p.recipe), mlName(p.recipe));
+      const slots = document.createElement("label");
+      slots.className = "ml-slots";
+      const input = document.createElement("input");
+      input.type = "number"; input.min = "1"; input.max = "48"; input.value = p.slots;
+      input.setAttribute("aria-label", t("ml_slots") + " " + mlName(p.recipe));
+      input.onchange = () => { p.slots = Math.max(1, Math.min(48, parseInt(input.value, 10) || 1)); input.value = p.slots; MALL.built = null; };
+      slots.append(t("ml_slots"), input);
+      const del = document.createElement("button");
+      del.type = "button"; del.className = "btn square"; del.textContent = "×";
+      del.setAttribute("aria-label", t("ml_remove") + " " + mlName(p.recipe));
+      del.onclick = () => { MALL.products.splice(k, 1); mlChanged(); };
+      li.append(name, slots, del);
+      return li;
+    }));
+  });
+}
+
+// ---- 2. Where each ingredient comes from ----
+async function mlLoadTable() {
+  if (!MALL.products.length) return;
+  try {
+    const res = await mlPost("/api/mall/table", mlRequest());
+    MALL.rows = res.rows;
+    MALL.problems = res.problems || {};
+  } catch (e) { mlStatus(t("ml_err") + " " + e.message, true); return; }
+  if (MALL.step === 2) mlRenderTable();
+}
+
+function mlRenderTable() {
+  const box = el("mlTable");
+  const bad = Object.entries(MALL.problems || {});
+  const warn = el("mlProblems");
+  warn.classList.toggle("hidden", !bad.length);
+  if (MALL.step === 2) mlRenderRail();
+  warn.textContent = bad.length ? t("ml_problems") + " " + bad.map(([n, why]) => `${mlName(n)} (${t("ml_why_" + why)})`).join(", ") : "";
+  glide(box, () => {
+    box.replaceChildren(...MALL.rows.map(r => {
+      const row = document.createElement("div");
+      row.className = "ml-row"; row.dataset.key = r.item; row.mlRow = r;
+      const name = document.createElement("span");
+      name.className = "ml-name";
+      name.append(makeIcon(r.item), mlName(r.item));
+      const uses = document.createElement("span");
+      uses.className = "ml-muted";
+      uses.textContent = fill(t(r.uses === 1 ? "ml_uses_one" : "ml_uses"), {n: r.uses});
+      const seg = document.createElement("div");
+      seg.className = "chips ml-src"; seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", mlName(r.item));
+      for (const s of ["belt", "made", "chest"]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "om-btn"; b.textContent = t("ml_src_" + s); b.dataset.src = s;
+        b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(r.source === s));
+        b.classList.toggle("active", r.source === s);
+        b.disabled = s === "made" && !r.can_make;
+        b.onclick = () => {  // the keyboard; the mouse paints (mlPaint)
+          if (ML_PAINT.done) { ML_PAINT.done = false; return; }
+          mlSetSource(r, s); MALL.built = null; mlLoadTable();
+        };
+        seg.append(b);
+      }
+      const why = document.createElement("span");
+      why.className = "ml-why";
+      const own = MALL.sources[r.item] && MALL.sources[r.item] !== r.suggested;
+      why.textContent = own ? fill(t("ml_own"), {s: t("ml_src_" + r.suggested).toLowerCase()}) : t("ml_hint_" + r.why);
+      row.append(name, uses, seg, why);
+      return row;
+    }));
+  });
+}
+
+// Press on a choice and move down (or up) over other rows: every row passed takes the same choice, as in a paint
+// program; the table asks the server once, when the button is let go
+const ML_PAINT = {src: null, rows: new Set(), done: false, last: -1};
+function mlSetSource(r, s) {
+  if (s === r.suggested) delete MALL.sources[r.item]; else MALL.sources[r.item] = s;
+}
+function mlPaintRow(row) {
+  const r = row.mlRow, s = ML_PAINT.src;
+  if (!r || ML_PAINT.rows.has(row) || (s === "made" && !r.can_make)) return;
+  ML_PAINT.rows.add(row);
+  for (const b of row.querySelectorAll(".om-btn")) {
+    const on = b.dataset.src === s;
+    b.classList.toggle("active", on); b.setAttribute("aria-checked", String(on));
+  }
+  row.classList.add("painted");
+  mlSetSource(r, s);
+}
+el("mlTable").addEventListener("pointerdown", e => {
+  const b = e.target.closest(".om-btn");
+  if (!b || b.disabled || e.button !== 0) return;
+  e.preventDefault();
+  ML_PAINT.src = b.dataset.src; ML_PAINT.rows.clear();
+  const row = b.closest(".ml-row");
+  ML_PAINT.last = [...el("mlTable").children].indexOf(row);
+  mlPaintRow(row);
+});
+// A quick move can jump over rows: every row between the last one and this one is painted too
+el("mlTable").addEventListener("pointermove", e => {
+  if (!ML_PAINT.src) return;
+  const row = document.elementFromPoint(e.clientX, e.clientY)?.closest(".ml-row");
+  const rows = [...el("mlTable").children], i = rows.indexOf(row);
+  if (i < 0 || i === ML_PAINT.last) return;
+  const step = i > ML_PAINT.last ? 1 : -1;
+  for (let k = ML_PAINT.last + step; k !== i + step; k += step) mlPaintRow(rows[k]);
+  ML_PAINT.last = i;
+});
+window.addEventListener("pointerup", () => {
+  if (!ML_PAINT.src) return;
+  ML_PAINT.src = null; ML_PAINT.done = true;  // the click that follows is this paint
+  setTimeout(() => { ML_PAINT.done = false; }, 0);
+  MALL.built = null; mlLoadTable();
+});
+
+// ---- 4. The result ----
+// ---- Building, as the production line shows its search: cogs until the first layout, then the drawing gets narrower
+const mlSleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+
+// The bar under the steps: how much of the search time is used (share 0..1); null hides it
+function mlProgress(share) {
+  const box = el("mlProgress");
+  box.hidden = share == null;
+  if (share != null) box.querySelector("i").style.width = `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`;
+}
+
+// The card over the drawing (and the line under the cogs): what the search found so far; null hides it
+function mlLive(text, canStop = false) {
+  const card = el("mlLive");
+  card.hidden = !text;
+  if (text) {
+    el("mlLiveText").innerHTML = text;
+    el("mlWorkingLive").innerHTML = text;
+  }
+  el("mlStopSearch").hidden = !canStop;
+  el("mlStopSearch").disabled = false;
+}
+
+function mlLiveSearch(s) {
+  if (s.state !== "running") return "";
+  if (!s.search_sec || MALL.gear.shape !== "blocks" || s.width == null) return esc(t("ml_building"));
+  const left = Math.max(0, Math.ceil(s.search_sec * (1 - s.share)));
+  return fill(esc(t("ml_live")), {w: `<b>${s.width ?? "?"}</b>`, n: fmtCount(s.tries || 0), s: left});
+}
+
+async function mlBuild() {
+  const req = mlRequest(), sig = JSON.stringify(req);
+  MALL.busy = true; MALL.check = null; MALL.built = null;
+  el("mlWorkingWhat").textContent = fill(t("ml_working_what"), {n: MALL.products.length});
+  mlRender();
+  let id;
+  try {
+    id = (await mlPost("/api/mall/start", req)).id;
+  } catch (e) { MALL.busy = false; mlRender(); mlStatus(t("ml_err") + " " + e.message, true); return; }
+  MALL.job = id;
+  mlProgress(0);
+  let have = -1, last = null, misses = 0;
+  while (MALL.job === id) {
+    if (JSON.stringify(mlRequest()) !== sig) { mlStopJob(); break; }  // the list or a setting changed meanwhile
+    try {
+      const r = await fetch(`/api/mall/job/${id}?have=${have}`);
+      if (!r.ok) throw new Error(`${r.status}`);
+      last = await r.json();
+      misses = 0;
+    } catch (e) {
+      if (++misses > 20) { last = {state: "error", error: e.message}; break; }
+      await mlSleep(800); continue;
+    }
+    if (MALL.job !== id) return;  // a newer build took over
+    if (last.result) { have = last.pictures; MALL.built = last.result; mlRender(); }
+    mlProgress(last.share);
+    const text = mlLiveSearch(last);
+    mlLive(text, last.state === "running" && last.search_sec > 0 && MALL.gear.shape === "blocks");
+    if (text) mlStatus(el("mlLiveText").textContent);
+    if (last.state !== "running") break;
+    await mlSleep(450);
+  }
+  if (MALL.job !== id) return;
+  MALL.job = null; MALL.busy = false;
+  mlLive(null); mlProgress(null);
+  mlRender();
+  if (last && last.state === "error") mlStatus(t("ml_err") + " " + last.error, true);
+  else if (MALL.built && MALL.built.ok) mlStatus(fill(t("ml_built"), {n: MALL.built.segments.length, w: MALL.built.width, h: MALL.built.height}));
+}
+
+// "Stop searching": the server ends the search and sends the narrowest layout found so far
+async function mlStopSearch() {
+  if (!MALL.job) return;
+  el("mlStopSearch").disabled = true;
+  try { await mlPost(`/api/mall/job/${MALL.job}/stop`, {}); } catch (e) { /* the search ends by itself */ }
+}
+function mlStopJob() {
+  if (!MALL.job) return;
+  fetch(`/api/mall/job/${MALL.job}/stop`, {method: "POST"}).catch(() => {});
+  MALL.job = null; MALL.busy = false;
+  mlLive(null); mlProgress(null);
+}
+
+async function mlVerify() {
+  if (!MALL.built || MALL.busy) return;
+  MALL.busy = true;
+  const b = el("mlVerify");
+  b.disabled = true; b.textContent = t("ml_checking");
+  const m0 = Math.round((MALL.built.fill_minutes || Number(MALL.gear.fill_minutes) || 10) * 1.5);
+  mlStatus(fill(t("ml_checking_d"), {m: m0}));
+  // The game gives nothing back until it ends: the card counts the seconds so it is clear that it lives
+  const t0 = performance.now();
+  const tick = () => mlLive(fill(esc(t("ml_live_game")), {m: m0, s: `<b>${Math.round((performance.now() - t0) / 1000)}</b>`}));
+  tick();
+  const timer = setInterval(tick, 1000);
+  try {
+    MALL.check = await mlPost("/api/mall/verify", mlRequest());
+  } catch (e) { MALL.check = {ok: false, error: e.message, machines: []}; }
+  clearInterval(timer);
+  mlLive(null);
+  MALL.busy = false;
+  b.disabled = false; b.textContent = t("ml_verify");
+  mlRender();
+  const m = (MALL.check.machines || []).filter(x => !x.head && !x.helper);
+  const c = MALL.check;
+  // Times the game measured (blocks): when the last chest was full, or how many were full when the game ended
+  const time = !c.timed ? "" : " " + (c.all_full_min != null
+    ? fill(t("ml_check_time"), {t: mlMinutes(c.all_full_min), e: mlMinutes(c.estimate_min)})
+    : fill(t("ml_check_time_part"), {k: c.full_count, n: m.length, g: mlMinutes(c.game_min)}));
+  // Requester chests are filled by the game in the test, as robots would: said aloud, so a pass is not read as "all on belts"
+  const asked = MALL.built && MALL.built.chest_items && MALL.built.chest_items.length ? " " + fill(t("ml_check_asks"), {n: MALL.built.chest_items.length}) : "";
+  mlStatus(c.error ? t("ml_err") + " " + c.error
+    : fill(t(c.ok ? "ml_check_ok" : "ml_check_bad"), {ok: m.filter(x => x.ok).length, n: m.length, full: m.filter(x => x.full).length}) + time + asked, !c.ok);
+}
+
+function chip(item, extra = "") {
+  const c = document.createElement("span");
+  c.className = "ml-chip" + (item ? "" : " empty");
+  if (item) c.append(makeIcon(item));
+  c.append(item ? mlName(item) + extra : t("ml_lane_empty"));
+  return c;
+}
+
+// Why the target time is not met: the plates, one slow product with its helper, or the parts
+function mlLimitText(b) {
+  const l = b.limit || {};
+  const base = fill(t("ml_target_miss"), {m: b.target_minutes});
+  if (l.kind === "machine") return base + " " + fill(t("ml_limit_machine"), {p: mlName(l.recipe), m: mlMinutes(l.work_min)});
+  return base + " " + t(l.kind === "plates" ? "ml_limit_plates" : "ml_limit_parts");
+}
+
+function mlRenderResult() {
+  const b = MALL.built;
+  const box = el("mlResult");
+  const empty = el("mlNoResult");
+  empty.classList.toggle("hidden", !!(b && b.ok) || MALL.busy);
+  el("mlWorking").classList.toggle("hidden", !(MALL.busy && !(b && b.ok)));
+  box.classList.toggle("hidden", !(b && b.ok));
+  el("mlVerify").disabled = el("mlRebuild").disabled = MALL.busy;
+  if (!b || !b.ok) { if (b && !b.ok) empty.textContent = t("ml_nothing"); mlStage(false); return; }
+  el("mlKpis").replaceChildren(...[
+    ["ml_k_products", MALL.products.length - Object.keys(b.problems || {}).length],
+    ["ml_k_segments", b.segments.length],
+    ["ml_k_size", `${b.width} × ${b.height}`],
+    ["ml_k_entries", Object.keys(b.entries).length],
+    ["ml_k_fill", fill(t("ml_minutes"), {m: b.fill_minutes})],
+    ...(b.target_minutes && !b.target_reached ? [["ml_k_target", mlLimitText(b)]] : []),
+    ...(b.pace ? [["ml_k_pace", fill(t("ml_pace"), {m: mlMinutes(b.pace.planned), a: mlMinutes(b.pace.asked)})]] : []),
+    ["ml_k_moved", b.moved_to_chest.length ? b.moved_to_chest.map(mlName).join(", ") : "—"],
+  ].map(([k, v]) => {
+    const d = document.createElement("div"); const s = document.createElement("span"); s.textContent = t(k); const n = document.createElement("b"); n.textContent = v; d.append(s, n);
+    if (k === "ml_k_moved" || k === "ml_k_target" || k === "ml_k_pace") d.className = "ml-kpi-wide";
+    if (k === "ml_k_target" || (k === "ml_k_moved" && b.moved_to_chest.length)) d.classList.add("ml-kpi-warn");
+    return d;
+  }));
+  el("mlVerify").disabled = !MALL.options.game || MALL.busy;
+  el("mlVerify").title = MALL.options.game ? "" : t("ml_no_game");
+  const verdict = new Map((MALL.check && MALL.check.machines || []).filter(m => !m.head && !m.helper).map(m => [m.recipe, m]));
+  // The bus once, belt by belt from the top: what comes in from the west, ★ what the mall makes itself
+  const bus = document.createElement("article");
+  bus.className = "ml-seg ml-bus";
+  const bh = document.createElement("h3");
+  bh.textContent = t("ml_bus_title");
+  const lanes = document.createElement("div");
+  lanes.className = "ml-lanes";
+  b.bus.forEach((belt, k) => {
+    const row = document.createElement("div");
+    const lbl = document.createElement("b"); lbl.textContent = fill(t("ml_belt"), {b: k + 1});
+    lbl.className = "ml-belt-name";
+    row.append(lbl, ...belt.lanes.map((item, j) => chip(item, item && belt.made[j] ? " ★" : "")));
+    lanes.append(row);
+  });
+  bus.append(bh, lanes);
+  if (b.chest_items.length) {
+    const p = document.createElement("p");
+    p.className = "ml-muted";
+    p.textContent = t("ml_chests") + " " + b.chest_items.map(mlName).join(", ");
+    bus.append(p);
+  }
+  for (const fl of b.fluids || []) {  // lubricant for the express belts: a pipe at the east edge
+    const p = document.createElement("p");
+    p.className = "ml-muted ml-fluid";
+    p.append(makeIcon(fl.name), fill(t(fl.edge === "south" ? "ml_fluid_south" : "ml_fluid_in"), {f: mlName(fl.name), x: fl.x + 1, y: fl.y + 1}));
+    bus.append(p);
+  }
+  const segs = el("mlSegments");
+  segs.replaceChildren(bus, ...b.segments.map((s, k) => {
+    const card = document.createElement("article");
+    card.className = "ml-seg";
+    const h = document.createElement("h3");
+    h.textContent = fill(t("ml_seg"), {n: k + 1, w: s.width});
+    const list = document.createElement("ul");
+    list.className = "ml-made";
+    for (const name of s.products) {
+      const li = document.createElement("li");
+      const find = document.createElement("button");
+      find.type = "button"; find.className = "ml-find"; find.title = t("ml_find");
+      find.append(makeIcon(name), mlName(name));
+      find.onclick = () => mlFind(name);
+      li.append(find);
+      const v = verdict.get(name);
+      if (v) {
+        const tag = document.createElement("span");
+        tag.className = "ml-tag " + (v.ok ? "ok" : "bad");
+        const full = v.full_min != null ? ", " + fill(t("ml_v_full_at"), {t: mlMinutes(v.full_min)}) : v.full ? ", " + t("ml_v_full") : "";
+        // the chest holds what its slots allow; pieces made over that wait in the machine and in the inserter's hand
+        tag.textContent = v.ok ? fill(t(v.in_chest != null ? "ml_v_chest" : "ml_v_ok"), {n: v.in_chest != null ? v.in_chest : v.made}) + full : fill(t("ml_v_bad"), {n: v.made, s: v.short.map(mlName).join(", ") || "?"});
+        tag.title = fill(t("ml_v_tip"), {n: v.made, c: v.in_chest != null ? v.in_chest : v.made});
+        li.append(tag);
+      }
+      list.append(li);
+    }
+    card.append(h, list);
+    for (const [key, items] of [["ml_heads", s.heads], ["ml_beside", s.helpers]]) {
+      if (!items.length) continue;
+      const p = document.createElement("p");
+      p.className = "ml-muted ml-beside";
+      p.append(t(key) + " ");
+      for (const item of items) p.append(makeIcon(item), mlName(item) + " ");
+      card.append(p);
+    }
+    return card;
+  }));
+  mlStage(MALL.step === 4 && document.body.classList.contains("mode-mall"));
+}
+
+// The drawing of the mall is the drawing of the production line: its canvas, its look panel, zoom and moving, tips,
+// belts as ribbons, inserter arrows and power. While the result of the mall is shown, the stage of the production line
+// stands in the mall and draws the mall (`view` of `mall.py`, in the same form); it goes back when the mall is left.
+// What the production line draws meanwhile (a running search) waits and comes back with it.
+const MALL_STAGE = {on: false, saved: null, pending: null, shown: null, home: null};
+
+function mlStage(on) {
+  const stage = document.querySelector("main.stage");
+  if (!MALL_STAGE.home) MALL_STAGE.home = {parent: stage.parentElement, next: stage.nextElementSibling};
+  if (on && MALL.built && MALL.built.ok) {
+    if (!MALL_STAGE.on) {
+      MALL_STAGE.saved = {bpState, panX, panY, scale, worldW, worldH};
+      MALL_STAGE.on = true;
+      el("mlStageSlot").append(stage);
+      MALL_STAGE.shown = null;
+    }
+    if (MALL_STAGE.shown !== MALL.built.view) {
+      MALL_STAGE.shown = MALL.built.view;
+      drawSvg(MALL.built.view, true);
+    } else scheduleCanvasDraw();
+    mlBeltColors();
+    return;
+  }
+  if (!MALL_STAGE.on) return;
+  MALL_STAGE.on = false;
+  MALL_STAGE.shown = null;
+  MALL_STAGE.home.parent.insertBefore(stage, MALL_STAGE.home.next);
+  const back = MALL_STAGE.pending, s = MALL_STAGE.saved;
+  MALL_STAGE.pending = null;
+  if (back) { drawSvg(...back); return; }
+  bpState = s.bpState; panX = s.panX; panY = s.panY; scale = s.scale; worldW = s.worldW; worldH = s.worldH;
+  lastDrawn = bpState ? bpState.v : null;
+  scheduleCanvasDraw();
+}
+
+// The list of the bus uses the colours the drawing gave its belts
+function mlBeltColors() {
+  if (!bpState || !MALL.built) return;
+  const labels = document.querySelectorAll(".ml-bus .ml-belt-name");
+  MALL.built.bus.forEach((belt, k) => {
+    const e = bpState.entityGrid.get(`0,${belt.row}`);
+    if (e && labels[k] && isBelt(e)) labels[k].style.setProperty("--belt", bpState.belts.colorOf(e));
+  });
+}
+
+// A click on a product in a segment glides to its machine
+function mlFind(recipe) {
+  if (!MALL_STAGE.on || !bpState) return;
+  const m = bpState.v.entities.find(e => e.recipe === recipe);
+  if (!m) return;
+  const r = el("bpCanvas").getBoundingClientRect(), s = Math.max(scale, 1.1);
+  glideTo(r.width / 2 - (m.x + m.width / 2) * BP_CELL * s, r.height / 2 - (m.y + m.height / 2) * BP_CELL * s, s);
+}
+
+// ---- Wiring ----
+el("mlBack").onclick = () => mlGo(MALL.step - 1);
+el("mlNext").onclick = () => mlGo(MALL.step + 1);
+for (const b of document.querySelectorAll("#mlSteps .tab-btn")) b.onclick = () => mlGo(Number(b.dataset.step));
+el("mlSteps").addEventListener("keydown", e => {
+  const tabs = [...document.querySelectorAll("#mlSteps .tab-btn")].filter(b => !b.disabled);
+  const at = tabs.indexOf(document.activeElement);
+  const to = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1}[e.key];
+  if (at < 0 || to === undefined) return;
+  e.preventDefault();
+  const b = tabs[(to + tabs.length) % tabs.length];
+  mlGo(Number(b.dataset.step));
+  b.focus();
+});
+// The window of modes keeps Tab inside it while it is open
+el("modePick").addEventListener("keydown", e => {
+  if (e.key !== "Tab") return;
+  const cards = [...el("modePick").querySelectorAll(".mode-card")];
+  const at = cards.indexOf(document.activeElement);
+  e.preventDefault();
+  cards[(at + (e.shiftKey ? -1 : 1) + cards.length) % cards.length].focus();
+});
+el("mlAdd").onclick = () => { if (el("mlSearch").value.trim()) mlAddFromSearch(); else el("mlSearch").focus(); };
+el("mlSearch").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); mlAddFromSearch(); return; }
+  if (e.key === "Escape") { mlSuggest(false); return; }
+  const step = {ArrowDown: 1, ArrowUp: -1}[e.key];
+  if (!step) return;
+  e.preventDefault();
+  if (!el("mlSuggest").classList.contains("open")) { mlSuggest(true); return; }
+  mlAt = (mlAt + step + mlHits.length) % Math.max(1, mlHits.length);
+  mlSuggest(true);
+});
+el("mlSearch").addEventListener("input", () => { mlAt = 0; mlSuggest(true); });
+el("mlSearch").addEventListener("focus", () => mlSuggest(true));
+el("mlSearch").addEventListener("blur", () => mlSuggest(false));
+el("mlClear").onclick = () => { MALL.products = []; MALL.sources = {}; mlChanged(); };
+el("mlTarget").value = mlTarget();
+el("mlTarget").onchange = () => {
+  MALL.gear.target_minutes = Number(el("mlTarget").value);
+  MALL.gear.target_minutes = mlTarget();
+  el("mlTarget").value = MALL.gear.target_minutes;
+  mlChanged();
+};
+el("mlSlotsAll").onchange = () => {
+  const v = Math.max(1, Math.min(48, parseInt(el("mlSlotsAll").value, 10) || 1));
+  el("mlSlotsAll").value = v;
+  for (const p of MALL.products) p.slots = v;
+  mlChanged();
+};
+el("mlRebuild").onclick = mlBuild;
+el("mlStopSearch").onclick = mlStopSearch;
+el("mlVerify").onclick = mlVerify;
+el("mlCopyBook").onclick = () => copyText(el("mlCopyBook"), () => MALL.built && MALL.built.book);
+el("mlCopyWhole").onclick = () => copyText(el("mlCopyWhole"), () => MALL.built && MALL.built.whole);
+for (const c of document.querySelectorAll(".mode-card")) c.onclick = () => pickMode(c.dataset.mode);
+el("btnMode").onclick = showModePick;
+el("modePick").addEventListener("click", e => { if (e.target === el("modePick")) leaveModePick(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && el("modePick").classList.contains("open")) leaveModePick(); });
+
+// The language changes the texts drawn here too
+{
+  const before = setLang;
+  setLang = function (lang) {
+    before(lang);
+    el("btnModeName").textContent = t(document.body.classList.contains("mode-mall") ? "md_mall" : "md_line");
+    if (MALL.options) {
+      el("mlPresets").replaceChildren();
+      mlFillSelects();
+      mlRender();
+    }
+  };
+}
+
+// The first opening of the page starts with the choice of mode; later the page opens in the mode it was left in
+el("btnModeName").textContent = t("md_line");
+if (PREFS.mall && (PREFS.mall.mode === "mall" || PREFS.mall.mode === "line")) pickMode(PREFS.mall.mode);
+else showModePick();

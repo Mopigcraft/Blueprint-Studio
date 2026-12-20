@@ -1,0 +1,493 @@
+{
+ "version": "4.7.0",
+ "cases": [
+  {
+   "product": "electronic-circuit",
+   "person": "-LWY-DinCSVmp1fy3OVa:6df1ed95",
+   "task": {
+    "target_recipe": "electronic-circuit",
+    "target_items_per_sec": 89.97,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal"
+   },
+   "seed": 1000,
+   "status": "converged",
+   "error": "",
+   "seconds": 174.7,
+   "area": 1092,
+   "width": 42,
+   "height": 26,
+   "real": 94.862,
+   "estimated": 99.648,
+   "machines": 32,
+   "power_mw": 91.96,
+   "reached": true,
+   "raw_inputs": [
+    "copper-plate",
+    "iron-plate"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "advanced-circuit",
+   "person": "-KjmZa8RznafImLVCmO1:c31b2d04",
+   "task": {
+    "target_recipe": "advanced-circuit",
+    "target_items_per_sec": 1.27,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "electronic-circuit",
+      "plastic-bar"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal"
+   },
+   "seed": 1001,
+   "status": "converged",
+   "error": "",
+   "seconds": 154.7,
+   "area": 300,
+   "width": 20,
+   "height": 15,
+   "real": 1.458,
+   "estimated": 1.27,
+   "machines": 9,
+   "power_mw": 4.67,
+   "reached": true,
+   "raw_inputs": [
+    "copper-plate",
+    "electronic-circuit",
+    "plastic-bar"
+   ],
+   "bp": "0eNqlm9tu20YQhl+FIFAgQSl5z0sK6IUbIHdFgwZoL1whoKitTZQiCZKK46R6967OPnCtmfGVJUr6Zjicf2d2SP+IF9XatV1ZD/HsR1wObhXPHh1L4q+u68umjmfaiEwroVKZpoalSVzlC1f5b18vv+Z14ZbRh7Ir1uUQvfvDLd9HN4J94zr6L+JTedXPPWrp+qIr22GHi389Gok+D+tl2URqaqcsevdnXpdVlUcf82JoOn9cTHn0c/S5zQsXXd+693/Xn/LhbhZ9cFUVtevv3ysXyZ2l687ls0gyT9kZ91/9fT2062HmnRD2qvff+dTcu27mjRkb/faXP/DRW5tFJpvKn7yPZdHUfTy78bGol+5bPONJ3Je3dV5t4zM8tM67vgtTEtf5avsuP5z/pNiff7zZzP2P6rydDM3ktiuX2596lGBTlsQPnqmnbJPErh7KoXR7c7s3D1/q9Wrhup3ZI77v3WpRlfXtZJUXd2XtJtIbb5u+3Edyz57qPZpPtUd3rih3rhZN27puUuSLysWb5IUdgbSjiXbkyU6/XvRDvkOOnMUhQMoHaISiTpR/8n6YDF1e923TDROficNLnDw6q3bOLkvv7v5jNQLXJ/hiXf07KevedYP/IBjrzFNHOAbKUa9zLJRzOk05DkqxDoVAGS78R1wKiT5nT+FhL+0Bq59j0zHsWUhV41P7LveyXr5CT1F0AXU6Q2El0umtGhF4BfWaCxRXY91WKLwBu61RXIt126DwKXKJPea3fLrCviwzI7YypC3O6MYEwxqTbzCGLYini0QxBpb1cbXgkEwQEpzADMWF61miuBrMNSiuwdWRY5AZpI4IrJrtoyo1xkuxuRACZdRFPQCUDL2Mh0jYInnKoxBQoJfqEEkidX9SJMPrXirsIsPfYk1jram3WDPYVmWbNaOXxIIvLr+EAovrfO4hFLI5zR73uhdXFcVw9FNaGxCd4+io/kMJGhzmuaTB7fhFVIpWGexzX7kYo58Ft3LLcr2auMr/oCuLSdv4bWvQ28DapAySlz2qkmM8i+Sd2oSQgykWKC6oTGVYonr9nDXDAi9cFI3U0rl1CWx6tSACM9DQASkgnr4+NNCKyAM1V1rj6AwVCmRbyC9EwtJwoGmFTnFw/XgSNcZ7Vr3WvgHrbrvG/71EDKStYVTifuE/jDqb3fx0rKEwnBYCDYmvEVjvGWrWZySWb8N8SLCwsrQXEsZo7AmckaGMMWRkCkwZS4wCrL4bpCh5hln7zFmiy7Jvq/xh0ua1q8KpeIiK+zb434ipueqjX6LseJcheD/hMEr3FobtKD3Oq/v8of/S3zX38Wzo1m5sVsywzpmnzmmgc/vq3NS+Pp83GzAXOdbFQ2uO9tGz+8E7uMg7sHMC6hzPnow6Ds7t7nF55/RF50b2ajAPJW34DlsPraLtnkDKsciu4dTWwujYtoGj6NglS6Do2BVLoujILfGpVwfRU+qWGEantvEwuiAWIhhdEvMdNotIFTHhgXhNzHgg3hBTHoi3xJwH4lNi0gPxSMVazKwmY7ThCgzOaQUEBhdEQcHokqgnGF0R5QSja6KaYHRDFBOMTt0NgKYJGVKpArP9zzLagyjAJyEYdYSlYHyiVmG7MM6oaoXyqXqF8qmKhfKpmoXyqaqF8i2xBkL5KTH9ofyMKi82PjjhnCxYHiKSp9giRBTEwXAaAlIn1zYEpI6uTQioiUAdAhoiUIWAlgiUIWBKBAbTJiMCQ5ktGO0WggWVNsFpQ38gXdB6CiBd0poKIF3R5kdAuqbdDADSiQ8MAfshYYmPDgDxKXUcAORn1HkAjC8ZdSAA5HPqRADIF9SRAJAvqTOBEf48ie/9++3/BNwonehE2UTPk5vtn0Sl+9dm+zrbv/aHEs0eHd9/X25f+k/m883mfyqDSxQ="
+  },
+  {
+   "product": "processing-unit",
+   "person": "-LI0gc-a-2_VLWR-tx1d:d09415ce",
+   "task": {
+    "target_recipe": "processing-unit",
+    "target_items_per_sec": 3.39,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "advanced-circuit",
+      "electronic-circuit",
+      "sulfuric-acid"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal"
+   },
+   "seed": 1002,
+   "status": "converged",
+   "error": "",
+   "seconds": 118.3,
+   "area": 987,
+   "width": 47,
+   "height": 21,
+   "real": 3.5,
+   "estimated": 3.39,
+   "machines": 28,
+   "power_mw": 13.8,
+   "reached": true,
+   "raw_inputs": [
+    "advanced-circuit",
+    "electronic-circuit",
+    "sulfuric-acid"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "plastic-bar",
+   "person": "-LI0gc-a-2_VLWR-tx1d:0d064ff4",
+   "task": {
+    "target_recipe": "plastic-bar",
+    "target_items_per_sec": 24.0,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "coal",
+      "petroleum-gas"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "seed": 1003,
+   "status": "converged",
+   "error": "",
+   "seconds": 156.3,
+   "area": 276,
+   "width": 23,
+   "height": 12,
+   "real": 24.0,
+   "estimated": 24.0,
+   "machines": 12,
+   "power_mw": 3.4,
+   "reached": true,
+   "raw_inputs": [
+    "coal",
+    "petroleum-gas"
+   ],
+   "bp": "0eNqtml1v2zYUhv+KIKBAh8kuv0SJAnbRDujdsAIFtovMKBSbTQTIkiDJS9LO/32UnTpOY+qcQ+ROtsWHL8lzeF5T+h5f1zvb9VUzxsX3uBrtNi7Ovkvif20/VG0TF6kWJlVC5TLPNcuTuC6vbe3u/lSXw1itow9lH10Jec9F9F8k1JK9G1YOsLHDuq+68QCJP/xAR5/H3aZqI7XMlix6+1fZVHVdRh/L9dj27nux5NGv0eeuXNvo/Y395Z/mUzneFtHvtq6jbvftW20jyZjr6n1vyyISmY7eHnp3t/65G7vdWBxUOBnupk/tne2LSC4Vi/74233x0XVXRLlcyjdOZLVumyEurtwUNBt7Hxc8iYfqpinraVrGh8467YfZSeKm3E6fuuOwF9dlH+/3K3d/U3aLsV3c9NVmauUoQi5ZEj84nFiyfRLbZqzGyh57Onx4+NLstte2P/T4SP7qwIuqGWw/uh+SuGuH6jh9R+gyPTDVMnXITdXb9fHXfJ+8oIoTtW6bm8Vt6Ya3mYHLM/gFnCTi1DxOYcesKWNOiSKzeZGaiMvncRl2zIYy5pwokrN5lYbK4/M8zrDD5pIybs6pQoGQ5NSM4SkAlOiRk6KcK6pQIM45NW84EOlco0dOinWeEYUKINg5NXsEFO1P6bO+tdtqXdYLVy8OBdWz4YrDyN24q+5FdbmwrTN0B1lYBxzdwWkrIfYg8D2osB4kvofAWVLoHkTgLD0lZTc18LoBdjkShQbaK6B9BrTXQPscaJ8D7Q3Q3sy3lwxofypcPgCHABIACAiQAgAJAYA1kAoCAIsgoSDk0CpAUSigVSBv+Y+8zMPLsaVJnoHAyiSptknPy1Ro15RRZCqqaTKATIEu9Iykk/p3g0tAKPoPx6nk4ISmoabRJ1STTSNOKDWPOLT06EQStKWnOyjzgosvsyneT+nX6A7vrsxrdEewWq8ymwTj9SrTibdh/FXmE2vKJnNxKWtSrCvzAiBblkIAyJdlEMAgjZ0PoEFnxiACaM2gddCgN4MWQkusu/MSQHcGLYVOsf7OSwD9GbgWPx1rjX3ZDF3bj4trW8/lYfpzHqpL9JxG/7GJaRT8KZK3dlPttgtbu/t7l/9dW8/llueAjwXyPCU240TeU9h7gCIU6FMoqcAcACoi8BSfqQcIpsj8/49MI9v78iN7vmEfnxO0u2Yzg2IYo5TldLBHoqElGaNkcM5ocCEoKZw/pcimGlz1flh0ZWNrv+jj3I72fnRthGLT06rH50BnT3y+1rtqc/bIx469Cz8Xjjfl4IxBXNZ35cPwZbht7+Ji7Hf2kjZB1abOtU1Pjt4N0W+RYm9eCnz+SGrdljValsTKOi1F+nzOHnXlsK7ndgonT9HiRZHCJaXBUxJc0+CaBCeW2YwEJ1bZnAQn7i6GAjfE3eVkLXF0TqRzEl0Q6aSd0UginWSdDDFLOSlNDTFNOSlPDTFPOSlRDdUPkzLVEDOVk1LVmEAvj6JzRrUCjIYnZqvgNDw1XSkuiTNiugoaXYX9jULS07CSjaTrsJqNpGdhRRtJz8OqNpJuwso2js5ZWN1G0nlg4UbiRWDlRuJlYOlG4lVg7Ubi08DijcTrwOqNxGeB5RuJzwPrNxJvAgs4Di+gs1XgmTUXHHm+7AUI5PmyFyCxx8NegsIeD3sJKfZ42EvQ2MNdLyHDHs16CTkyGHxnVxx8CUNDBPA1DAMSOPZFDj9CYF/l8CPQ72L4EQr7MsURsUriO5fu0zvDV5lM0iRTSbpKrrSZrtnhOuPTtThei+lant3jflyt9vv/AQir1AE="
+  },
+  {
+   "product": "battery",
+   "person": "-MIMpsZJa9WHxI4H6fcD:5724520c",
+   "task": {
+    "target_recipe": "battery",
+    "target_items_per_sec": 44.93,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate",
+      "sulfuric-acid"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "seed": 1004,
+   "status": "converged",
+   "error": "",
+   "seconds": 301.2,
+   "log": [
+    "[  0.0s] Blueprint Studio 4.7.0, 2026-12-14 12:10",
+    "[  0.1s] Target: battery @ 44.93/s (1 stages, 8 threads): 5 module(s) of 36 machines.",
+    "[  4.3s] Cells: 2x battery (18 machines)",
+    "[ 62.3s] Cell puzzle took 62s.",
+    "[ 66.3s] Long rows: 14x battery (14 machines)",
+    "[300.5s] The long rows are too slow in Factorio ([41.25, 41.25])."
+   ],
+   "config": {
+    "target_recipe": "battery",
+    "target_items_per_sec": 44.93,
+    "supply": {
+     "planet_preset": "exact",
+     "iron_source": "auto",
+     "copper_source": "auto",
+     "water_source": "auto",
+     "oil_source": "auto",
+     "plastic_source": "auto",
+     "external_items": [
+      "copper-plate",
+      "iron-plate",
+      "sulfuric-acid"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "speed_recipes": [],
+    "headroom": 1.0,
+    "quality": "normal",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "pole_type": "auto_substation",
+    "tile_mode": "tile_x",
+    "allow_long_inserters": true,
+    "allow_direct_insertion": true,
+    "allow_belt_weaving": true,
+    "add_io_signposts": true,
+    "time_limit_sec": 4.0,
+    "cpu_workers": 8
+   }
+  },
+  {
+   "product": "low-density-structure",
+   "person": "-MIMpsZJa9WHxI4H6fcD:77a08c7d",
+   "task": {
+    "target_recipe": "low-density-structure",
+    "target_items_per_sec": 4.27,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "plastic-bar",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "nauvis_tier1",
+    "beacon_strategy": "none",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "seed": 1005,
+   "status": "converged",
+   "error": "",
+   "seconds": 461.1,
+   "area": 1872,
+   "width": 52,
+   "height": 36,
+   "real": 4.321,
+   "estimated": 4.27,
+   "machines": 56,
+   "power_mw": 61.26,
+   "reached": true,
+   "raw_inputs": [
+    "copper-plate",
+    "plastic-bar",
+    "steel-plate"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "engine-unit",
+   "person": "-N8_DKC5AVE1L5tfVX4l:26181496",
+   "task": {
+    "target_recipe": "engine-unit",
+    "target_items_per_sec": 0.34,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "iron-gear-wheel",
+      "pipe",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "seed": 1006,
+   "status": "converged",
+   "error": "",
+   "seconds": 24.1,
+   "area": 56,
+   "width": 8,
+   "height": 7,
+   "real": 0.333,
+   "estimated": 0.332,
+   "machines": 1,
+   "power_mw": 3.03,
+   "reached": true,
+   "raw_inputs": [
+    "iron-gear-wheel",
+    "pipe",
+    "steel-plate"
+   ],
+   "bp": "0eNqlll1r2zAUhv+K0Bh0LPYsf8Ux7KJjKww2WijrLrpSFFtLxBxZSHKT0OW/79h103SRqe1e+UPyc97zSjo+93heVEwqLgxO7zE3bIXTg3cTfMeU5qXAaRT7syj0wyRIkthLJrigc1bA7C9iwQVDPwQ36DrZTNFf5LnBB30DX+dMZ4pL0xDwp0cuujRVzksUulPXQydXVPCioOiMZqZU8N53CXqPLiXNGDpdsHe/xAU1yxRdfbv8ivzP6E2ICJlBoFPFaIqiGJ1AYJh2XhlZmbQWAApgwkW5ZipFgesF6PtPeHEGkVKUTN3oLejjWSk0Tq8hdZGzDU7JBGu+ELSo7TBbyUB248oEC7qqn1iTrlNBuni3u4H5gkrHlM5C8bz+CiiJ603wFqeQ3W4CXxhuOHuI0zxsb0W1mjPVxGu5VGu2mhdcLJwVzZZ1jACiylLzB/sacuBGDRmuQK6VtfKb0C1KqjKvMsPvIJKzgvuiZj3Nr7O95eIOtJRq26a/fwohJUOzPzgF8R0jpHPE7xwJdjeNX4plXB45OTmyxt9bM2cU1unYjLiPGVoylg93gXS6QA5cqDOySA/20n9TbRwuNFMGBo4y8NsMCGRg4YR9OWHLieycqC+HtBy/cTTnsFYPo8S3YOOh8jrSnD4dro1UTGvHKCq0LJVxoMaYbqD3v87Egk8G4/0h+Nker6s57IxmpmWveq0Fns0C4g0W6XWtVWjjk8H8x1IT2xeN+EfECmqoWqgSri8wO/YpCV7BJI0Pbc0umx+BrayQcLQTXi+no9ErGfbix4P55IBvI05HuE4Oaq+NmbyC2XclZ6Od6LWS/vAzOT04My/zn85kzrUs6NaRVEBP1blBWmPYBro17Ll+CD3OR0QeO5nOnkUbxgoHIhhW/wBpsaZbfauX5RqnRlXMJs4fKi4aKY6rUjgLRpWzXoLM3gKDoQKD5wLDpBHovyhQ1u1KX1VhX1VTu21BX9ued0/9xEWjf7T9NvTw0hQN4g9vFOJB/GR06e7HH1+wevEDb3SnY+FDb/sPmWyjnw=="
+  },
+  {
+   "product": "logistic-science-pack",
+   "person": "-LZqEY3DcOLBx_kiyjim:ead3d96b",
+   "task": {
+    "target_recipe": "logistic-science-pack",
+    "target_items_per_sec": 1.5,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "electronic-circuit",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "seed": 1007,
+   "status": "converged",
+   "error": "",
+   "seconds": 178.4,
+   "area": 440,
+   "width": 20,
+   "height": 22,
+   "real": 1.5,
+   "estimated": 1.5,
+   "machines": 18,
+   "power_mw": 6.31,
+   "reached": true,
+   "raw_inputs": [
+    "electronic-circuit",
+    "iron-plate"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "chemical-science-pack",
+   "person": "-KnQ865j-qQ21WoUPbd3:09fd3dab",
+   "task": {
+    "target_recipe": "chemical-science-pack",
+    "target_items_per_sec": 0.78,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "advanced-circuit",
+      "iron-plate",
+      "steel-plate",
+      "sulfur"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "seed": 1008,
+   "status": "converged",
+   "error": "",
+   "seconds": 158.5,
+   "area": 792,
+   "width": 24,
+   "height": 33,
+   "real": 0.825,
+   "estimated": 0.78,
+   "machines": 28,
+   "power_mw": 7.17,
+   "reached": true,
+   "raw_inputs": [
+    "advanced-circuit",
+    "iron-plate",
+    "steel-plate",
+    "sulfur"
+   ],
+   "bp": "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"
+  },
+  {
+   "product": "utility-science-pack",
+   "person": "-KnQ865j-qQ21WoUPbd3:2490aa04",
+   "task": {
+    "target_recipe": "utility-science-pack",
+    "target_items_per_sec": 0.82,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "battery",
+      "electronic-circuit",
+      "iron-plate",
+      "low-density-structure",
+      "lubricant",
+      "processing-unit",
+      "steel-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "seed": 1009,
+   "status": "converged",
+   "error": "",
+   "seconds": 226.5,
+   "area": 816,
+   "width": 24,
+   "height": 34,
+   "real": 0.9,
+   "estimated": 0.819,
+   "machines": 26,
+   "power_mw": 6.54,
+   "reached": true,
+   "raw_inputs": [
+    "battery",
+    "electronic-circuit",
+    "iron-plate",
+    "low-density-structure",
+    "lubricant",
+    "processing-unit",
+    "steel-plate"
+   ],
+   "bp": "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"
+  }
+ ],
+ "date": "2026-12-14",
+ "machine": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel, 20 threads"
+}

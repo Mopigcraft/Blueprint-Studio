@@ -1,0 +1,948 @@
+"""True Factorio 2.1 Headless Batch Oracle (Option 4B).
+
+Runs up to N blueprints simultaneously inside the user's real local Factorio 2.1 + Space Age
+engine (`factorio.exe --test-scenario`) in a 100% isolated temporary `--config` sandbox
+(NEVER touches `%APPDATA%/Factorio`), measuring ground-truth steady-state items/s,
+per-machine working status, power grid connectivity, and entity placement validity.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import json
+import math
+import os
+from pathlib import Path
+import tempfile
+import time
+from typing import Any
+
+from bp_studio.catalog import BELTS, Research, get_recipe, research_of
+from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
+from bp_studio.procs import GAMES, remove_dir, run_stoppable
+
+UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
+BELT_NAMES = {s.belt_name for s in BELTS.values()}
+
+DEFAULT_FACTORIO_PATHS = [
+    Path(r"C:\Program Files (x86)\Steam\steamapps\common\Factorio\bin\x64\factorio.exe"),
+    Path(r"C:\Program Files\Steam\steamapps\common\Factorio\bin\x64\factorio.exe"),
+    Path(r"C:\Program Files\Factorio\bin\x64\factorio.exe"),
+]
+
+
+def find_factorio_exe() -> Path | None:
+    env_p = os.environ.get("FACTORIO_EXE")
+    if env_p and Path(env_p).is_file():
+        return Path(env_p)
+    for p in DEFAULT_FACTORIO_PATHS:
+        if p.is_file():
+            return p
+    # Steam libraries on other drives (libraryfolders.vdf) and the game from factorio.com: next to the data the icons use
+    from bp_studio.icons import _detect_factorio_data_dir
+
+    data = _detect_factorio_data_dir()
+    for p in ([data.parent / "bin" / "x64" / "factorio.exe"] if data else []) + [Path(r"C:\Program Files\Factorio\bin\x64\factorio.exe")]:
+        if p.is_file():
+            return p
+    return None
+
+
+def oracle_available() -> bool:
+    return find_factorio_exe() is not None
+
+
+def game_check() -> dict[str, Any]:
+    """What the player has (1.0.0): the game's version and whether Space Age is there, so the page can say what will not
+    work instead of failing later. problem: None, "no_game", "version" (not 2.1) or "no_space_age"."""
+    exe = find_factorio_exe()
+    if exe is None:
+        return {"found": False, "version": "", "space_age": False, "problem": "no_game"}
+    data = exe.parents[2] / "data"
+    version = ""
+    try:
+        version = str(json.loads((data / "base" / "info.json").read_text(encoding="utf-8")).get("version", ""))
+    except (OSError, ValueError):
+        pass
+    space_age = (data / "space-age" / "info.json").is_file()
+    problem = None
+    if version and not version.startswith("2.1."):
+        problem = "version"
+    elif not space_age:
+        problem = "no_space_age"
+    return {"found": True, "version": version, "space_age": space_age, "problem": problem}
+
+
+def _detect_io_ports(
+    variant: BlueprintVariant,
+    cfg: StudioConfig,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Identify raw input entry tiles (top edge / left of signpost) and East output exit tiles."""
+    raw_inputs: list[dict[str, Any]] = []
+    outputs: list[dict[str, Any]] = []
+
+    raw_set = set(variant.raw_inputs_per_sec.keys())
+    rec = get_recipe(cfg.target_recipe)
+    target_item = rec.results[0][0] if rec.results else cfg.target_recipe
+    target_type = rec.results[0][2] if rec.results else "item"
+    out_set = {target_item} | set(variant.byproducts_per_sec.keys())
+
+    # Index belts/pipes by (x, y)
+    belt_at: dict[tuple[int, int], PlacedEntity] = {}
+    pipe_at: dict[tuple[int, int], PlacedEntity] = {}
+    for e in variant.entities:
+        if e.name in BELT_NAMES or e.name in UNDERGROUND_NAMES:
+            belt_at[(e.x, e.y)] = e
+        elif e.name in ("pipe", "pipe-to-ground"):
+            pipe_at[(e.x, e.y)] = e
+
+    used_in_tiles: set[tuple[int, int]] = set()
+    used_out_tiles: set[tuple[int, int]] = set()
+
+    # 1. Match signposts (`display-panel` with icon_name) to their adjacent belt or pipe!
+    signposts = [e for e in variant.entities if e.name == "display-panel" and e.icon_name]
+    for sp in signposts:
+        iname = sp.icon_name or ""
+        itype = sp.icon_type or "item"
+        lookup = pipe_at if itype == "fluid" else belt_at
+
+        # Classify raw input vs output based on position & DAG sets
+        is_raw = iname in raw_set and (sp.y <= 2 or sp.x < variant.tile_width // 2)
+        is_out = iname in out_set and not is_raw
+
+        # Search 4 orthogonal neighbors (E first for top-left raw header, then S, W, N)
+        # A panel on the left wall stands right above its entry.
+        below = lookup.get((sp.x, sp.y + 1))
+        enters = below is not None and below.direction == Direction21.EAST
+        sides = ((0, 1), (1, 0), (-1, 0), (0, -1)) if sp.x == 0 and (sp.y > 0 or enters) else ((1, 0), (0, 1), (-1, 0), (0, -1))
+        around = [(sp.x + dx, sp.y + dy) for dx, dy in sides]
+        around = [c for c in around if c in lookup and (itype != "fluid" or lookup[c].fluid_name in (None, iname))]
+        if not around:
+            continue
+        # An output leaves on the East edge; a neighbor further west, or one not going east, can be another item's belt.
+        adj_tile = max(around, key=lambda c: (c[0], lookup[c].direction == Direction21.EAST)) if is_out else around[0]
+        if is_raw and adj_tile not in used_in_tiles:
+            used_in_tiles.add(adj_tile)
+            raw_inputs.append({"x": adj_tile[0], "y": adj_tile[1], "name": iname, "kind": itype, "flow": sp.flow_per_sec or 0.0})
+        elif is_out and adj_tile not in used_out_tiles:
+            used_out_tiles.add(adj_tile)
+            outputs.append({"x": adj_tile[0], "y": adj_tile[1], "name": iname, "kind": itype})
+
+    # A layout without room for a panel has the item written on the belt or pipe itself
+    for e in variant.entities:
+        if e.icon_name and e.name != "display-panel" and LANES in e.icon_name:
+            # An entry belt with one thing on each lane
+            names = e.icon_name.split(LANES)
+            if all(n in raw_set for n in names if n) and (e.x, e.y) not in used_in_tiles:
+                used_in_tiles.add((e.x, e.y))
+                many = sum(1 for n in names if n)
+                raw_inputs += [{"x": e.x, "y": e.y, "name": n, "kind": "item", "flow": (e.flow_per_sec or 0.0) / many, "lane": k + 1} for k, n in enumerate(names) if n]
+            continue
+        if e.icon_name and e.name != "display-panel":
+            tile = (e.x, e.y)
+            end = {"x": e.x, "y": e.y, "name": e.icon_name, "kind": e.icon_type, "flow": e.flow_per_sec or 0.0}
+            if e.icon_name in raw_set and e.role != "out_belt" and tile not in used_in_tiles:
+                used_in_tiles.add(tile)
+                raw_inputs.append(end)
+            elif e.icon_name in out_set and (e.x > 0 or "bare" in variant.strategy_tag.split("|")) and tile not in used_out_tiles:
+                used_out_tiles.add(tile)
+                outputs.append(end)
+
+    # 2. Fallback: if add_io_signposts was False, detect outputs on East edge (x == tile_width - 1)
+    if not outputs:
+        max_x = max((e.x for e in variant.entities if e.role in ("out_belt", "pipe")), default=variant.tile_width - 1)
+        for (bx, by), ent in belt_at.items():
+            if bx == max_x and ent.role == "out_belt" and (bx, by) not in used_out_tiles:
+                used_out_tiles.add((bx, by))
+                outputs.append({"x": bx, "y": by, "name": target_item, "kind": target_type})
+
+    return raw_inputs, outputs
+
+
+def _lua_escape(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def _to_lua_value(val: Any) -> str:
+    if val is None:
+        return "nil"
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, (int, float)):
+        return str(val)
+    if isinstance(val, str):
+        return f'"{_lua_escape(val)}"'
+    if isinstance(val, list):
+        return "{" + ",".join(_to_lua_value(x) for x in val) + "}"
+    if isinstance(val, dict):
+        parts = []
+        for k, v in val.items():
+            parts.append(f'["{_lua_escape(str(k))}"]={_to_lua_value(v)}')
+        return "{" + ",".join(parts) + "}"
+    return "nil"
+
+
+def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research) -> str:
+    return f"""
+local variants = require("variants_data")
+
+local WARMUP_TICKS = {warmup_ticks}
+local MEASURE_TICKS = {measure_ticks}
+local END_TICK = WARMUP_TICKS + MEASURE_TICKS
+-- A factory that makes its planned amount in two windows in a row is warm: it is measured right away. Others get all of WARMUP_TICKS.
+
+local function get_prod_count(force, surface, name, kind)
+  if kind == "fluid" then
+    local stats = force.get_fluid_production_statistics(surface)
+    return stats.get_input_count(name)
+  else
+    local stats = force.get_item_production_statistics(surface)
+    return stats.get_input_count(name)
+  end
+end
+
+-- The game leaves some products out of its statistics, cooled fluoroketone for one. Then finished crafts are counted.
+local function uncounted(st)
+  local sum, found = 0, false
+  for _, rec in ipairs(st.machines) do
+    local recipe = rec.ent.valid and rec.ent.get_recipe()
+    for _, p in pairs(recipe and recipe.products or {{}}) do
+      if p.name == st.target_item and (p.ignored_by_stats or 0) >= (p.amount or 1) then
+        found = true
+        sum = sum + rec.ent.products_finished * (p.amount or 1)
+      end
+    end
+  end
+  return found and sum or nil
+end
+
+local function counted(st, force, surf)
+  return uncounted(st) or get_prod_count(force, surf, st.target_item, st.target_kind)
+end
+
+local function status_name(st)
+  if not st then return "unknown" end
+  for k, v in pairs(defines.entity_status) do
+    if v == st then return k end
+  end
+  return tostring(st)
+end
+
+local function setup_all()
+  storage.state = {{}}
+  local force = game.forces["player"]
+  -- Enable all vanilla + Space Age recipes (without infinite productivity research inflation!)
+  force.enable_all_recipes()
+  -- What the chosen stage of the game has researched for inserters and belts
+  force.inserter_stack_size_bonus = {research.stack}
+  force.bulk_inserter_capacity_bonus = {research.bulk}
+  force.belt_stack_size_bonus = {research.belt_stack}
+
+  for idx, v in ipairs(variants) do
+    local sname = "bp_oracle_" .. tostring(idx)
+    local w = math.max(32, (v.tile_width or 32) + 24)
+    local h = math.max(32, (v.tile_height or 32) + 24)
+    local surf = game.create_surface(sname, {{
+      width = w * 2,
+      height = h * 2,
+      autoplace_controls = {{}},
+      default_enable_all_autoplace_controls = false,
+    }})
+    surf.always_day = true
+    -- Some recipes run on one planet only, so the test ground gets the conditions of that planet
+    for _, c in ipairs(v.conditions or {{}}) do
+      surf.set_property(c.property, c.value)
+    end
+    surf.request_to_generate_chunks({{0, 0}}, math.ceil(math.max(w, h) / 32) + 2)
+    surf.force_generate_chunk_requests()
+
+    -- Paint clean lab tiles across the workspace so water/cliffs never interfere
+    local tiles = {{}}
+    for ty = -10, (v.tile_height or 20) + 10 do
+      for tx = -10, (v.tile_width or 20) + 10 do
+        tiles[#tiles + 1] = {{name = "lab-dark-1", position = {{tx, ty}}}}
+      end
+    end
+    surf.set_tiles(tiles)
+
+    local failed = 0
+    local failed_names = {{}}
+    local machines = {{}}
+    local first_pole = nil
+
+    for _, e in ipairs(v.entities) do
+      local cx = e.x + (e.width or 1) * 0.5
+      local cy = e.y + (e.height or 1) * 0.5
+      local spec = {{
+        name = e.name,
+        position = {{cx, cy}},
+        direction = e.direction or 0,
+        force = force,
+        quality = e.quality or "normal",
+        raise_built = false,
+      }}
+      if e.io_type then
+        spec.type = e.io_type
+      end
+      if e.recipe and e.role == "primary" then
+        spec.recipe = e.recipe
+      end
+      local ent = surf.create_entity(spec)
+      if not ent then
+        failed = failed + 1
+        if #failed_names < 8 then
+          failed_names[#failed_names + 1] = e.name .. "@(" .. tostring(e.x) .. "," .. tostring(e.y) .. ")"
+        end
+      else
+        if e.modules then
+          local inv = ent.get_module_inventory()
+          if inv then
+            for mname, cnt in pairs(e.modules) do
+              if cnt > 0 then
+                inv.insert({{name = mname, count = cnt, quality = e.quality or "normal"}})
+              end
+            end
+          end
+        end
+        if e.role == "primary" then
+          machines[#machines + 1] = {{ent = ent, x = e.x, y = e.y, recipe = e.recipe, samples = {{}}, short = {{}}}}
+        elseif e.role == "pole" and not first_pole then
+          first_pole = ent
+        end
+      end
+    end
+
+    -- Power injection: connect ONLY ONE infinite power source to the blueprint's own power grid!
+    -- (This also verifies that the blueprint's internal power grid is 100% unified!)
+    -- The source stands clear of the blueprint and is wired to its first pole, so it cannot power anything by proximity.
+    surf.create_entity({{name = "electric-energy-interface", position = {{-6.0, -8.0}}, force = force}})
+    local source = surf.create_entity({{name = "medium-electric-pole", position = {{-8.5, -8.5}}, force = force}})
+    if first_pole then
+      local copper = defines.wire_connector_id.pole_copper
+      source.get_wire_connector(copper, true).connect_to(first_pole.get_wire_connector(copper, true), false)
+    end
+
+    -- Attach Raw Input Feeders (infinity-chest + loader for items, infinity-pipe for fluids)
+    -- The test's own feeders and sinks: one that cannot be placed (a pole or beacon of the layout stands there) used to leave
+    -- the layout without an input and give a silent 0/s; now it counts as a failed placement and is named
+    local function feed(t)
+      local e = surf.create_entity(t)
+      if not e then
+        failed = failed + 1
+        if #failed_names < 8 then
+          failed_names[#failed_names + 1] = "test " .. t.name .. "@(" .. tostring(t.position[1]) .. "," .. tostring(t.position[2]) .. ")"
+        end
+      end
+      return e
+    end
+    local function facing(dx, dy)
+      if dx == 1 then return defines.direction.east elseif dx == -1 then return defines.direction.west
+      elseif dy == 1 then return defines.direction.south else return defines.direction.north end
+    end
+    local lane_feeds = {{}}
+    for _, inp in ipairs(v.raw_inputs) do
+      -- Entries sit on the top edge, or on the left wall in assembled factories
+      local west = inp.west
+      if inp.lane then
+        -- Two things on one entry belt, one on each lane, as people feed many of their layouts: put on the belt itself
+        local found = surf.find_entities_filtered({{position = {{inp.x + 0.5, inp.y + 0.5}}, type = {{"transport-belt", "underground-belt", "splitter"}}}})
+        if found[1] then lane_feeds[#lane_feeds + 1] = {{ent = found[1], lane = inp.lane, name = inp.name}} end
+      elseif inp.dx then
+        -- A factory with its ends on its own edge: the feeder stands behind the entry, outside
+        local cx, cy = inp.x + 0.5 - inp.dx, inp.y + 0.5 - inp.dy
+        if inp.kind == "fluid" then
+          local ip = feed({{name = "infinity-pipe", position = {{cx, cy}}, force = force}})
+          if ip then ip.set_infinity_pipe_filter({{name = inp.name, percentage = 1.0, mode = "at-least"}}) end
+        else
+          local chest = feed({{name = "infinity-chest", position = {{inp.x + 0.5 - 3 * inp.dx, inp.y + 0.5 - 3 * inp.dy}}, force = force}})
+          if chest then chest.set_infinity_container_filter(1, {{name = inp.name, count = 200, mode = "at-least"}}) end
+          feed({{
+            name = v.loader_name or "turbo-loader", position = {{inp.x + 0.5 - 1.5 * inp.dx, inp.y + 0.5 - 1.5 * inp.dy}},
+            direction = facing(inp.dx, inp.dy), type = "output", force = force,
+          }})
+        end
+      elseif inp.kind == "fluid" then
+        local ip = feed({{
+          name = "infinity-pipe",
+          position = west and {{-0.5, inp.y + 0.5}} or {{inp.x + 0.5, inp.y - 0.5}},
+          force = force,
+        }})
+        if ip then
+          ip.set_infinity_pipe_filter({{name = inp.name, percentage = 1.0, mode = "at-least"}})
+        end
+      else
+        -- Place turbo-loader (1x2) immediately North of (inp.x, inp.y), fed by infinity-chest North of loader!
+        -- Loader facing SOUTH with type="output" occupies (inp.x, inp.y-2) & (inp.x, inp.y-1) and drops onto (inp.x, inp.y)!
+        local chest = feed({{
+          name = "infinity-chest",
+          position = west and {{-2.5, inp.y + 0.5}} or {{inp.x + 0.5, inp.y - 2.5}},
+          force = force,
+        }})
+        if chest then
+          chest.set_infinity_container_filter(1, {{name = inp.name, count = 200, mode = "at-least"}})
+        end
+        local ldr = feed({{
+          name = v.loader_name or "turbo-loader",
+          position = west and {{-1.0, inp.y + 0.5}} or {{inp.x + 0.5, inp.y - 1.0}},
+          direction = west and defines.direction.east or defines.direction.south,
+          type = "output",
+          force = force,
+        }})
+        -- Connect loader to power (loaders don't need power in vanilla, but just in case!)
+        local _ = ldr
+      end
+    end
+
+    -- Attach sinks, so that nothing backs up. What falls into the chests is counted and taken away.
+    local sinks = {{}}
+    for _, outp in ipairs(v.outputs) do
+      if outp.dx then
+        if outp.kind == "fluid" then
+          local ip = feed({{name = "infinity-pipe", position = {{outp.x + 0.5 + outp.dx, outp.y + 0.5 + outp.dy}}, force = force}})
+          if ip then ip.set_infinity_pipe_filter({{name = outp.name, percentage = 0.0, mode = "at-most"}}) end
+        else
+          feed({{
+            name = v.loader_name or "turbo-loader", position = {{outp.x + 0.5 + 1.5 * outp.dx, outp.y + 0.5 + 1.5 * outp.dy}},
+            direction = facing(outp.dx, outp.dy), type = "input", force = force,
+          }})
+          local chest = feed({{name = "steel-chest", position = {{outp.x + 0.5 + 3 * outp.dx, outp.y + 0.5 + 3 * outp.dy}}, force = force}})
+          if chest then sinks[#sinks + 1] = {{ent = chest, name = outp.name, count = 0}} end
+        end
+      elseif outp.kind == "fluid" then
+        local ip = feed({{
+          name = "infinity-pipe",
+          position = {{outp.x + 1.5, outp.y + 0.5}},
+          force = force,
+        }})
+        if ip then
+          ip.set_infinity_pipe_filter({{name = outp.name, percentage = 0.0, mode = "at-most"}})
+        end
+      else
+        -- Place loader (2x1 facing EAST, type="input") at (outp.x + 2.0, outp.y + 0.5)
+        -- occupying (outp.x+1, outp.y) & (outp.x+2, outp.y), dumping into infinity-chest at (outp.x+3.5, outp.y+0.5)!
+        local ldr = feed({{
+          name = v.loader_name or "turbo-loader",
+          position = {{outp.x + 2.0, outp.y + 0.5}},
+          direction = defines.direction.east,
+          type = "input",
+          force = force,
+        }})
+        local chest = feed({{name = "steel-chest", position = {{outp.x + 3.5, outp.y + 0.5}}, force = force}})
+        if chest then
+          sinks[#sinks + 1] = {{ent = chest, name = outp.name, count = 0}}
+        end
+        local _ = ldr
+      end
+    end
+
+    storage.state[idx] = {{
+      lane_feeds = lane_feeds,
+      variant_id = v.variant_id,
+      surface_name = sname,
+      target_item = v.target_item,
+      target_kind = v.target_kind,
+      failed_placements = failed,
+      failed_names = failed_names,
+      machines = machines,
+      sinks = sinks,
+      wants = v.wants,
+      plan = v.plan or 0,
+      window = v.window,
+      last = 0, good = 0, start = nil, done = false,
+      c0 = 0,
+      c1 = 0,
+      status_samples = {{}},
+      sample_count = 0,
+    }}
+  end
+end
+
+script.on_init(function()
+  setup_all()
+end)
+
+script.on_event(defines.events.on_tick, function(event)
+  local tick = event.tick
+  if not storage.state then
+    setup_all()
+  end
+  local force = game.forces["player"]
+
+  for _, st in ipairs(storage.state) do
+    for _, f in ipairs(st.lane_feeds or {{}}) do
+      if f.ent.valid then
+        local line = f.ent.get_transport_line(f.lane)
+        if line.can_insert_at_back() then line.insert_at_back({{name = f.name, count = 1}}) end
+      end
+    end
+  end
+
+  if tick % 60 == 0 then
+    for _, st in ipairs(storage.state) do
+      for _, s in ipairs(st.sinks) do
+        if s.ent.valid then
+          local inside = s.ent.get_inventory(defines.inventory.chest)
+          if st.start and tick > st.start and tick <= st.start + MEASURE_TICKS then s.count = s.count + inside.get_item_count(s.name) end
+          inside.clear()
+        end
+      end
+    end
+  end
+
+  if tick % 60 == 0 then
+    for _, st in ipairs(storage.state) do
+      local surf = game.surfaces[st.surface_name]
+      if not st.start and surf then
+        local now = counted(st, force, surf)
+        if tick % st.window == 0 then
+          st.good = (st.plan > 0 and (now - st.last) / (st.window / 60.0) >= st.plan * 0.97) and st.good + 1 or 0
+          st.last = now
+        end
+        if st.good >= 2 or tick >= WARMUP_TICKS then
+          st.start = tick
+          st.c0 = now
+        end
+      end
+    end
+  end
+
+  -- Sample machine statuses every 120 ticks during measurement window to get accurate duty cycle!
+  if tick % 120 == 0 then
+    for _, st in ipairs(storage.state) do
+      if st.start and tick > st.start and tick <= st.start + MEASURE_TICKS then
+      st.sample_count = st.sample_count + 1
+      for _, rec in ipairs(st.machines) do
+        local m = rec.ent
+        if m.valid then
+          local sn = status_name(m.status)
+          st.status_samples[sn] = (st.status_samples[sn] or 0) + 1
+          rec.samples[sn] = (rec.samples[sn] or 0) + 1
+          -- Name the ingredient a stalled machine is waiting for
+          local recipe = m.get_recipe()
+          if recipe and (sn == "item_ingredient_shortage" or sn == "fluid_ingredient_shortage") then
+            for _, ing in pairs(recipe.ingredients) do
+              local have = ing.type == "fluid" and m.get_fluid_count(ing.name) or m.get_item_count(ing.name)
+              if have < ing.amount then rec.short[ing.name] = (rec.short[ing.name] or 0) + 1 end
+            end
+          end
+        end
+      end
+      end
+    end
+  end
+
+  local all_done = true
+  for _, st in ipairs(storage.state) do
+    if not (st.start and tick >= st.start + MEASURE_TICKS) then all_done = false end
+  end
+  if all_done and not storage.written then
+    storage.written = true
+    local out = {{}}
+    for _, st in ipairs(storage.state) do
+      local surf = game.surfaces[st.surface_name]
+      local c1 = 0
+      if surf then
+        c1 = uncounted(st) or get_prod_count(force, surf, st.target_item, st.target_kind)
+      end
+      local produced = c1 - st.c0
+      local real_ips = produced / (MEASURE_TICKS / 60.0)
+
+      local delivered = {{}}
+      for _, name in ipairs(st.wants) do delivered[name] = 0 end
+      for _, s in ipairs(st.sinks) do delivered[s.name] = (delivered[s.name] or 0) + s.count end
+      local total_m_samples = 0
+      local working_samples = 0
+      for k, cnt in pairs(st.status_samples) do
+        total_m_samples = total_m_samples + cnt
+        if k == "working" then
+          working_samples = working_samples + cnt
+        end
+      end
+      local working_pct = 0.0
+      if total_m_samples > 0 then
+        working_pct = (working_samples / total_m_samples) * 100.0
+      end
+
+      local detail = {{}}
+      for _, rec in ipairs(st.machines) do
+        detail[#detail + 1] = {{
+          x = rec.x, y = rec.y, recipe = rec.recipe,
+          working_pct = (rec.samples["working"] or 0) / math.max(1, st.sample_count) * 100.0,
+          samples = rec.samples, short = rec.short,
+        }}
+      end
+
+      out[#out + 1] = {{
+        delivered = delivered,
+        variant_id = st.variant_id,
+        target_item = st.target_item,
+        produced_in_window = produced,
+        measure_seconds = MEASURE_TICKS / 60.0,
+        real_items_per_sec = real_ips,
+        machine_count = #st.machines,
+        machines = detail,
+        working_pct = working_pct,
+        status_breakdown = st.status_samples,
+        warm_ticks = st.start,
+        failed_placements = st.failed_placements,
+        failed_names = st.failed_names,
+      }}
+    end
+    helpers.write_file("oracle_result.json", helpers.table_to_json(out), false)
+  end
+end)
+"""
+
+
+WINDOW_TICKS = 1_800  # a shorter window would not hold enough items; None = always the whole warm-up
+FAST_WARMUP = True
+
+
+def _window(rate: float, fast: bool = True) -> int:
+    """Long enough for about 100 items, in whole windows of 30 seconds: slow products come in lumps."""
+    return WINDOW_TICKS * max(1, math.ceil(6_000 / max(0.01, rate) / WINDOW_TICKS)) if FAST_WARMUP and fast else 10**9
+
+
+def _settled(f: Path) -> bool:
+    """The game has finished writing the result."""
+    try:
+        json.loads(f.read_text(encoding="utf-8"))
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def surface_for(v: BlueprintVariant) -> list[dict[str, Any]]:
+    """Surface properties (pressure, magnetic field...) that every recipe and machine of this factory accepts."""
+    from draftsman.data import entities, recipes
+
+    nauvis = {"pressure": 1000.0, "magnetic-field": 90.0, "gravity": 10.0}
+    limits: dict[str, tuple[float, float]] = {}
+    for proto in [recipes.raw.get(r, {}) for r in {e.recipe for e in v.entities if e.recipe}] + [
+        entities.raw.get(n, {}) for n in {e.name for e in v.entities}
+    ]:
+        for c in proto.get("surface_conditions") or []:
+            low, high = limits.get(c["property"], (-math.inf, math.inf))
+            limits[c["property"]] = max(low, c.get("min", -math.inf)), min(high, c.get("max", math.inf))
+    return [
+        {"property": name, "value": min(max(nauvis.get(name, 0.0), low), high)} for name, (low, high) in sorted(limits.items())
+    ]
+
+
+ARRIVES = 0.9  # of what is made has to come out in the measured time; the rest can lie on belts
+
+
+def ticks_for_rate(items_per_sec: float) -> int:
+    """Measure long enough to count about 100 items, so a single one does not decide the result."""
+    return int(min(36_000, max(3_600, 6_000 / max(0.01, items_per_sec))))
+
+
+def reaches_rate(real: float, needed: float) -> bool:
+    """Is the measured rate good enough? One or two items more or less in the measured time are only chance."""
+    seconds = ticks_for_rate(needed) / 60.0
+    return real > 0 and real >= needed * 0.97 - 1.5 / seconds
+
+
+def _from_the_left(v: BlueprintVariant, port: dict[str, Any]) -> bool:
+    """Does this entry come through the left wall? In the corner it could as well come from above."""
+    if port["x"] != 0:
+        return False
+    here = next((e for e in v.entities if (e.x, e.y) == (port["x"], port["y"]) and e.name != "display-panel"), None)
+    if port["y"] > 0 or here is None:
+        return bool(port["y"] > 0)
+    return here.direction == (Direction21.WEST if here.name == "pipe-to-ground" else Direction21.EAST) and here.name != "pipe"
+
+
+_STEP = {0: (0, -1), 4: (1, 0), 8: (0, 1), 12: (-1, 0)}
+LANES = "|"  # between the two things of an entry belt that carries one on each lane
+
+
+def _way(v: BlueprintVariant, port: dict[str, Any], out: bool) -> tuple[int, int]:
+    """For a factory with its ends on its own edge (`assemble.BARE`): the way things move through this end, so that the
+    feeder stands behind it and the sink in front of it, outside the blueprint."""
+    x, y = port["x"], port["y"]
+    here = next((e for e in v.entities if (e.x, e.y) == (x, y) and e.name != "display-panel"), None)
+    ways = []
+    if here is not None and here.name != "pipe":
+        d = here.direction.value
+        if here.name == "pipe-to-ground" and not out:
+            d = (d + 8) % 16  # its open side looks out
+        ways.append(_STEP[d])
+    ways += [(1, 0), (0, 1), (0, -1), (-1, 0)] if out else [(0, 1), (1, 0), (0, -1), (-1, 0)]
+    for dx, dy in ways:
+        t = (x + dx, y + dy) if out else (x - dx, y - dy)
+        if not (0 <= t[0] < v.tile_width and 0 <= t[1] < v.tile_height):
+            return dx, dy
+    return ways[0]
+
+
+def _item_products(v: BlueprintVariant, target: str, kind: str) -> list[str]:
+    """The items that have to come out of a factory: its product and what else its machines make."""
+    fluids = {name for e in v.entities if e.recipe for name, _, k in get_recipe(e.recipe).results if k == "fluid"}
+    return [name for name in dict.fromkeys((*([target] if kind == "item" else []), *v.byproducts_per_sec)) if name not in fluids]
+
+
+def _delivered_rate(result: dict[str, Any], v: BlueprintVariant | None, target: str, seconds: float) -> tuple[float, list[str]]:
+    """What the factory really gives, and which byproducts do not come out.
+
+    Machines can go on for many minutes while a belt without an exit fills up, so made is not enough: it has to arrive.
+    """
+    made = round(float(result.get("real_items_per_sec", 0.0)), 3)
+    out = result.get("delivered") or {}
+    out = {k: n / seconds for k, n in out.items()} if isinstance(out, dict) else {}
+    if made and target in out and out[target] < made * ARRIVES:
+        made = round(out[target], 3)
+    share = made / v.items_per_sec if v and v.items_per_sec else 0.0
+    blocked = [k for k, rate in (v.byproducts_per_sec if v else {}).items() if k in out and out[k] < rate * share * 0.5]
+    return (0.0 if blocked else made), blocked
+
+
+def verify_variants_in_factorio(
+    variants: list[BlueprintVariant],
+    cfg: StudioConfig,
+    measure_ticks: int = 3_600,
+    timeout_sec: float = 300.0,
+    warmup: int | None = None,
+    stop: Callable[[], bool] | None = None,
+    own: dict[str, StudioConfig] | None = None,
+) -> dict[str, Any]:
+    """A factory that reached its plan early is measured right away. When it then measures less than its plan, the warm-up
+    may have been too short, so it is measured once more with the whole warm-up. `own`: a plan of its own for some of the
+    variants (blocks of one factory, each making another product), by variant id; the others follow `cfg`."""
+    rep = _verify_once(variants, cfg, measure_ticks, timeout_sec, warmup, stop, True, own)
+    by_id = {v.variant_id: v for v in variants}
+    again = [
+        by_id[r["variant_id"]] for r in rep["results"]
+        if r["variant_id"] in by_id and r.get("warm_ticks") is not None and r["real_items_per_sec"] < by_id[r["variant_id"]].items_per_sec * 0.97
+        and r["warm_ticks"] < (warmup or 14_400) and _window(by_id[r["variant_id"]].items_per_sec) < 10**9
+    ]  # fmt: skip
+    if again and rep["ok"] and not (stop and stop()):
+        second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own)
+        if second["ok"]:
+            new = {r["variant_id"]: r for r in second["results"]}
+            rep["results"] = [new.get(r["variant_id"], r) for r in rep["results"]]
+            rep["elapsed_sec"] = round(rep["elapsed_sec"] + second["elapsed_sec"], 2)
+    return rep
+
+
+def _verify_once(
+    variants: list[BlueprintVariant],
+    cfg: StudioConfig,
+    measure_ticks: int,
+    timeout_sec: float,
+    warmup: int | None,
+    stop: Callable[[], bool] | None,
+    fast: bool,
+    own: dict[str, StudioConfig] | None = None,
+) -> dict[str, Any]:
+    """Run up to N blueprint variants in ONE headless Factorio 2.1 batch launch.
+
+    When `stop` says yes, the game is killed within a moment: `ok` is False, `stopped` True and `results` empty.
+
+    Returns dict with:
+      - ok: bool
+      - elapsed_sec: float
+      - factorio_exe: str
+      - results: list[dict] (1 per variant, ordered matching input `variants`)
+      - error: str | None
+    """
+    t0 = time.perf_counter()
+    # Belts, machine buffers and inserter hands must fill up first; a shorter run understates the output.
+    # 4 in-game minutes settle a small factory, one with dozens of machines needs about 20.
+    warmup_ticks = warmup or (14_400 if max((sum(1 for e in v.entities if e.recipe) for v in variants), default=0) <= 18 else 72_000)
+    exe = find_factorio_exe()
+    if exe is None:
+        return {
+            "ok": False,
+            "elapsed_sec": 0.0,
+            "factorio_exe": "",
+            "results": [],
+            "error": "Factorio.exe not found on this machine.",
+        }
+    if not variants:
+        return {
+            "ok": True,
+            "elapsed_sec": 0.0,
+            "factorio_exe": str(exe),
+            "results": [],
+            "error": None,
+        }
+
+    rec = get_recipe(cfg.target_recipe)
+    target_item = rec.results[0][0] if rec.results else cfg.target_recipe
+    target_kind = rec.results[0][2] if rec.results else "item"
+
+    # Pick matching vanilla loader tier for belt tier
+    loader_map = {
+        "transport-belt": "loader",
+        "fast-transport-belt": "fast-loader",
+        "express-transport-belt": "express-loader",
+        "turbo-transport-belt": "turbo-loader",
+    }
+    loader_name = loader_map.get(cfg.belt_tier, "turbo-loader")
+
+    payload: list[dict[str, Any]] = []
+    def made(c: StudioConfig) -> tuple[str, str]:
+        rec = get_recipe(c.target_recipe)
+        return (rec.results[0][0], rec.results[0][2]) if rec.results else (c.target_recipe, "item")
+
+    for v in variants:
+        c = (own or {}).get(v.variant_id, cfg)
+        target_item, target_kind = made(c)
+        raw_ins, outs = _detect_io_ports(v, c)
+        raw_ins = [{**p, "west": _from_the_left(v, p)} for p in raw_ins]
+        shared: dict[tuple[int, int], int] = {}
+        for p in raw_ins:
+            if p["kind"] == "item":
+                shared[(p["x"], p["y"])] = shared.get((p["x"], p["y"]), 0) + 1
+        seen: dict[tuple[int, int], int] = {}
+        for p in raw_ins:
+            t = (p["x"], p["y"])
+            if p["kind"] == "item" and shared.get(t, 0) == 2 and "lane" not in p:
+                seen[t] = seen.get(t, 0) + 1
+                p["lane"] = seen[t]
+        if "bare" in v.strategy_tag.split("|"):
+            raw_ins = [{**p, **dict(zip(("dx", "dy"), _way(v, p, False)))} for p in raw_ins]
+            outs = [{**p, **dict(zip(("dx", "dy"), _way(v, p, True)))} for p in outs]
+        ents_lua = [
+            {
+                "name": e.name,
+                "x": e.x,
+                "y": e.y,
+                "width": e.width,
+                "height": e.height,
+                "direction": e.direction.value,
+                "quality": e.quality.value,
+                "recipe": e.recipe,
+                "modules": e.modules,
+                "io_type": e.io_type,
+                "role": e.role,
+            }
+            for e in v.entities
+            if e.name != "display-panel"
+        ]
+        payload.append(
+            {
+                "variant_id": v.variant_id,
+                "tile_width": v.tile_width,
+                "tile_height": v.tile_height,
+                "target_item": target_item,
+                "target_kind": target_kind,
+                "loader_name": loader_name,
+                "entities": ents_lua,
+                "raw_inputs": raw_ins,
+                "outputs": outs,
+                "wants": _item_products(v, target_item, target_kind),
+                "plan": v.items_per_sec,
+                "window": _window(v.items_per_sec, fast),
+                "conditions": surface_for(v),
+            }
+        )
+
+    sandbox = Path(tempfile.mkdtemp(prefix="bp_oracle_"))
+    try:
+        mods_dir = sandbox / "mods"
+        mods_dir.mkdir(parents=True, exist_ok=True)
+        # Enable ONLY official Factorio 2.1 + Space Age DLC built-ins (zero third-party mods!)
+        mod_list = {
+            "mods": [
+                {"name": "base", "enabled": True},
+                {"name": "elevated-rails", "enabled": True},
+                {"name": "quality", "enabled": True},
+                {"name": "space-age", "enabled": True},
+            ]
+        }
+        (mods_dir / "mod-list.json").write_text(json.dumps(mod_list, indent=2), encoding="utf-8")
+
+        scen_dir = sandbox / "scenarios" / "bp_oracle"
+        scen_dir.mkdir(parents=True, exist_ok=True)
+        (scen_dir / "variants_data.lua").write_text("return " + _to_lua_value(payload) + "\n", encoding="utf-8")
+        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg)), encoding="utf-8")
+
+        cfg_ini = sandbox / "config.ini"
+        write_data_fwd = str(sandbox).replace("\\", "/")
+        cfg_ini.write_text(
+            "[path]\n"
+            "read-data=__PATH__executable__\\..\\..\\data\n"
+            f"write-data={write_data_fwd}\n",
+            encoding="utf-8",
+        )
+
+        total_ticks = warmup_ticks + measure_ticks + 5
+        cmd = [
+            str(exe),
+            "--config",
+            str(cfg_ini),
+            "--mod-directory",
+            str(mods_dir),
+            "--disable-audio",
+            "--test-scenario",
+            "bp_oracle",
+            "--test-ticks",
+            str(total_ticks),
+        ]
+        out_json = sandbox / "script-output" / "oracle_result.json"
+        # The game is ended as soon as everything is measured, mostly long before the last tick
+        proc = run_stoppable(cmd, timeout_sec, lambda: out_json.is_file() and _settled(out_json) or bool(stop and stop()), limit=GAMES)
+        if proc is None and not out_json.is_file():
+            return {
+                "ok": False,
+                "stopped": True,
+                "elapsed_sec": round(time.perf_counter() - t0, 2),
+                "factorio_exe": str(exe),
+                "results": [],
+                "error": "stopped",
+            }
+        if not out_json.is_file():
+            err_tail = (proc.stderr or proc.stdout or "")[-1500:] if proc else ""
+            return {
+                "ok": False,
+                "elapsed_sec": round(time.perf_counter() - t0, 2),
+                "factorio_exe": str(exe),
+                "results": [],
+                "error": f"Factorio oracle did not produce output (exit {proc.returncode}): {err_tail}",
+            }
+
+        raw_res = json.loads(out_json.read_text(encoding="utf-8"))
+        # Enrich with target comparison
+        by_id = {v.variant_id: v for v in variants}
+        enriched: list[dict[str, Any]] = []
+        for r in raw_res:
+            vid = r["variant_id"]
+            v = by_id.get(vid)
+            c = (own or {}).get(vid, cfg)
+            target_item = made(c)[0]
+            real_ips, blocked = _delivered_rate(r, v, target_item, measure_ticks / 60.0)
+            est_ips = round(v.items_per_sec, 3) if v else c.target_items_per_sec
+            target_pct = round((real_ips / max(0.001, c.target_items_per_sec)) * 100.0, 1)
+            enriched.append(
+                {
+                    "variant_id": vid,
+                    "target_item": r.get("target_item", target_item),
+                    "real_items_per_sec": real_ips,
+                    "estimated_items_per_sec": est_ips,
+                    "target_items_per_sec": c.target_items_per_sec,
+                    "target_achievement_pct": target_pct,
+                    "produced_in_window": r.get("produced_in_window", 0),
+                    "measure_seconds": r.get("measure_seconds", measure_ticks / 60.0),
+                    "machine_count": r.get("machine_count", 0),
+                    "machines": r.get("machines") if isinstance(r.get("machines"), list) else [],
+                    "working_pct": round(float(r.get("working_pct", 0.0)), 1),
+                    "status_breakdown": r.get("status_breakdown", {}),
+                    "warm_ticks": r.get("warm_ticks"),
+                    "blocked": blocked,
+                    "failed_placements": int(r.get("failed_placements", 0)),
+                    "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],
+                    "passed": real_ips >= c.target_items_per_sec * 0.85 and int(r.get("failed_placements", 0)) == 0,
+                }
+            )
+
+        return {
+            "ok": True,
+            "elapsed_sec": round(time.perf_counter() - t0, 2),
+            "factorio_exe": str(exe),
+            "results": enriched,
+            "error": None,
+        }
+    finally:
+        remove_dir(sandbox)

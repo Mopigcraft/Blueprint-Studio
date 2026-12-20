@@ -1,0 +1,31 @@
+{
+ "book": {
+  "book": "Una fábrica de {n} bloques: {goal}. Constrúyelos en el orden de sus números; tú colocas las cintas entre ellos. Entradas y salidas: casilla (x,y) desde la esquina superior izquierda.",
+  "outside": "Desde fuera:",
+  "block": "Bloque {n}/{of}: {item}",
+  "copies": "×{k}, cada copia {w}×{h}",
+  "copy": "{w}×{h}",
+  "makes": "Necesario {total}/s",
+  "measured": "Factorio {real}/s",
+  "unmeasured": "sin medir",
+  "needs": "Entradas de una copia:",
+  "gives": "Salidas de una copia:",
+  "from_block": "del bloque {n}",
+  "from_out": "desde fuera",
+  "to_blocks": "→ {n}",
+  "to_goal": "objetivo",
+  "away": "retirar"
+ },
+ "mall": {
+  "made": "hecho aquí",
+  "empty": "vacío",
+  "chest": "Cofres solicitadores",
+  "segment": "Segmento",
+  "whole": "Mall",
+  "products": "productos",
+  "bus": "El bus entra por el oeste, desde arriba (carril norte | carril sur):",
+  "belt": "Cinta",
+  "fluid_in": "{f} entra por una tubería en el borde este, casilla {y} desde arriba",
+  "fluid_in_south": "{f} entra por el sur: una tubería subterránea bajo la casilla {x} desde el oeste"
+ }
+}

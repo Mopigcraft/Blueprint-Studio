@@ -1,0 +1,105 @@
+"""Single source of truth for ranking finished blueprints (both engines).
+
+`score` is a cost, lower = better, in "tile-equivalents per useful item/s":
+
+    cost_tiles = area + aspect + transport + power      (+ shortfall when the target is missed)
+    score      = cost_tiles / rate ** rate_exponent
+
+`rate` is `min(items/s, target)` unless the goal explicitly asks for more output, so overproduction
+earns nothing. The Rust engine receives these weights inside its ProblemSpec and applies the same
+formula (`rust_vlsi/src/score.rs`); `tests/test_scoring.py` checks that both agree.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from bp_studio.models import BlueprintVariant, ScoreBreakdown, ScoreTerm
+
+TARGET_TOLERANCE = 0.98  # >= 98% of the target counts as "target met"
+SHORTFALL_FACTOR = 20.0  # missing 10% of the target triples the cost
+MIN_RATE = 1e-6
+
+_BALANCED: dict[str, Any] = {
+    "aspect_free": 1.6, "aspect_tiles": 12.0, "transport_tiles": 0.06, "power_tiles": 0.05,
+    "cap_at_target": True, "rate_exponent": 1.0,
+}
+
+# Weights are tile-equivalents: per unit of aspect ratio above `aspect_free`, per transport tile, per MW.
+OBJECTIVE_WEIGHTS: dict[str, dict[str, Any]] = {
+    "balanced": _BALANCED,
+    "optimize_space": {**_BALANCED, "aspect_free": 1.4, "aspect_tiles": 4.5, "transport_tiles": 0.05, "power_tiles": 0.0},
+    "minimize_power": {**_BALANCED, "aspect_tiles": 0.0, "transport_tiles": 0.33, "power_tiles": 400.0},
+    # The user explicitly asks for output above the target here, so the rate is not capped.
+    "max_output_beacons": {**_BALANCED, "aspect_tiles": 0.0, "power_tiles": 0.0, "cap_at_target": False},
+    # Absolute output matters more than density when scaling up.
+    "max_output_scale": {**_BALANCED, "aspect_tiles": 0.0, "power_tiles": 0.0, "cap_at_target": False, "rate_exponent": 2.0},
+}
+OBJECTIVE_WEIGHTS["maximize_output"] = OBJECTIVE_WEIGHTS["max_output_scale"]
+# The same, without the cost of a long, narrow shape (an option: a 36x10 corridor lost to a squarer but bigger layout)
+OBJECTIVE_WEIGHTS["optimize_space_long"] = {**OBJECTIVE_WEIGHTS["optimize_space"], "aspect_tiles": 0.0}
+
+
+def weights_for(objective: str) -> dict[str, Any]:
+    """Weights sent to Rust and used here. Unknown goals (e.g. `deep_structural`) rank as balanced."""
+    return {
+        **OBJECTIVE_WEIGHTS.get(objective, _BALANCED),
+        "target_tolerance": TARGET_TOLERANCE,
+        "shortfall_factor": SHORTFALL_FACTOR,
+    }
+
+
+def effective_rate(final_stage_ips: float, target: float, stage_ratios: list[float]) -> float:
+    """Output limited by the weakest stage. `stage_ratios` = produced / required-at-target, per stage."""
+    return min([final_stage_ips, *(target * r for r in stage_ratios)])
+
+
+def compute_score(
+    *, objective: str, area: int, width: int, height: int, transport_tiles: int,
+    power_mw: float, items_per_sec: float, target: float,
+) -> ScoreBreakdown:
+    w = weights_for(objective)
+    aspect = max(width, height) / max(1, min(width, height))
+    terms = [
+        ScoreTerm(key="area", value=float(area), tiles=float(area)),
+        ScoreTerm(key="aspect", value=aspect, tiles=max(0.0, aspect - w["aspect_free"]) * w["aspect_tiles"]),
+        ScoreTerm(key="transport", value=float(transport_tiles), tiles=transport_tiles * w["transport_tiles"]),
+        ScoreTerm(key="power", value=power_mw, tiles=power_mw * w["power_tiles"]),
+    ]
+    base = sum(t.tiles for t in terms)
+    ratio = items_per_sec / max(MIN_RATE, target)
+    miss = 1.0 - ratio if ratio < TARGET_TOLERANCE else 0.0
+    terms.append(ScoreTerm(key="shortfall", value=miss, tiles=base * SHORTFALL_FACTOR * miss))
+    total = sum(t.tiles for t in terms)
+    rate = max(MIN_RATE, min(items_per_sec, target) if w["cap_at_target"] else items_per_sec)
+    if objective == "minimize_power":
+        efficiency = rate / max(0.05, power_mw)
+    else:
+        efficiency = rate / max(1, area) * 100.0
+    return ScoreBreakdown(
+        objective=objective,
+        target_per_sec=target,
+        counted_per_sec=rate,
+        capped=bool(w["cap_at_target"]),
+        rate_exponent=w["rate_exponent"],
+        terms=terms,
+        total_tiles=total,
+        score=total / rate ** w["rate_exponent"],
+        efficiency=efficiency,
+    )
+
+
+def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
+    """(Re)score a finished blueprint in place from its final entity list."""
+    b = compute_score(
+        objective=objective,
+        area=v.area,
+        width=v.tile_width,
+        height=v.tile_height,
+        transport_tiles=sum(e.width * e.height for e in v.entities if e.role in ("in_belt", "out_belt", "pipe")),
+        power_mw=v.power_mw,
+        items_per_sec=v.items_per_sec,
+        target=target,
+    )
+    v.score = b.score
+    v.score_breakdown = b

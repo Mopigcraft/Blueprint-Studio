@@ -1,0 +1,2672 @@
+[
+ {
+  "id": "-LI0gc-a-2_VLWR-tx1d:969ff10e",
+  "product": "electronic-circuit",
+  "title": "Nilaus' Base-in-a-Book complete",
+  "label": "Nilaus' Base-In-A-Book / 6. Green Circuits",
+  "author": "knoted",
+  "url": "https://factorioprints.com/view/-LI0gc-a-2_VLWR-tx1d",
+  "favorites": 2606,
+  "updated": 1790989696551,
+  "category": "plain",
+  "machines": {
+   "copper-cable": "assembling-machine-2",
+   "electronic-circuit": "assembling-machine-2"
+  },
+  "machine_count": 10,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "copper-plate",
+   "iron-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 3.0,
+   "area": 364,
+   "width": 26,
+   "height": 14,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 1,
+     "y": 10,
+     "edge": false,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:6"
+     ]
+    },
+    {
+     "x": 11,
+     "y": 12,
+     "edge": false,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 14,
+     "y": 12,
+     "edge": false,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 25,
+     "y": 10,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:6"
+     ]
+    }
+   ],
+   "dark_networks": 1,
+   "unfed": [],
+   "working_pct": 50.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LWY-DinCSVmp1fy3OVa:85ddf14d",
+  "product": "electronic-circuit",
+  "title": "Circuit Book (Green/Red/Blue)",
+  "label": "Circuits V3.1 / [item=electronic-circuit] 01 (7x tileable = 28i/s) V1.0",
+  "author": "ranzolger",
+  "url": "https://factorioprints.com/view/-LWY-DinCSVmp1fy3OVa",
+  "favorites": 1189,
+  "updated": 1638738163236,
+  "category": "plain",
+  "machines": {
+   "copper-cable": "assembling-machine-1",
+   "electronic-circuit": "assembling-machine-1"
+  },
+  "machine_count": 10,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "inserter",
+  "inputs": [
+   "copper-plate",
+   "iron-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 4.0,
+   "area": 408,
+   "width": 17,
+   "height": 24,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:3"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 2,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:6"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 10,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 13,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 23,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:3"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 100.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LWY-DinCSVmp1fy3OVa:6df1ed95",
+  "product": "electronic-circuit",
+  "title": "Circuit Book (Green/Red/Blue)",
+  "label": "Circuits V3.1 / QoL additions / Green Circuits (by JeffEss)",
+  "author": "ranzolger",
+  "url": "https://factorioprints.com/view/-LWY-DinCSVmp1fy3OVa",
+  "favorites": 1189,
+  "updated": 1638738163236,
+  "category": "beacons",
+  "machines": {
+   "copper-cable": "assembling-machine-3",
+   "electronic-circuit": "assembling-machine-3"
+  },
+  "machine_count": 12,
+  "modules": {
+   "speed-module-3": 6,
+   "productivity-module-3": 42
+  },
+  "beacons": 40,
+  "belt": "express-transport-belt",
+  "inserter": "bulk-inserter",
+  "inputs": [
+   "copper-plate",
+   "iron-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 89.946,
+   "area": 780,
+   "width": 60,
+   "height": 13,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 3,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "copper-plate:6"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 4,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "copper-plate:6"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 9,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "iron-plate:6"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 8,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "iron-plate:6"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 92.6,
+   "starved": [
+    "copper-cable",
+    "copper-plate",
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LI0gc-a-2_VLWR-tx1d:144617e5",
+  "product": "processing-unit",
+  "title": "Nilaus' Base-in-a-Book complete",
+  "label": "Nilaus' Base-In-A-Book / 15. Blue Circuit Module (2 Red Belts)",
+  "author": "knoted",
+  "url": "https://factorioprints.com/view/-LI0gc-a-2_VLWR-tx1d",
+  "favorites": 2606,
+  "updated": 1790989696551,
+  "category": "plain",
+  "machines": {
+   "processing-unit": "assembling-machine-3"
+  },
+  "machine_count": 4,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "bulk-inserter",
+  "inputs": [
+   "advanced-circuit",
+   "electronic-circuit",
+   "sulfuric-acid"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.5,
+   "area": 187,
+   "width": 17,
+   "height": 11,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 8,
+     "y": 9,
+     "edge": false,
+     "lanes": [
+      "electronic-circuit",
+      "advanced-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:2",
+      "electronic-circuit:2"
+     ]
+    },
+    {
+     "x": 9,
+     "y": 9,
+     "edge": false,
+     "lanes": [
+      "electronic-circuit",
+      "advanced-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:4",
+      "electronic-circuit:4"
+     ]
+    },
+    {
+     "x": 10,
+     "y": 9,
+     "edge": false,
+     "lanes": [
+      "advanced-circuit",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:2",
+      "electronic-circuit:2"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 100.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LI0gc-a-2_VLWR-tx1d:d09415ce",
+  "product": "processing-unit",
+  "title": "Nilaus' Base-in-a-Book complete",
+  "label": "Nilaus' Base-In-A-Book / 15. Blue Circuits (2 Blue Belts)",
+  "author": "knoted",
+  "url": "https://factorioprints.com/view/-LI0gc-a-2_VLWR-tx1d",
+  "favorites": 2606,
+  "updated": 1790989696551,
+  "category": "plain",
+  "machines": {
+   "processing-unit": "assembling-machine-3"
+  },
+  "machine_count": 32,
+  "modules": {},
+  "beacons": 0,
+  "belt": "express-transport-belt",
+  "inserter": "bulk-inserter",
+  "inputs": [
+   "advanced-circuit",
+   "electronic-circuit",
+   "sulfuric-acid"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 3.382,
+   "area": 1054,
+   "width": 17,
+   "height": 62,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 9,
+     "y": 60,
+     "edge": false,
+     "lanes": [
+      "advanced-circuit",
+      "electronic-circuit"
+     ],
+     "how": "set",
+     "want": [
+      "advanced-circuit:32",
+      "electronic-circuit:32"
+     ]
+    },
+    {
+     "x": 8,
+     "y": 60,
+     "edge": false,
+     "lanes": [
+      "advanced-circuit",
+      "electronic-circuit"
+     ],
+     "how": "set",
+     "want": [
+      "advanced-circuit:16",
+      "electronic-circuit:16"
+     ]
+    },
+    {
+     "x": 10,
+     "y": 60,
+     "edge": false,
+     "lanes": [
+      "",
+      "electronic-circuit"
+     ],
+     "how": "set",
+     "want": [
+      "advanced-circuit:16",
+      "electronic-circuit:16"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 84.5,
+   "starved": [
+    "electronic-circuit"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LWY-DinCSVmp1fy3OVa:d2580abe",
+  "product": "processing-unit",
+  "title": "Circuit Book (Green/Red/Blue)",
+  "label": "Circuits V3.1 / [item=processing-unit] 01 (3x tileable = 4,05i/s) V2.1",
+  "author": "ranzolger",
+  "url": "https://factorioprints.com/view/-LWY-DinCSVmp1fy3OVa",
+  "favorites": 1189,
+  "updated": 1638738163236,
+  "category": "plain",
+  "machines": {
+   "processing-unit": "assembling-machine-2"
+  },
+  "machine_count": 18,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "advanced-circuit",
+   "electronic-circuit",
+   "sulfuric-acid"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.35,
+   "area": 595,
+   "width": 35,
+   "height": 17,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 2,
+     "edge": true,
+     "lanes": [
+      "advanced-circuit",
+      "advanced-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:18",
+      "electronic-circuit:18"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 5,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:18",
+      "electronic-circuit:18"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 7,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:9",
+      "electronic-circuit:9"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 9,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:9",
+      "electronic-circuit:9"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 100.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LI0gc-a-2_VLWR-tx1d:0d064ff4",
+  "product": "plastic-bar",
+  "title": "Nilaus' Base-in-a-Book complete",
+  "label": "Nilaus' Base-In-A-Book / 11. Plastic",
+  "author": "knoted",
+  "url": "https://factorioprints.com/view/-LI0gc-a-2_VLWR-tx1d",
+  "favorites": 2606,
+  "updated": 1790989696551,
+  "category": "plain",
+  "machines": {
+   "plastic-bar": "chemical-plant"
+  },
+  "machine_count": 12,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "coal",
+   "petroleum-gas"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 24.0,
+   "area": 288,
+   "width": 12,
+   "height": 24,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 6,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "coal",
+      "coal"
+     ],
+     "how": "sign",
+     "want": [
+      "coal:12"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 100.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LOAVA6Unf_1BxVkbbSk:6b6a685d",
+  "product": "plastic-bar",
+  "title": "Vanilla Production Blocks",
+  "label": "Vanilla / Plastic - 1R",
+  "author": "Noel Puldon",
+  "url": "https://factorioprints.com/view/-LOAVA6Unf_1BxVkbbSk",
+  "favorites": 702,
+  "updated": 1595603794560,
+  "category": "plain",
+  "machines": {
+   "plastic-bar": "chemical-plant"
+  },
+  "machine_count": 16,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "coal",
+   "petroleum-gas"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 30.0,
+   "area": 396,
+   "width": 12,
+   "height": 33,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 6,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "coal",
+      "coal"
+     ],
+     "how": "auto",
+     "want": [
+      "coal:16"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 93.8,
+   "starved": [
+    "coal"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-MIMpsZJa9WHxI4H6fcD:2874e190",
+  "product": "plastic-bar",
+  "title": "Factorio Master Class (by Nilaus)",
+  "label": "Factorio Master Class (by Nilaus) / Chemicals [item=plastic-bar], [item=sulfur] & [fluid=sulfuric-acid] / blueprint",
+  "author": "AleX",
+  "url": "https://factorioprints.com/view/-MIMpsZJa9WHxI4H6fcD",
+  "favorites": 566,
+  "updated": 1606097929650,
+  "category": "plain",
+  "machines": {
+   "plastic-bar": "chemical-plant"
+  },
+  "machine_count": 8,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "coal",
+   "petroleum-gas"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 15.0,
+   "area": 224,
+   "width": 7,
+   "height": 32,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 6,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "coal",
+      "coal"
+     ],
+     "how": "auto",
+     "want": [
+      "coal:8"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 95.8,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LI0gc-a-2_VLWR-tx1d:0c4684df",
+  "product": "engine-unit",
+  "title": "Nilaus' Base-in-a-Book complete",
+  "label": "Nilaus' Base-In-A-Book / 13. Engines",
+  "author": "knoted",
+  "url": "https://factorioprints.com/view/-LI0gc-a-2_VLWR-tx1d",
+  "favorites": 2606,
+  "updated": 1790989696551,
+  "category": "plain",
+  "machines": {
+   "engine-unit": "assembling-machine-2",
+   "pipe": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2"
+  },
+  "machine_count": 23,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "iron-plate",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.5,
+   "area": 506,
+   "width": 11,
+   "height": 46,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 2,
+     "y": 44,
+     "edge": false,
+     "lanes": [
+      "steel-plate",
+      "steel-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "steel-plate:20"
+     ]
+    },
+    {
+     "x": 4,
+     "y": 44,
+     "edge": false,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:4"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 100.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-N8_DKC5AVE1L5tfVX4l:fd9e2e33",
+  "product": "engine-unit",
+  "title": "Production Book",
+  "label": "Production Book / Engines / Engines",
+  "author": "XtremeZion",
+  "url": "https://factorioprints.com/view/-N8_DKC5AVE1L5tfVX4l",
+  "favorites": 376,
+  "updated": 1785668629093,
+  "category": "beacons",
+  "machines": {
+   "engine-unit": "assembling-machine-3"
+  },
+  "machine_count": 2,
+  "modules": {
+   "productivity-module-3": 8
+  },
+  "beacons": 2,
+  "belt": "express-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "iron-gear-wheel",
+   "pipe",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.332,
+   "area": 63,
+   "width": 3,
+   "height": 21,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 8,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "iron-gear-wheel"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:1",
+      "pipe:1",
+      "steel-plate:1"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 9,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "pipe"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:1",
+      "pipe:1",
+      "steel-plate:1"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 11,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "pipe"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:1",
+      "pipe:1",
+      "steel-plate:1"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 12,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "steel-plate"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:1",
+      "pipe:1",
+      "steel-plate:1"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 50.0,
+   "starved": [
+    "steel-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-N8_DKC5AVE1L5tfVX4l:bf4b5a1c",
+  "product": "engine-unit",
+  "title": "Production Book",
+  "label": "Production Book / Engines / Engines",
+  "author": "XtremeZion",
+  "url": "https://factorioprints.com/view/-N8_DKC5AVE1L5tfVX4l",
+  "favorites": 376,
+  "updated": 1785668629093,
+  "category": "beacons",
+  "machines": {
+   "engine-unit": "assembling-machine-3"
+  },
+  "machine_count": 94,
+  "modules": {
+   "productivity-module-3": 376
+  },
+  "beacons": 94,
+  "belt": "express-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "iron-gear-wheel",
+   "pipe",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 15.074,
+   "area": 2961,
+   "width": 141,
+   "height": 21,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 9,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "iron-gear-wheel"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:47",
+      "pipe:47",
+      "steel-plate:47"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 8,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "pipe"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:47",
+      "pipe:47",
+      "steel-plate:47"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 11,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "steel-plate"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:47",
+      "pipe:47",
+      "steel-plate:47"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 12,
+     "edge": true,
+     "lanes": [
+      "pipe",
+      "iron-gear-wheel"
+     ],
+     "how": "set",
+     "want": [
+      "iron-gear-wheel:47",
+      "pipe:47",
+      "steel-plate:47"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 30.7,
+   "starved": [
+    "pipe",
+    "steel-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-KnQ865j-qQ21WoUPbd3:09fd3dab",
+  "product": "chemical-science-pack",
+  "title": "Tileable Science Production 1.0-2.0 - Early to Mid Game (Vanilla)",
+  "label": "Tileable Science - Early/Mid Game v0.17 / Chemical Science 0.75/s",
+  "author": "Christoffer Ramqvist",
+  "url": "https://factorioprints.com/view/-KnQ865j-qQ21WoUPbd3",
+  "favorites": 4079,
+  "updated": 1790989604329,
+  "category": "plain",
+  "machines": {
+   "chemical-science-pack": "assembling-machine-2",
+   "engine-unit": "assembling-machine-2",
+   "pipe": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2"
+  },
+  "machine_count": 24,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "advanced-circuit",
+   "iron-plate",
+   "steel-plate",
+   "sulfur"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.726,
+   "area": 525,
+   "width": 25,
+   "height": 21,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 8,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "steel-plate",
+      "steel-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "steel-plate:10"
+     ]
+    },
+    {
+     "x": 20,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "advanced-circuit",
+      "sulfur"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:12",
+      "sulfur:12"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 96.4,
+   "starved": [
+    "engine-unit",
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LV4ZJpfgpKKUkyodKiz:f58ad5e7",
+  "product": "chemical-science-pack",
+  "title": "1.0 Science Book - Tileable (v. 3.7)",
+  "label": "1.0 Science Book - Tileable (v. 3.7) / 5. Chemical Science (45/min)",
+  "author": "NeoVortex",
+  "url": "https://factorioprints.com/view/-LV4ZJpfgpKKUkyodKiz",
+  "favorites": 2844,
+  "updated": 1790989771888,
+  "category": "plain",
+  "machines": {
+   "iron-gear-wheel": "assembling-machine-2",
+   "chemical-science-pack": "assembling-machine-2",
+   "pipe": "assembling-machine-2",
+   "engine-unit": "assembling-machine-2"
+  },
+  "machine_count": 27,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "advanced-circuit",
+   "iron-plate",
+   "steel-plate",
+   "sulfur"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.75,
+   "area": 728,
+   "width": 52,
+   "height": 14,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 2,
+     "edge": true,
+     "lanes": [
+      "advanced-circuit",
+      "advanced-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:12",
+      "sulfur:12"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 4,
+     "edge": true,
+     "lanes": [
+      "sulfur",
+      "sulfur"
+     ],
+     "how": "sign",
+     "want": [
+      "advanced-circuit:12",
+      "sulfur:12"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 6,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:3"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 13,
+     "edge": true,
+     "lanes": [
+      "steel-plate",
+      "steel-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "steel-plate:12"
+     ]
+    },
+    {
+     "x": 8,
+     "y": 13,
+     "edge": true,
+     "lanes": [
+      "steel-plate",
+      "steel-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "steel-plate:12"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 96.0,
+   "starved": [
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-MJ7uSGbzifef1dTcmvp:8e8f4c86",
+  "product": "chemical-science-pack",
+  "title": "BobAAAces Base Book v5.61 - 363 Blueprints",
+  "label": "BobAAAces Base Book v5.61 / 90 SPM from Plates v1.1 - BobAAAces / 4. Chemical Science 90/min - BobAAAces",
+  "author": "BobAAAces",
+  "url": "https://factorioprints.com/view/-MJ7uSGbzifef1dTcmvp",
+  "favorites": 298,
+  "updated": 1639981340841,
+  "category": "plain",
+  "machines": {
+   "pipe": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2",
+   "engine-unit": "assembling-machine-2",
+   "chemical-science-pack": "assembling-machine-2"
+  },
+  "machine_count": 51,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "advanced-circuit",
+   "iron-plate",
+   "steel-plate",
+   "sulfur"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.264,
+   "area": 1053,
+   "width": 13,
+   "height": 81,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 1,
+     "edge": true,
+     "lanes": [
+      "steel-plate",
+      "steel-plate"
+     ],
+     "how": "set",
+     "want": [
+      "steel-plate:24"
+     ]
+    },
+    {
+     "x": 7,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "",
+      "iron-plate"
+     ],
+     "how": "set",
+     "want": [
+      "iron-plate:3"
+     ]
+    },
+    {
+     "x": 8,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "sulfur",
+      ""
+     ],
+     "how": "set",
+     "want": [
+      "advanced-circuit:24",
+      "sulfur:24"
+     ]
+    },
+    {
+     "x": 10,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "advanced-circuit",
+      "advanced-circuit"
+     ],
+     "how": "set",
+     "want": [
+      "advanced-circuit:24",
+      "sulfur:24"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 85.2,
+   "starved": [
+    "engine-unit",
+    "iron-gear-wheel",
+    "pipe"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LI0gc-a-2_VLWR-tx1d:3021c451",
+  "product": "advanced-circuit",
+  "title": "Nilaus' Base-in-a-Book complete",
+  "label": "Nilaus' Base-In-A-Book / 12. Red Circuits",
+  "author": "knoted",
+  "url": "https://factorioprints.com/view/-LI0gc-a-2_VLWR-tx1d",
+  "favorites": 2606,
+  "updated": 1790989696551,
+  "category": "plain",
+  "machines": {
+   "advanced-circuit": "assembling-machine-2",
+   "copper-cable": "assembling-machine-2"
+  },
+  "machine_count": 14,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "copper-plate",
+   "electronic-circuit",
+   "plastic-bar"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.743,
+   "area": 392,
+   "width": 14,
+   "height": 28,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 26,
+     "edge": true,
+     "lanes": [
+      "",
+      "copper-plate"
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:6",
+      "plastic-bar:6",
+      "copper-plate:1"
+     ]
+    },
+    {
+     "x": 7,
+     "y": 26,
+     "edge": false,
+     "lanes": [
+      "electronic-circuit",
+      "plastic-bar"
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:12",
+      "plastic-bar:12"
+     ]
+    },
+    {
+     "x": 13,
+     "y": 26,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "plastic-bar"
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:6",
+      "plastic-bar:6",
+      "copper-plate:1"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 49.5,
+   "starved": [
+    "copper-cable",
+    "copper-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LI0gc-a-2_VLWR-tx1d:976b0cb3",
+  "product": "advanced-circuit",
+  "title": "Nilaus' Base-in-a-Book complete",
+  "label": "Nilaus' Base-In-A-Book / 12. Red Circuits (Blue Belt)",
+  "author": "knoted",
+  "url": "https://factorioprints.com/view/-LI0gc-a-2_VLWR-tx1d",
+  "favorites": 2606,
+  "updated": 1790989696551,
+  "category": "plain",
+  "machines": {
+   "advanced-circuit": "assembling-machine-2",
+   "copper-cable": "assembling-machine-2"
+  },
+  "machine_count": 14,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "copper-plate",
+   "electronic-circuit",
+   "plastic-bar"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.48,
+   "area": 403,
+   "width": 13,
+   "height": 31,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 26,
+     "edge": true,
+     "lanes": [
+      "",
+      "copper-plate"
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:6",
+      "plastic-bar:6",
+      "copper-plate:1"
+     ]
+    },
+    {
+     "x": 6,
+     "y": 29,
+     "edge": false,
+     "lanes": [
+      "electronic-circuit",
+      "plastic-bar"
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:12",
+      "plastic-bar:12"
+     ]
+    },
+    {
+     "x": 12,
+     "y": 26,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      ""
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:6",
+      "plastic-bar:6",
+      "copper-plate:1"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 98.8,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-KjmZa8RznafImLVCmO1:c31b2d04",
+  "product": "advanced-circuit",
+  "title": "Circuits (Red / Advanced) Octagon Simplified",
+  "label": "Circuit Red (Simplified Red Belt)",
+  "author": "Factorio Blueprints",
+  "url": "https://factorioprints.com/view/-KjmZa8RznafImLVCmO1",
+  "favorites": 856,
+  "updated": 1733808705246,
+  "category": "plain",
+  "machines": {
+   "advanced-circuit": "assembling-machine-3",
+   "copper-cable": "assembling-machine-3"
+  },
+  "machine_count": 9,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "bulk-inserter",
+  "inputs": [
+   "copper-plate",
+   "electronic-circuit",
+   "plastic-bar"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.255,
+   "area": 272,
+   "width": 17,
+   "height": 16,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 1,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "plastic-bar",
+      "electronic-circuit"
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:8",
+      "plastic-bar:8"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 14,
+     "edge": true,
+     "lanes": [
+      "plastic-bar",
+      "electronic-circuit"
+     ],
+     "how": "set",
+     "want": [
+      "electronic-circuit:8",
+      "plastic-bar:8"
+     ]
+    },
+    {
+     "x": 8,
+     "y": 14,
+     "edge": false,
+     "lanes": [
+      "copper-plate",
+      ""
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:1"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 78.0,
+   "starved": [
+    "copper-cable"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-MIMpsZJa9WHxI4H6fcD:3d31eb81",
+  "product": "battery",
+  "title": "Factorio Master Class (by Nilaus)",
+  "label": "Factorio Master Class (by Nilaus) / Batteries and Solar - FACTORIO MASTER CLASS / Batteries",
+  "author": "AleX",
+  "url": "https://factorioprints.com/view/-MIMpsZJa9WHxI4H6fcD",
+  "favorites": 566,
+  "updated": 1606097929650,
+  "category": "plain",
+  "machines": {
+   "battery": "chemical-plant"
+  },
+  "machine_count": 15,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "copper-plate",
+   "iron-plate",
+   "sulfuric-acid"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 3.75,
+   "area": 550,
+   "width": 55,
+   "height": 10,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 7,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "iron-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "copper-plate:15",
+      "iron-plate:15"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 9,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "iron-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "copper-plate:15",
+      "iron-plate:15"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 100.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-MIMpsZJa9WHxI4H6fcD:7c0dbf70",
+  "product": "battery",
+  "title": "Factorio Master Class (by Nilaus)",
+  "label": "Factorio Master Class (by Nilaus) / Batteries and Solar - FACTORIO MASTER CLASS / Batteries",
+  "author": "AleX",
+  "url": "https://factorioprints.com/view/-MIMpsZJa9WHxI4H6fcD",
+  "favorites": 566,
+  "updated": 1606097929650,
+  "category": "beacons",
+  "machines": {
+   "battery": "chemical-plant"
+  },
+  "machine_count": 30,
+  "modules": {
+   "productivity-module-3": 90
+  },
+  "beacons": 58,
+  "belt": "express-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "copper-plate",
+   "iron-plate",
+   "sulfuric-acid"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 45.051,
+   "area": 1380,
+   "width": 60,
+   "height": 23,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 10,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:30",
+      "iron-plate:30"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 12,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:30",
+      "iron-plate:30"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 95.6,
+   "starved": [
+    "copper-plate",
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-N8_DKC5AVE1L5tfVX4l:a31f893d",
+  "product": "battery",
+  "title": "Production Book",
+  "label": "Production Book / Batteries / Batteries",
+  "author": "XtremeZion",
+  "url": "https://factorioprints.com/view/-N8_DKC5AVE1L5tfVX4l",
+  "favorites": 376,
+  "updated": 1785668629093,
+  "category": "plain",
+  "machines": {
+   "battery": "chemical-plant"
+  },
+  "machine_count": 2,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "stack-inserter",
+  "inputs": [
+   "copper-plate",
+   "iron-plate",
+   "sulfuric-acid"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.5,
+   "area": 42,
+   "width": 6,
+   "height": 7,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 6,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "iron-plate"
+     ],
+     "how": "auto",
+     "want": [
+      "copper-plate:2",
+      "iron-plate:2"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 100.0,
+   "starved": [],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-MIMpsZJa9WHxI4H6fcD:759f554e",
+  "product": "low-density-structure",
+  "title": "Factorio Master Class (by Nilaus)",
+  "label": "Factorio Master Class (by Nilaus) / Rocket Parts - FACTORIO MASTER CLASS / Low Density Structure",
+  "author": "AleX",
+  "url": "https://factorioprints.com/view/-MIMpsZJa9WHxI4H6fcD",
+  "favorites": 566,
+  "updated": 1606097929650,
+  "category": "modules",
+  "machines": {
+   "low-density-structure": "assembling-machine-2"
+  },
+  "machine_count": 72,
+  "modules": {
+   "speed-module": 8
+  },
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "copper-plate",
+   "plastic-bar",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 2.426,
+   "area": 1755,
+   "width": 65,
+   "height": 27,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 4,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:72",
+      "plastic-bar:72",
+      "steel-plate:72"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 8,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "plastic-bar"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:72",
+      "plastic-bar:72",
+      "steel-plate:72"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 12,
+     "edge": true,
+     "lanes": [
+      "plastic-bar",
+      "steel-plate"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:36",
+      "plastic-bar:36",
+      "steel-plate:36"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 13,
+     "edge": true,
+     "lanes": [
+      "steel-plate",
+      "copper-plate"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:36",
+      "plastic-bar:36",
+      "steel-plate:36"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 65.8,
+   "starved": [
+    "copper-plate",
+    "plastic-bar"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-MIMpsZJa9WHxI4H6fcD:77a08c7d",
+  "product": "low-density-structure",
+  "title": "Factorio Master Class (by Nilaus)",
+  "label": "Factorio Master Class (by Nilaus) / Rocket Parts - FACTORIO MASTER CLASS / Upgraded Low Density Structure",
+  "author": "AleX",
+  "url": "https://factorioprints.com/view/-MIMpsZJa9WHxI4H6fcD",
+  "favorites": 566,
+  "updated": 1606097929650,
+  "category": "modules",
+  "machines": {
+   "low-density-structure": "assembling-machine-3"
+  },
+  "machine_count": 72,
+  "modules": {
+   "speed-module": 72,
+   "productivity-module": 216
+  },
+  "beacons": 0,
+  "belt": "express-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "copper-plate",
+   "plastic-bar",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 4.293,
+   "area": 1782,
+   "width": 66,
+   "height": 27,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 4,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:72",
+      "plastic-bar:72",
+      "steel-plate:72"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 8,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "plastic-bar"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:72",
+      "plastic-bar:72",
+      "steel-plate:72"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 12,
+     "edge": true,
+     "lanes": [
+      "steel-plate",
+      "copper-plate"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:36",
+      "plastic-bar:36",
+      "steel-plate:36"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 13,
+     "edge": true,
+     "lanes": [
+      "steel-plate",
+      "plastic-bar"
+     ],
+     "how": "set",
+     "want": [
+      "copper-plate:36",
+      "plastic-bar:36",
+      "steel-plate:36"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 60.9,
+   "starved": [
+    "copper-plate",
+    "plastic-bar"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-KnQ865j-qQ21WoUPbd3:fc70a89d",
+  "product": "logistic-science-pack",
+  "title": "Tileable Science Production 1.0-2.0 - Early to Mid Game (Vanilla)",
+  "label": "Tileable Science - Early/Mid Game v0.17 / Logistic Science 1.5/s",
+  "author": "Christoffer Ramqvist",
+  "url": "https://factorioprints.com/view/-KnQ865j-qQ21WoUPbd3",
+  "favorites": 4079,
+  "updated": 1790989604329,
+  "category": "plain",
+  "machines": {
+   "logistic-science-pack": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2",
+   "inserter": "assembling-machine-2",
+   "transport-belt": "assembling-machine-2"
+  },
+  "machine_count": 16,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "electronic-circuit",
+   "iron-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.5,
+   "area": 336,
+   "width": 16,
+   "height": 21,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 10,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "electronic-circuit:1",
+      "iron-plate:1"
+     ]
+    },
+    {
+     "x": 15,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:5",
+      "electronic-circuit:1"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 93.8,
+   "starved": [
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-KnQ865j-qQ21WoUPbd3:bfe6d6df",
+  "product": "logistic-science-pack",
+  "title": "Tileable Science Production 1.0-2.0 - Early to Mid Game (Vanilla)",
+  "label": "Tileable Science - Early/Mid Game v0.17 / Logistic Science 1.5/s (Gear-input)",
+  "author": "Christoffer Ramqvist",
+  "url": "https://factorioprints.com/view/-KnQ865j-qQ21WoUPbd3",
+  "favorites": 4079,
+  "updated": 1790989604329,
+  "category": "plain",
+  "machines": {
+   "inserter": "assembling-machine-2",
+   "logistic-science-pack": "assembling-machine-2",
+   "transport-belt": "assembling-machine-2"
+  },
+  "machine_count": 14,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "electronic-circuit",
+   "iron-gear-wheel",
+   "iron-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.5,
+   "area": 325,
+   "width": 25,
+   "height": 13,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 1,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-gear-wheel:2",
+      "iron-plate:2",
+      "electronic-circuit:1"
+     ]
+    },
+    {
+     "x": 0,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-gear-wheel:2",
+      "iron-plate:2",
+      "electronic-circuit:1"
+     ]
+    },
+    {
+     "x": 2,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-gear-wheel",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "electronic-circuit:1",
+      "iron-gear-wheel:1",
+      "iron-plate:1"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 96.4,
+   "starved": [
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LZqEY3DcOLBx_kiyjim:ead3d96b",
+  "product": "logistic-science-pack",
+  "title": "Tileable Science Production 0.17 - Early to Mid Game *Experimental*",
+  "label": "Tileable Science - Early/Mid Game v0.17 / Logistic Science 1.5/s (Overground)",
+  "author": "Christoffer Ramqvist",
+  "url": "https://factorioprints.com/view/-LZqEY3DcOLBx_kiyjim",
+  "favorites": 475,
+  "updated": 1578549987268,
+  "category": "plain",
+  "machines": {
+   "logistic-science-pack": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2",
+   "inserter": "assembling-machine-2",
+   "transport-belt": "assembling-machine-2"
+  },
+  "machine_count": 16,
+  "modules": {},
+  "beacons": 0,
+  "belt": "transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "electronic-circuit",
+   "iron-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 1.5,
+   "area": 304,
+   "width": 16,
+   "height": 19,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 10,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "electronic-circuit",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "electronic-circuit:1",
+      "iron-plate:1"
+     ]
+    },
+    {
+     "x": 15,
+     "y": 1,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:5",
+      "electronic-circuit:1"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 93.8,
+   "starved": [
+    "iron-gear-wheel",
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-KnQ865j-qQ21WoUPbd3:6a80e884",
+  "product": "utility-science-pack",
+  "title": "Tileable Science Production 1.0-2.0 - Early to Mid Game (Vanilla)",
+  "label": "Tileable Science - Early/Mid Game v0.17 / Utility Science 0.75/s",
+  "author": "Christoffer Ramqvist",
+  "url": "https://factorioprints.com/view/-KnQ865j-qQ21WoUPbd3",
+  "favorites": 4079,
+  "updated": 1790989604329,
+  "category": "plain",
+  "machines": {
+   "low-density-structure": "assembling-machine-2",
+   "electric-engine-unit": "assembling-machine-2",
+   "flying-robot-frame": "assembling-machine-2",
+   "utility-science-pack": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2",
+   "engine-unit": "assembling-machine-2",
+   "pipe": "assembling-machine-2"
+  },
+  "machine_count": 44,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "battery",
+   "copper-plate",
+   "electronic-circuit",
+   "iron-plate",
+   "lubricant",
+   "plastic-bar",
+   "processing-unit",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.643,
+   "area": 1353,
+   "width": 41,
+   "height": 33,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "battery"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 1,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "battery"
+     ],
+     "how": "sign",
+     "want": [
+      "battery:7",
+      "electronic-circuit:7",
+      "steel-plate:7"
+     ]
+    },
+    {
+     "x": 11,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "steel-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "electronic-circuit:11",
+      "battery:7",
+      "steel-plate:7"
+     ]
+    },
+    {
+     "x": 12,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "steel-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "steel-plate:31",
+      "copper-plate:20",
+      "plastic-bar:20",
+      "battery:7",
+      "electronic-circuit:7"
+     ]
+    },
+    {
+     "x": 23,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "processing-unit",
+      "processing-unit"
+     ],
+     "how": "sign",
+     "want": [
+      "processing-unit:7"
+     ]
+    },
+    {
+     "x": 26,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:10",
+      "plastic-bar:10",
+      "steel-plate:10"
+     ]
+    },
+    {
+     "x": 27,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:10",
+      "plastic-bar:10",
+      "steel-plate:10"
+     ]
+    },
+    {
+     "x": 33,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "plastic-bar",
+      "plastic-bar"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:20",
+      "plastic-bar:20",
+      "steel-plate:20"
+     ]
+    },
+    {
+     "x": 39,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:10",
+      "plastic-bar:10",
+      "steel-plate:10"
+     ]
+    },
+    {
+     "x": 40,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "copper-plate:10",
+      "plastic-bar:10",
+      "steel-plate:10"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 92.3,
+   "starved": [
+    "battery",
+    "flying-robot-frame",
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-KnQ865j-qQ21WoUPbd3:2490aa04",
+  "product": "utility-science-pack",
+  "title": "Tileable Science Production 1.0-2.0 - Early to Mid Game (Vanilla)",
+  "label": "Tileable Science - Early/Mid Game v0.17 / Utility Science 0.75/s (Low Density Structure-input)",
+  "author": "Christoffer Ramqvist",
+  "url": "https://factorioprints.com/view/-KnQ865j-qQ21WoUPbd3",
+  "favorites": 4079,
+  "updated": 1790989604329,
+  "category": "plain",
+  "machines": {
+   "electric-engine-unit": "assembling-machine-2",
+   "flying-robot-frame": "assembling-machine-2",
+   "utility-science-pack": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2",
+   "engine-unit": "assembling-machine-2",
+   "pipe": "assembling-machine-2"
+  },
+  "machine_count": 26,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "battery",
+   "electronic-circuit",
+   "iron-plate",
+   "low-density-structure",
+   "lubricant",
+   "processing-unit",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.796,
+   "area": 702,
+   "width": 26,
+   "height": 27,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "battery"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 1,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "battery"
+     ],
+     "how": "sign",
+     "want": [
+      "battery:8",
+      "electronic-circuit:8",
+      "steel-plate:8"
+     ]
+    },
+    {
+     "x": 11,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "steel-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "electronic-circuit:12",
+      "battery:8",
+      "steel-plate:8"
+     ]
+    },
+    {
+     "x": 12,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "electronic-circuit",
+      "steel-plate"
+     ],
+     "how": "sign",
+     "want": [
+      "steel-plate:12",
+      "battery:8",
+      "electronic-circuit:8"
+     ]
+    },
+    {
+     "x": 23,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "processing-unit",
+      "low-density-structure"
+     ],
+     "how": "sign",
+     "want": [
+      "low-density-structure:8",
+      "processing-unit:8"
+     ]
+    },
+    {
+     "x": 24,
+     "y": 0,
+     "edge": true,
+     "lanes": [
+      "processing-unit",
+      "low-density-structure"
+     ],
+     "how": "sign",
+     "want": [
+      "low-density-structure:8",
+      "processing-unit:8"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 91.8,
+   "starved": [
+    "flying-robot-frame",
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "id": "-LZqEY3DcOLBx_kiyjim:b4ba69b9",
+  "product": "utility-science-pack",
+  "title": "Tileable Science Production 0.17 - Early to Mid Game *Experimental*",
+  "label": "Tileable Science - Early/Mid Game v0.17 / Utility Science 0.75/s (Overground, Low Density Structure-input)",
+  "author": "Christoffer Ramqvist",
+  "url": "https://factorioprints.com/view/-LZqEY3DcOLBx_kiyjim",
+  "favorites": 475,
+  "updated": 1578549987268,
+  "category": "plain",
+  "machines": {
+   "electric-engine-unit": "assembling-machine-2",
+   "flying-robot-frame": "assembling-machine-2",
+   "utility-science-pack": "assembling-machine-2",
+   "iron-gear-wheel": "assembling-machine-2",
+   "engine-unit": "assembling-machine-2",
+   "pipe": "assembling-machine-2"
+  },
+  "machine_count": 26,
+  "modules": {},
+  "beacons": 0,
+  "belt": "fast-transport-belt",
+  "inserter": "fast-inserter",
+  "inputs": [
+   "battery",
+   "electronic-circuit",
+   "iron-plate",
+   "low-density-structure",
+   "lubricant",
+   "processing-unit",
+   "steel-plate"
+  ],
+  "overrides": {},
+  "measured": {
+   "rate": 0.797,
+   "area": 650,
+   "width": 26,
+   "height": 25,
+   "failed": 0,
+   "error": "",
+   "feeds": [
+    {
+     "x": 0,
+     "y": 1,
+     "edge": true,
+     "lanes": [
+      "iron-plate",
+      "battery"
+     ],
+     "how": "sign",
+     "want": [
+      "iron-plate:2"
+     ]
+    },
+    {
+     "x": 2,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "iron-plate",
+      "battery"
+     ],
+     "how": "sign",
+     "want": [
+      "battery:8",
+      "electronic-circuit:8",
+      "steel-plate:8"
+     ]
+    },
+    {
+     "x": 12,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "steel-plate",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "steel-plate:12",
+      "battery:8",
+      "electronic-circuit:8"
+     ]
+    },
+    {
+     "x": 11,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "steel-plate",
+      "electronic-circuit"
+     ],
+     "how": "sign",
+     "want": [
+      "electronic-circuit:12",
+      "battery:8",
+      "steel-plate:8"
+     ]
+    },
+    {
+     "x": 24,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "low-density-structure",
+      "processing-unit"
+     ],
+     "how": "sign",
+     "want": [
+      "low-density-structure:8",
+      "processing-unit:8"
+     ]
+    },
+    {
+     "x": 23,
+     "y": 1,
+     "edge": false,
+     "lanes": [
+      "low-density-structure",
+      "processing-unit"
+     ],
+     "how": "sign",
+     "want": [
+      "low-density-structure:8",
+      "processing-unit:8"
+     ]
+    }
+   ],
+   "dark_networks": 0,
+   "unfed": [],
+   "working_pct": 91.9,
+   "starved": [
+    "flying-robot-frame",
+    "iron-plate"
+   ],
+   "date": "2026-12-19"
+  }
+ }
+]

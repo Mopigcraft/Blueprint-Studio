@@ -1,0 +1,31 @@
+{
+ "book": {
+  "book": "由 {n} 个区块组成的工厂：{goal}。按编号顺序建造，区块间的传送带由你铺设。输入与输出：从左上角起算的 (x,y) 格。",
+  "outside": "来自外部：",
+  "block": "区块 {n}/{of}：{item}",
+  "copies": "×{k}，每个 {w}×{h}",
+  "copy": "{w}×{h}",
+  "makes": "需要 {total}/s",
+  "measured": "Factorio {real}/s",
+  "unmeasured": "未测量",
+  "needs": "单个副本的输入：",
+  "gives": "单个副本的输出：",
+  "from_block": "来自区块 {n}",
+  "from_out": "来自外部",
+  "to_blocks": "→ {n}",
+  "to_goal": "目标",
+  "away": "运走"
+ },
+ "mall": {
+  "made": "本地生产",
+  "empty": "空",
+  "chest": "优先集货箱（蓝箱）",
+  "segment": "分段",
+  "whole": "超市",
+  "products": "产物",
+  "bus": "总线从西侧进入，从上到下（北侧半带 | 南侧半带）：",
+  "belt": "传送带",
+  "fluid_in": "{f}从东侧边缘的管道进入，距顶部 {y} 格",
+  "fluid_in_south": "{f}从南侧进入：距西侧 {x} 格下方的地下管道"
+ }
+}

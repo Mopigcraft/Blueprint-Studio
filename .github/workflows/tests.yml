@@ -1,0 +1,19 @@
+# The quick tests (no game): Factorio is not on GitHub's machines, so the tests that start it are left out.
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  quick:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+        working-directory: rust_vlsi
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest -q -p no:cacheprovider tests -m "not game"

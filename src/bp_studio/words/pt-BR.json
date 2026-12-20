@@ -1,0 +1,31 @@
+{
+ "book": {
+  "book": "Uma fábrica de {n} blocos: {goal}. Construa na ordem dos números; você passa as esteiras entre eles. Entradas e saídas: quadrado (x,y) a partir do canto superior esquerdo.",
+  "outside": "De fora:",
+  "block": "Bloco {n}/{of}: {item}",
+  "copies": "×{k}, cada {w}×{h}",
+  "copy": "{w}×{h}",
+  "makes": "Necessário {total}/s",
+  "measured": "Factorio {real}/s",
+  "unmeasured": "não medido",
+  "needs": "Entradas de uma cópia:",
+  "gives": "Saídas de uma cópia:",
+  "from_block": "do bloco {n}",
+  "from_out": "de fora",
+  "to_blocks": "→ {n}",
+  "to_goal": "meta",
+  "away": "retirar"
+ },
+ "mall": {
+  "made": "feito aqui",
+  "empty": "vazio",
+  "chest": "Baús solicitadores",
+  "segment": "Segmento",
+  "whole": "Mall",
+  "products": "produtos",
+  "bus": "O barramento entra pelo oeste, de cima para baixo (faixa norte | faixa sul):",
+  "belt": "Esteira",
+  "fluid_in": "{f} entra por um cano na borda leste, quadrado {y} a partir do topo",
+  "fluid_in_south": "{f} entra pelo sul: um cano subterrâneo sob o quadrado {x} a partir do oeste"
+ }
+}

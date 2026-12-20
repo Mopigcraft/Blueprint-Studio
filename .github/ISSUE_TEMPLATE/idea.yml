@@ -1,0 +1,11 @@
+name: An idea
+description: Something the studio could do better or do at all
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you would like, and in what situation in the game it would help
+    validations:
+      required: true

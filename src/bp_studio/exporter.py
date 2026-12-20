@@ -1,0 +1,166 @@
+"""Factorio 2.1 + Space Age Draftsman 4.0.1 exporter (blueprint icons, grid snapping, display panels with amounts)."""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+
+from draftsman.blueprintable import Blueprint, BlueprintBook
+from draftsman.constants import Direction
+from draftsman.entity import new_entity
+from draftsman.signatures import Icon, SignalID
+
+from bp_studio import __version__
+from bp_studio.catalog import BELTS, POLES, get_recipe
+from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig, TileMode
+
+UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
+DIRECTIONAL_ROLES = {"in_belt", "out_belt", "inserter"}
+
+
+def pole_wires(entities: list[PlacedEntity]) -> list[tuple[int, int]]:
+    """Index pairs of poles to join with copper wire: the shortest wires that make one grid, at most 5 per pole.
+
+    Factorio joins poles by itself only when a player places them one by one, never in a pasted blueprint.
+    """
+    poles = [(i, e.x + e.width / 2, e.y + e.height / 2, POLES[e.name].wire_reach) for i, e in enumerate(entities) if e.name in POLES]
+    near = []
+    for n, (i, ax, ay, ar) in enumerate(poles):
+        for j, bx, by, br in poles[:n]:
+            d = math.hypot(ax - bx, ay - by)
+            if d <= min(ar, br) + 1e-6:
+                near.append((d, j, i))
+    group = {i: i for i, *_ in poles}
+
+    def root(i: int) -> int:
+        while group[i] != i:
+            i = group[i]
+        return i
+
+    degree = dict.fromkeys(group, 0)
+    wires = []
+    for _, a, b in sorted(near):
+        if root(a) != root(b) and degree[a] < 5 and degree[b] < 5:
+            group[root(a)] = root(b)
+            degree[a] += 1
+            degree[b] += 1
+            wires.append((a, b))
+    return wires
+
+
+def panel_texts(v: BlueprintVariant) -> dict[int, str]:
+    """`id(panel)` -> amount per second and, for belts, how full the belt is."""
+    flows = {**v.byproducts_per_sec, **v.raw_inputs_per_sec}
+    marked = [e for e in v.entities if e.icon_name]  # a belt may stand in for a panel that found no room
+    # One end, one amount: a belt marked like the panel right beside it is the same end, not a second one (it halved
+    # the amount and drew two badges, "2 belts", for one belt)
+    signs = {(e.x, e.y): e.icon_name for e in marked if e.name == "display-panel" or e.role == "signpost"}
+    panels = [
+        e for e in marked
+        if (e.x, e.y) in signs or not any(signs.get((e.x + dx, e.y + dy)) == e.icon_name for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+    ]
+    count = Counter(e.icon_name for e in panels)
+    speeds = {name: b.items_per_sec for b in BELTS.values() for name in (b.belt_name, b.underground_name, b.splitter_name)}
+    belt = max((speeds[e.name] for e in v.entities if e.name in speeds), default=0.0)
+    texts = {}
+    for e in panels:
+        assert e.icon_name
+        # Whatever is neither brought in nor a byproduct is the product
+        flow = e.flow_per_sec if e.flow_per_sec is not None else flows.get(e.icon_name, v.items_per_sec) / count[e.icon_name]
+        text = f"{flow:.1f}/s" if flow >= 1 else f"{flow:.2g}/s"
+        if e.icon_type == "item" and belt:
+            text += f" = {max(1, math.ceil(flow / belt * 100 - 0.05))}%"
+        texts[id(e)] = text
+    return texts
+
+
+def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, description: str | None = None) -> Blueprint:
+    bp = Blueprint()
+    bp.version = (2, 1)
+    rec = get_recipe(config.target_recipe)
+    bp.label = f"{rec.display_name} [{variant.tile_width}x{variant.tile_height} | {variant.items_per_sec:.1f}/s]"
+    bp.description = (
+        f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)\n"
+        f"Path: {variant.path_name} | Area: {variant.area} ({variant.tile_width}x{variant.tile_height})\n"
+        f"Output: {variant.items_per_sec:.2f}/s | Power: {variant.power_mw:.2f} MW | Fill: {variant.packing_density*100:.1f}%"
+    )
+    if description is not None:  # a block of a book: how it joins the others
+        bp.label = variant.path_name
+        bp.description = description
+
+    if rec.results:
+        r_name, _, r_type = rec.results[0]
+        bp.icons = [Icon(index=0, signal=SignalID(name=r_name, type="fluid" if r_type == "fluid" else "item"))]
+
+    if variant.repeat:
+        bp.snapping_grid_size = (variant.repeat.pitch, variant.tile_height)
+        bp.absolute_snapping = False
+    elif config.tile_mode != TileMode.NONE:
+        bp.snapping_grid_size = (variant.tile_width, variant.tile_height)
+        bp.absolute_snapping = False
+
+    texts = panel_texts(variant)
+    for e in variant.entities:
+        kwargs: dict[str, object] = {"tile_position": (e.x, e.y)}
+        if e.quality.value != "normal":
+            kwargs["quality"] = e.quality.value
+
+        if (
+            e.role in DIRECTIONAL_ROLES
+            or e.name in UNDERGROUND_NAMES
+            or e.name in ("pipe-to-ground", "pump")
+            or (e.role in ("primary", "sub_craft") and e.direction != Direction21.NORTH)
+        ):
+            kwargs["direction"] = Direction(e.direction.value)
+
+        if e.name in UNDERGROUND_NAMES and e.io_type is not None:
+            kwargs["io_type"] = e.io_type
+
+        if e.name == "display-panel":
+            # Every panel says how much passes here
+            if e.icon_name:
+                kwargs["icon"] = {"name": e.icon_name, "type": e.icon_type}
+            if id(e) in texts:
+                kwargs["text"] = texts[id(e)]
+                kwargs["always_show_in_alt_mode"] = True
+
+        dent = new_entity(e.name, **kwargs)
+        # In Draftsman 4.0.1 (attrs), `recipe` is an instance attribute (not class attribute),
+        # and Furnace instances do not have `recipe` — set it directly on the instance!
+        if e.recipe is not None and e.role in ("primary", "sub_craft") and "furnace" not in e.name and hasattr(dent, "recipe"):
+            dent.recipe = e.recipe
+        if e.modules and hasattr(dent, "request_modules"):
+            slot_idx = 0
+            for mn, cnt in e.modules.items():
+                if cnt > 0:
+                    # Modules are quality of the config everywhere (planner, scoring), whatever the machine is
+                    dent.request_modules(mn, range(slot_idx, slot_idx + cnt), quality=config.quality.value)
+                    slot_idx += cnt
+        bp.entities.append(dent)
+
+    for a, b in pole_wires(variant.entities):
+        bp.add_power_connection(bp.entities[a], bp.entities[b])
+    return bp
+
+
+def export_blueprint_string(variant: BlueprintVariant, config: StudioConfig, description: str | None = None) -> str:
+    return to_draftsman_blueprint(variant, config, description).to_string()
+
+
+def export_book_string(
+    variants: list[BlueprintVariant],
+    config: StudioConfig,
+    label: str = "Studio Pareto Book",
+    description: str | None = None,
+    own: list[tuple[StudioConfig, str]] | None = None,
+) -> str:
+    """`own`: for the blocks of one factory, the plan and the description of every blueprint, in the same order."""
+    book = BlueprintBook()
+    book.version = (2, 1)
+    book.label = label
+    if description is not None:
+        book.description = description
+    for k, v in enumerate(variants):
+        c, text = own[k] if own else (config, None)
+        book.blueprints.append(to_draftsman_blueprint(v, c, text))
+    return book.to_string()

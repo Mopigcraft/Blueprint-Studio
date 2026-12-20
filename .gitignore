@@ -1,0 +1,22 @@
+target/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+.env
+cache/
+
+# Saved blueprints of the user
+/saves/
+
+# Settings of the page
+/settings.json
+/settings.unreadable.json
+
+# Community blueprints pasted by hand for the second ranking set: not republished
+benchmarks/ranking/community/books.txt
+/.translate-tmp/
+/site/
+/dist/
+/build/

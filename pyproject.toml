@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blueprint-studio"
+version = "1.0.0"
+description = "Factorio 2.1 + Space Age Staged Iterative Blueprint Optimizer (Vanilla Space Age, Zero-Mod, Multi-Core)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "factorio-draftsman>=4.0.0",
+    "fastapi>=0.110.0",
+    "numpy>=1.26",
+    "ortools>=9.10.0",
+    "pillow>=10.0",
+    "psutil>=5.9.0",
+    "pydantic>=2.6.0",
+    "uvicorn>=0.29.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "optuna>=3.6"]  # tests; tuning of the puzzle engine (python -m bp_studio.tuning)
+gpu = ["nvidia-ml-py>=12.0"]  # the graphics card in the status bar
+
+[project.scripts]
+bp-studio = "bp_studio.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

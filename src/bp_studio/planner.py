@@ -1,0 +1,591 @@
+"""Production DAG solver with strict belt/lane/inserter throughput enforcement & multi-row belt splitting."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+import math
+from typing import Any
+
+from bp_studio.catalog import (
+    BEACON_POWER_KW,
+    BELTS,
+    INSERTERS,
+    inserter_speed,
+    MACHINES,
+    QUALITY_MULT,
+    RECIPES,
+    MachineSpec,
+    RecipeSpec,
+    compute_beacon_effects,
+    get_recipe,
+    resolve_module_preset,
+    scaled_module_effects,
+    select_machine,
+)
+from bp_studio.models import (
+    BeaconStrategy,
+    BeltLoadInfo,
+    PlacedEntity,
+    StudioConfig,
+    SupplyChoices,
+)
+
+PLANET_BASE_INPUTS: dict[str, set[str]] = {
+    "direct_only": set(),
+    "nauvis_main_bus": {
+        "iron-plate", "copper-plate", "steel-plate", "plastic-bar", "coal", "stone", "stone-brick",
+        "sulfur", "water", "petroleum-gas", "sulfuric-acid", "lubricant", "crude-oil",
+        "tungsten-plate", "tungsten-carbide", "holmium-plate", "holmium-solution", "electrolyte",
+        "supercapacitor", "accumulator", "calcite", "carbon", "carbon-fiber",
+    },
+    "vulcanus_raw_planet": {
+        "lava", "calcite", "coal", "tungsten-ore", "sulfuric-acid",
+    },
+    "vulcanus_molten_bus": {  # the raw planet, but molten metal comes in instead of lava
+        "molten-iron", "molten-copper", "calcite", "coal", "tungsten-ore", "sulfuric-acid",
+    },
+    "nauvis_raw_ores": {
+        "iron-ore", "copper-ore", "coal", "stone", "water", "petroleum-gas", "sulfuric-acid",
+        "lubricant", "sulfur", "crude-oil",
+    },
+}
+
+VULCANUS_OVERRIDES: dict[str, str] = {
+    "iron-plate": "casting-iron",
+    "copper-plate": "casting-copper",
+    "steel-plate": "casting-steel",
+    "iron-gear-wheel": "casting-iron-gear-wheel",
+    "copper-cable": "casting-copper-cable",
+    "pipe": "casting-pipe",
+    "low-density-structure": "casting-low-density-structure",
+    "molten-iron": "molten-iron-from-lava",
+    "molten-copper": "molten-copper-from-lava",
+    "water": "steam-condensation",
+    "steam": "acid-neutralisation",
+    "heavy-oil": "simple-coal-liquefaction",
+    "light-oil": "heavy-oil-cracking",
+    "petroleum-gas": "light-oil-cracking",
+}
+
+IRON_CASTINGS = {"iron-plate", "steel-plate", "iron-gear-wheel", "pipe", "molten-iron"}
+COPPER_CASTINGS = {"copper-plate", "copper-cable", "molten-copper"}
+WATER_VULC = {"water", "steam"}
+OIL_VULC = {"heavy-oil", "light-oil", "petroleum-gas"}
+MAX_ROW_TILES = 36  # widest allowed stage row in machine tiles
+
+
+@dataclass
+class StagePlan:
+    stage_index: int
+    item_name: str
+    recipe: RecipeSpec
+    machine: MachineSpec
+    required_per_sec: float
+    exact_machines: float
+    machine_count: int
+    parallel_rows: int
+    machines_per_row: int
+    beacons_per_machine_est: float
+    beacon_strategy_effective: BeaconStrategy
+    machine_module: str
+    beacon_module: str
+    effective_speed: float
+    effective_productivity: float
+    power_kw_per_machine: float
+    crafts_per_sec_each: float
+    output_per_sec_each: float
+    item_out_per_sec_each: float
+    item_inputs_each: list[tuple[str, float]]
+    fluid_inputs_each: list[tuple[str, float]]
+    belt_cap: float
+    lane_cap: float
+    out_belt_cap: float
+    max_belt_load_pct: float
+    inserters_in: list[tuple[str, int, str]]   # (item_name, count_per_machine, inserter_name)
+    inserter_out_count: int
+    inserter_out_name: str
+    inserter_status: str
+    dual_lane_output: bool = False
+
+
+@dataclass
+class DagSolution:
+    stages: list[StagePlan]
+    raw_inputs_per_sec: dict[str, float]
+    byproducts_per_sec: dict[str, float]
+    belt_loads: list[BeltLoadInfo]
+
+
+def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[str], set[str], str]:
+    root_rec = get_recipe(target_recipe)
+    root_item = root_rec.results[0][0]
+
+    if supply.planet_preset == "exact":
+        return set(supply.external_items) - {root_item}, set(), target_recipe
+
+    if supply.planet_preset == "direct_only":
+        base = {ing[0] for ing in root_rec.ingredients}
+        return base, set(), target_recipe
+
+    base = set(PLANET_BASE_INPUTS[supply.planet_preset])
+    overrides: set[str] = set()
+    if supply.planet_preset in ("vulcanus_molten_bus", "vulcanus_raw_planet"):
+        overrides |= IRON_CASTINGS | COPPER_CASTINGS | {"low-density-structure"} | WATER_VULC | OIL_VULC
+
+    # Per-lineage overrides chosen interactively by user
+    if supply.iron_source != "auto":
+        for k in ("iron-plate", "steel-plate", "iron-ore", "molten-iron"):
+            base.discard(k)
+        overrides -= IRON_CASTINGS
+        if supply.iron_source == "plates":
+            base.add("iron-plate")
+            if root_item != "steel-plate":
+                base.add("steel-plate")
+        elif supply.iron_source == "ores":
+            base.add("iron-ore")
+        elif supply.iron_source == "molten":
+            base.add("molten-iron")
+            overrides |= IRON_CASTINGS
+        elif supply.iron_source == "lava":
+            base.update({"lava", "calcite"})
+            overrides |= IRON_CASTINGS
+
+    if supply.copper_source != "auto":
+        for k in ("copper-plate", "copper-ore", "molten-copper"):
+            base.discard(k)
+        overrides -= COPPER_CASTINGS
+        if supply.copper_source == "plates":
+            base.add("copper-plate")
+        elif supply.copper_source == "ores":
+            base.add("copper-ore")
+        elif supply.copper_source == "molten":
+            base.add("molten-copper")
+            overrides |= COPPER_CASTINGS
+        elif supply.copper_source == "lava":
+            base.update({"lava", "calcite"})
+            overrides |= COPPER_CASTINGS
+
+    if ("iron-plate" in overrides) and ("copper-plate" in overrides):
+        overrides.add("low-density-structure")
+    else:
+        overrides.discard("low-density-structure")
+
+    if supply.water_source == "water_pipe":
+        base.add("water")
+        overrides -= WATER_VULC
+    elif supply.water_source == "vulcanus_acid_steam":
+        base.discard("water")
+        base.discard("steam")
+        base.update({"calcite", "sulfuric-acid"})
+        overrides |= WATER_VULC
+
+    if supply.oil_source == "gas_pipe":
+        base.add("petroleum-gas")
+        overrides -= OIL_VULC
+    elif supply.oil_source == "vulcanus_coal_liquefaction":
+        for k in ("petroleum-gas", "light-oil", "heavy-oil"):
+            base.discard(k)
+        base.update({"coal", "calcite", "sulfuric-acid"})
+        overrides |= OIL_VULC
+
+    if supply.plastic_source == "ready_belt":
+        base.add("plastic-bar")
+    elif supply.plastic_source == "craft_on_site":
+        base.discard("plastic-bar")
+
+    for ext in supply.external_items:
+        if ext != root_item:
+            base.add(ext)
+
+    base.discard(root_item)
+
+    eff_root = target_recipe
+    if root_item in overrides and root_item in VULCANUS_OVERRIDES and VULCANUS_OVERRIDES[root_item] in RECIPES:
+        eff_root = VULCANUS_OVERRIDES[root_item]
+    return base, overrides, eff_root
+
+
+def _resolve_recipe(item_name: str, overrides: set[str]) -> str | None:
+    if item_name in overrides and item_name in VULCANUS_OVERRIDES and VULCANUS_OVERRIDES[item_name] in RECIPES:
+        return VULCANUS_OVERRIDES[item_name]
+    # What cannot be made here comes in from outside
+    if item_name in RECIPES and RECIPES[item_name].problem in ("", "untested"):
+        return item_name
+    for r_name, spec in RECIPES.items():
+        if spec.problem in ("", "untested") and spec.results[0][0] == item_name and not r_name.startswith("casting-") and "from-lava" not in r_name:
+            return r_name
+    return None
+
+
+def _topological_order(root_recipe: str, base_inputs: set[str], overrides: set[str]) -> list[tuple[str, str]]:
+    visited: set[str] = set()
+    post: list[tuple[str, str]] = []
+
+    def dfs(item: str, explicit_rec: str | None = None) -> None:
+        if item in visited:
+            return
+        if explicit_rec is None and item in base_inputs:
+            return
+        r_name = explicit_rec or _resolve_recipe(item, overrides)
+        if r_name is None:
+            return
+        visited.add(item)
+        spec = get_recipe(r_name)
+        for iname, _, _ in spec.ingredients:
+            if iname not in base_inputs:
+                dfs(iname, None)
+        post.append((item, r_name))
+
+    r0 = get_recipe(root_recipe)
+    dfs(r0.results[0][0], root_recipe)
+    return list(reversed(post))
+
+
+def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None) -> dict[str, Any]:
+    """Fast (<1ms) dependency inspector powering the UI's interactive Required Materials selector."""
+    rec = get_recipe(recipe_name)
+    root_item = rec.results[0][0]
+    raw_stop = {
+        "iron-ore", "copper-ore", "coal", "stone", "tungsten-ore", "calcite",
+        "water", "crude-oil", "petroleum-gas", "sulfuric-acid", "lubricant", "lava",
+        "holmium-solution", "electrolyte",
+    }
+    seen: set[str] = set()
+    upstream: list[str] = []
+
+    def walk(item: str, explicit: str | None = None) -> None:
+        if item in seen:
+            return
+        seen.add(item)
+        r_name = explicit or _resolve_recipe(item, set())
+        if r_name is None:
+            return
+        for iname, _, _ in get_recipe(r_name).ingredients:
+            if iname not in upstream:
+                upstream.append(iname)
+            if iname not in raw_stop:
+                walk(iname, None)
+
+    walk(root_item, recipe_name)
+    up_set = set(upstream) | {root_item}
+
+    uses_iron = bool(up_set & {"iron-plate", "iron-ore", "molten-iron", "steel-plate", "iron-gear-wheel", "pipe"})
+    uses_copper = bool(up_set & {"copper-plate", "copper-ore", "molten-copper", "copper-cable"})
+    uses_water = bool(up_set & {"water", "steam", "sulfur", "explosives", "sulfuric-acid"})
+    uses_oil = bool(up_set & {"petroleum-gas", "light-oil", "heavy-oil", "plastic-bar", "sulfur"})
+    uses_plastic = "plastic-bar" in up_set and root_item != "plastic-bar"
+
+    base_plates = {"iron-plate", "copper-plate", "steel-plate", "plastic-bar", "stone-brick", "calcite"}
+    intermediates = [
+        {"name": it, "display_name": RECIPES[it].display_name}
+        for it in upstream
+        if it != root_item and it not in raw_stop and it not in base_plates and not it.startswith("molten-") and it in RECIPES
+    ]
+
+    # Live preview of resulting stages & external bus inputs under current `supply`
+    eff_supply = supply or SupplyChoices()
+    base, overrides, eff_root = _build_supply_rules(recipe_name, eff_supply)
+    topo = _topological_order(eff_root, base, overrides)
+    ext_preview: list[str] = []
+    for _, rn in topo:
+        for iname, _, _ in get_recipe(rn).ingredients:
+            if (iname in base or _resolve_recipe(iname, overrides) is None) and iname not in ext_preview:
+                ext_preview.append(iname)
+
+    return {
+        "recipe": recipe_name,
+        "display_name": rec.display_name,
+        "group": rec.group,
+        "root_item": root_item,
+        "direct_ingredients": [{"name": n, "amount": a, "type": t} for n, a, t in rec.ingredients],
+        "direct_results": [{"name": n, "amount": a, "type": t} for n, a, t in rec.results],
+        "lineages": {
+            "iron": uses_iron,
+            "copper": uses_copper,
+            "water": uses_water,
+            "oil": uses_oil,
+            "plastic": uses_plastic,
+        },
+        "intermediates": intermediates,
+        "preview_stage_count": len(topo),
+        "preview_stages": [rn for _, rn in reversed(topo)],
+        "preview_external_inputs": sorted(ext_preview),
+    }
+
+
+EASY = 0.9  # of what an inserter can move, before a better one is taken
+
+
+def choose_inserter(flow_per_sec: float, config: StudioConfig, max_slots: int = 4) -> tuple[str, int, float]:
+    """Select optimal inserter tier & parallel count (up to `max_slots` = machine width) guaranteeing `capacity >= flow_per_sec`."""
+    order = ["inserter", "fast-inserter", "bulk-inserter", "stack-inserter"]
+    max_idx = order.index(config.inserter_tier) if config.inserter_tier in order else 3
+    slots = max(1, min(5, max_slots))
+
+    # The simplest one that carries it alone (a little less than it can), else several of the best
+    chosen = next((name for name in order[min(1, max_idx) : max_idx] if flow_per_sec <= inserter_speed(name, config) * EASY), order[max_idx])
+    cap = inserter_speed(chosen, config)
+    cnt = max(1, math.ceil(flow_per_sec / cap - 0.02))
+    used = min(slots, cnt)
+    return chosen, used, cap * used
+
+
+def compute_stage_plan(
+    stage_index: int,
+    item_name: str,
+    recipe_name: str,
+    required_per_sec: float,
+    config: StudioConfig,
+    beacon_strategy_override: BeaconStrategy | None = None,
+    min_parallel_rows: int = 1,
+    reached_beacons: float | None = None,
+) -> StagePlan:
+    """`reached_beacons`: beacons per machine measured on a real layout; replaces the estimate when sizing the stage."""
+    rec = get_recipe(recipe_name)
+    mach = select_machine(rec, config.machines)
+    m_mod, b_mod, preset_allows_beacons = resolve_module_preset(config.module_preset, rec, mach, rec.name in config.speed_recipes)
+
+    eff_b_strat = beacon_strategy_override or config.beacon_strategy
+    if not preset_allows_beacons:
+        eff_b_strat = BeaconStrategy.NONE
+
+    est_beacons: float = 0
+    if eff_b_strat == BeaconStrategy.COMPACT:
+        est_beacons = 2
+    elif eff_b_strat == BeaconStrategy.SANDWICH:
+        est_beacons = 6
+    elif eff_b_strat == BeaconStrategy.AUTO:
+        est_beacons = 3
+    if reached_beacons is not None and eff_b_strat != BeaconStrategy.NONE:
+        est_beacons = reached_beacons
+
+    def _eval_with_beacons(n_beac: float) -> tuple[float, float, float, float, float, float]:
+        base_spd = mach.crafting_speed * QUALITY_MULT[config.quality]
+        m_spd = m_prod = m_cons = 0.0
+        if m_mod and mach.module_slots > 0:
+            s1, p1, c1 = scaled_module_effects(m_mod, config.quality)
+            m_spd, m_prod, m_cons = s1 * mach.module_slots, p1 * mach.module_slots, c1 * mach.module_slots
+        b_spd, b_cons = compute_beacon_effects(n_beac, b_mod, config.quality)
+        eff_spd = base_spd * max(0.20, 1.0 + m_spd + b_spd)
+        base_p = mach.base_productivity  # allow_productivity limits modules only, not the bonus built into a machine
+        eff_prod = min(4.0, 1.0 + base_p + m_prod)
+        pwr_kw = mach.power_kw * max(0.20, 1.0 + m_cons + b_cons)
+        crafts_s = eff_spd / rec.energy_required
+        prim_amt = rec.results[0][1]
+        out_each = crafts_s * prim_amt * eff_prod
+        item_out_amt = sum(a for _, a, t in rec.results if t == "item")
+        item_out_each = crafts_s * item_out_amt * eff_prod
+        return eff_spd, eff_prod, pwr_kw, crafts_s, out_each, item_out_each
+
+    eff_spd, eff_prod, pwr_kw, crafts_s, out_each, item_out_each = _eval_with_beacons(est_beacons)
+    exact_m = required_per_sec / max(1e-6, out_each)
+
+    # Smart Rule: Skip beacons when a single machine works below 30% utilization (saves 480 kW/beacon + area!)
+    if exact_m < 0.30 and eff_b_strat != BeaconStrategy.NONE:
+        eff_b_strat = BeaconStrategy.NONE
+        est_beacons = 0
+        eff_spd, eff_prod, pwr_kw, crafts_s, out_each, item_out_each = _eval_with_beacons(0)
+        exact_m = required_per_sec / max(1e-6, out_each)
+
+    m_count = max(1, math.ceil(exact_m - 1e-9))
+
+    item_in_each: list[tuple[str, float]] = []
+    fluid_in_each: list[tuple[str, float]] = []
+    for iname, iamt, itype in rec.ingredients:
+        r = crafts_s * iamt
+        if itype == "fluid":
+            fluid_in_each.append((iname, r))
+        else:
+            item_in_each.append((iname, r))
+    # Rule #15: Sort solid inputs descending by flow rate so highest-flow item gets the NEAR belt (stack/bulk inserter)
+    # and lowest-flow item gets the FAR belt (long-handed inserter)!
+    item_in_each.sort(key=lambda x: -x[1])
+
+    ins_in: list[tuple[str, int, str]] = []
+    ins_ok = True
+    fed = 1.0  # how much of its speed a machine can use: inserters and the belt beside it carry only so much
+    for iname, rate in item_in_each:
+        in_name, in_cnt, in_cap = choose_inserter(rate, config, max_slots=max(1, mach.width - (1 if len(item_in_each) >= 2 else 0)))
+        ins_in.append((iname, in_cnt, in_name))
+        fed = min(fed, in_cap / rate, BELTS[config.belt_tier].items_per_sec / rate)
+        if in_cap < rate * 0.95:
+            ins_ok = False
+
+    if item_out_each > 0:
+        out_ins_name, out_ins_cnt, out_cap = choose_inserter(item_out_each, config, max_slots=mach.width)
+        fed = min(fed, out_cap / item_out_each)
+        if out_cap < item_out_each * 0.95:
+            ins_ok = False
+    else:
+        out_ins_name, out_ins_cnt = config.inserter_tier, 0
+
+    # All of them have to find room beside the machine, and long arms carry about a third
+    room = sum(rate / inserter_speed(config.inserter_tier, config) for _, rate in item_in_each)
+    fed = min(fed, mach.width / max(1e-6, room))
+    m_count = max(m_count, math.ceil(exact_m * config.headroom / max(0.02, fed) - 0.05))
+
+    # Strict Belt Throughput & Automatic Multi-Row Belt Splitting!
+    belt_spec = BELTS[config.belt_tier]
+    belt_cap = belt_spec.items_per_sec
+    lane_cap = belt_cap * 0.5
+    out_belt_cap = belt_cap * (4.0 if out_ins_name == "stack-inserter" else 1.0)
+
+    # Determine how many parallel rows are required so NO belt ever exceeds 100% capacity!
+    max_input_ratio = max((rate * m_count / belt_cap for _, rate in item_in_each), default=0.0)
+    output_ratio = (item_out_each * m_count / out_belt_cap) if item_out_each > 0 else 0.0
+    auto_rows = max(1, min(4, math.ceil(max(max_input_ratio, output_ratio, 1e-6))))
+    # Re-sized stages can need dozens of machines: split them so one row is not absurdly wide
+    width_rows = min(4, math.ceil(m_count * mach.width / MAX_ROW_TILES))
+    parallel_rows = max(auto_rows, width_rows, min(4, min_parallel_rows))
+    if parallel_rows > m_count:
+        parallel_rows = m_count
+    m_per_row = max(1, math.ceil(m_count / parallel_rows))
+    m_count = m_per_row * parallel_rows
+
+    row_in_load = max((rate * m_per_row / belt_cap * 100.0 for _, rate in item_in_each), default=0.0)
+    row_out_load = (item_out_each * m_per_row / out_belt_cap * 100.0) if item_out_each > 0 else 0.0
+    max_belt_load = round(max(row_in_load, row_out_load), 1)
+    # Use dual-lane side-loading when output exceeds 1 lane (>48% of belt capacity) or uses >=2 output inserters per machine
+    dual_lane_out = (item_out_each > 0) and (row_out_load > 48.0 or out_ins_cnt >= 2) and (not fluid_in_each)
+
+    return StagePlan(
+        stage_index=stage_index,
+        item_name=item_name,
+        recipe=rec,
+        machine=mach,
+        required_per_sec=round(required_per_sec, 4),
+        exact_machines=round(exact_m, 2),
+        machine_count=m_count,
+        parallel_rows=parallel_rows,
+        machines_per_row=m_per_row,
+        beacons_per_machine_est=est_beacons,
+        beacon_strategy_effective=eff_b_strat,
+        machine_module=m_mod,
+        beacon_module=b_mod,
+        effective_speed=round(eff_spd, 3),
+        effective_productivity=round(eff_prod, 3),
+        power_kw_per_machine=round(pwr_kw, 1),
+        crafts_per_sec_each=crafts_s,
+        output_per_sec_each=out_each,
+        item_out_per_sec_each=item_out_each,
+        item_inputs_each=item_in_each,
+        fluid_inputs_each=fluid_in_each,
+        belt_cap=belt_cap,
+        lane_cap=lane_cap,
+        out_belt_cap=out_belt_cap,
+        max_belt_load_pct=max_belt_load,
+        inserters_in=ins_in,
+        inserter_out_count=out_ins_cnt,
+        inserter_out_name=out_ins_name,
+        inserter_status="OK" if ins_ok else "Bottleneck",
+        dual_lane_output=dual_lane_out,
+    )
+
+
+def solve_production_dag(
+    config: StudioConfig,
+    beacon_strategy_override: BeaconStrategy | None = None,
+    stage_row_overrides: dict[str, int] | None = None,
+    stage_beacon_overrides: dict[str, BeaconStrategy] | None = None,
+    reached_beacons: dict[str, float] | None = None,
+) -> DagSolution:
+    """Solve full production DAG from `config.target_recipe` down to user-selected supply sources."""
+    base_inputs, overrides, eff_root = _build_supply_rules(config.target_recipe, config.supply)
+    top_down = _topological_order(eff_root, base_inputs, overrides)
+    root_item = top_down[0][0]
+    row_ovr = stage_row_overrides or {}
+    beac_ovr = stage_beacon_overrides or {}
+
+    item_demand: dict[str, float] = defaultdict(float)
+    item_demand[root_item] = config.target_items_per_sec
+    raw_demand: dict[str, float] = defaultdict(float)
+    byproducts: dict[str, float] = defaultdict(float)
+
+    plans_top_down: list[StagePlan] = []
+    for idx, (item_name, rec_name) in enumerate(top_down):
+        req = item_demand[item_name]
+        sp = compute_stage_plan(
+            stage_index=idx + 1,
+            item_name=item_name,
+            recipe_name=rec_name,
+            required_per_sec=req,
+            config=config,
+            beacon_strategy_override=beac_ovr.get(rec_name, beacon_strategy_override),
+            reached_beacons=(reached_beacons or {}).get(rec_name),
+            min_parallel_rows=row_ovr.get(rec_name, 1),
+        )
+        # Track secondary byproducts (e.g., stone from lava!)
+        for res_name, res_amt, _ in sp.recipe.results[1:]:
+            byproducts[res_name] += sp.crafts_per_sec_each * res_amt * sp.effective_productivity * sp.exact_machines
+
+        for iname, irate_one in (*sp.item_inputs_each, *sp.fluid_inputs_each):
+            flow = irate_one * sp.exact_machines
+            if iname not in base_inputs and _resolve_recipe(iname, overrides) is not None:
+                item_demand[iname] += flow
+            else:
+                raw_demand[iname] += flow
+
+        plans_top_down.append(sp)
+
+    # Reverse to upstream-first order and renumber 1..K
+    stages = list(reversed(plans_top_down))
+    for i, sp in enumerate(stages, start=1):
+        sp.stage_index = i
+
+    belt_cap = BELTS[config.belt_tier].items_per_sec
+    fluid_names = {
+        x[0] for sp in stages for x in (*sp.recipe.ingredients, *sp.recipe.results) if x[2] == "fluid"
+    }
+    belt_loads: list[BeltLoadInfo] = []
+    for iname, flow in sorted(raw_demand.items()):
+        if iname in fluid_names:
+            continue
+        lanes = max(1, math.ceil(flow / (belt_cap * 0.5)))
+        belts = max(1, math.ceil(flow / belt_cap))
+        util = round((flow / (belts * belt_cap)) * 100.0, 1)
+        belt_loads.append(
+            BeltLoadInfo(
+                item_name=iname,
+                flow_per_sec=round(flow, 2),
+                belt_capacity=belt_cap,
+                lanes_needed=lanes,
+                belts_needed=belts,
+                utilization_pct=util,
+                overloaded=flow > belt_cap * 4,
+            )
+        )
+
+    return DagSolution(
+        stages=stages,
+        raw_inputs_per_sec={k: round(v, 3) for k, v in sorted(raw_demand.items())},
+        byproducts_per_sec={k: round(v, 3) for k, v in sorted(byproducts.items())},
+        belt_loads=belt_loads,
+    )
+
+
+def estimate_power_mw(
+    entities: list[PlacedEntity],
+    beacon_counts_by_primary: list[int],
+    config: StudioConfig,
+) -> float:
+    total_kw = 0.0
+    p_idx = 0
+    for e in entities:
+        if e.role in ("primary", "sub_craft") and e.name in MACHINES:
+            bc = beacon_counts_by_primary[p_idx] if (e.role == "primary" and p_idx < len(beacon_counts_by_primary)) else 0
+            if e.role == "primary":
+                p_idx += 1
+            mspec = MACHINES[e.name]
+            m_cons = 0.0
+            for mn, mc in e.modules.items():
+                _, _, c1 = scaled_module_effects(mn, config.quality)
+                m_cons += c1 * mc
+            _, b_mod, _ = resolve_module_preset(config.module_preset, get_recipe(e.recipe or config.target_recipe), mspec)
+            _, b_cons = compute_beacon_effects(bc, b_mod, config.quality)
+            total_kw += mspec.power_kw * max(0.20, 1.0 + m_cons + b_cons)
+        elif e.role == "beacon":
+            total_kw += BEACON_POWER_KW
+        elif e.role == "inserter" and e.name in INSERTERS:
+            total_kw += INSERTERS[e.name].power_kw
+    return round(total_kw / 1000.0, 3)

@@ -1,0 +1,1058 @@
+{
+ "date": "2026-12-19",
+ "cases": [
+  {
+   "id": "kosrg",
+   "url": "https://www.factorio.school/view/-O5tYoVnbCXQNShamF6Y",
+   "book": "-O5tYoVnbCXQNShamF6Y",
+   "pick": "0",
+   "seezo": {
+    "area": 960,
+    "rate_in_game": 1.31,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "person": {
+    "label": "1.5 automation & logistic science / sec",
+    "area": 767,
+    "width": 59,
+    "height": 13,
+    "measured": {
+     "automation-science-pack": 1.5,
+     "logistic-science-pack": 0.983,
+     "note": "two products; with copper fed on the third belt logistic science reached 0.98/s, 1.5/s without it"
+    }
+   },
+   "ours": {
+    "note": "no single task: the sum of our separate red1p5 and green1p5 layouts",
+    "area": 563
+   }
+  },
+  {
+   "id": "red1p5",
+   "url": "https://www.factorio.school/view/-O5tYoVnbCXQNShamF6Y",
+   "book": "-O5tYoVnbCXQNShamF6Y",
+   "pick": "26/0",
+   "seezo": {
+    "area": 324,
+    "rate_in_game": 1.5,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "automation-science-pack",
+    "target_items_per_sec": 1.5,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "Automation Science 1.5/s",
+    "machines": {
+     "automation-science-pack": "assembling-machine-2",
+     "iron-gear-wheel": "assembling-machine-2"
+    },
+    "machine_count": 11,
+    "measured": {
+     "rate": 1.5,
+     "area": 260,
+     "width": 20,
+     "height": 13,
+     "working_pct": 100.0,
+     "starved": [],
+     "date": "2026-12-16"
+    }
+   },
+   "ours": {
+    "area": 190,
+    "real": 1.5,
+    "reached": true,
+    "seconds": 110,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 200,
+     "width": 20,
+     "height": 10,
+     "real": 1.5,
+     "reached": true,
+     "machines": 12,
+     "seconds": 100.2,
+     "seed": 2100,
+     "max_time_sec": 300.0,
+     "version": "4.9.2",
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "green1p5",
+   "url": "https://www.factorio.school/view/-O5tYoVnbCXQNShamF6Y",
+   "book": "-O5tYoVnbCXQNShamF6Y",
+   "pick": "26/3",
+   "seezo": {
+    "area": 552,
+    "rate_in_game": 1.46,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "logistic-science-pack",
+    "target_items_per_sec": 1.5,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "electronic-circuit",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "assembling-machine-2",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "Logistic Science 1.5/s",
+    "machines": {
+     "logistic-science-pack": "assembling-machine-2",
+     "iron-gear-wheel": "assembling-machine-2",
+     "inserter": "assembling-machine-2",
+     "transport-belt": "assembling-machine-2"
+    },
+    "machine_count": 16,
+    "measured": {
+     "rate": 1.5,
+     "area": 336,
+     "width": 16,
+     "height": 21,
+     "working_pct": 93.8,
+     "starved": [
+      "iron-plate"
+     ],
+     "date": "2026-12-16"
+    }
+   },
+   "ours": {
+    "area": 250,
+    "real": 1.496,
+    "reached": true,
+    "seconds": 124,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 363,
+     "width": 33,
+     "height": 11,
+     "real": 1.5,
+     "reached": true,
+     "machines": 18,
+     "seconds": 116.2,
+     "seed": 2101,
+     "max_time_sec": 300.0,
+     "version": "4.9.2",
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "red100",
+   "url": "https://www.factorio.school/view/-OEKiQbV_Vqpu--C4GbR",
+   "book": "-OEKiQbV_Vqpu--C4GbR",
+   "pick": "0",
+   "seezo": {
+    "area": 675,
+    "rate_in_game": 1.4,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "automation-science-pack",
+    "target_items_per_sec": 1.7,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-1"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "Red science 100 SPM. Automation science pack [item=automation-science-pack]",
+    "area": 384,
+    "rate": 1.7,
+    "measured": true,
+    "belt_loads": {
+     "1,23": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "5,23": [
+      "iron-plate",
+      "iron-plate"
+     ],
+     "12,23": [
+      "iron-plate",
+      "iron-plate"
+     ]
+    }
+   },
+   "ours": {
+    "area": 310,
+    "real": 1.7,
+    "reached": true,
+    "seconds": 99,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 350,
+     "width": 35,
+     "height": 10,
+     "real": 1.8,
+     "reached": true,
+     "machines": 20,
+     "seconds": 88.1,
+     "version": "4.9.2",
+     "seed": 3000,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "green100",
+   "url": "https://www.factorio.school/view/-OEKiQbV_Vqpu--C4GbR",
+   "book": "-OEKiQbV_Vqpu--C4GbR",
+   "pick": "1",
+   "seezo": {
+    "area": 1225,
+    "rate_in_game": 1.5,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "logistic-science-pack",
+    "target_items_per_sec": 1.67,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-1"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "Green Science 100 SPM. Logistic science pack [item=logistic-science-pack]",
+    "area": 572,
+    "rate": 1.667,
+    "measured": true,
+    "belt_loads": null
+   },
+   "ours": {
+    "area": 572,
+    "real": 1.667,
+    "reached": true,
+    "seconds": 162,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 756,
+     "width": 36,
+     "height": 21,
+     "real": 1.833,
+     "reached": true,
+     "machines": 32,
+     "seconds": 156.5,
+     "version": "4.9.2",
+     "seed": 3001,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "red1",
+   "url": "https://www.factorio.school/view/-ON-v5kGTPfWiuj04bIv",
+   "book": "-ON-v5kGTPfWiuj04bIv",
+   "pick": "0/0",
+   "seezo": {
+    "area": 361,
+    "rate_in_game": 1.0,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "automation-science-pack",
+    "target_items_per_sec": 1.0,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-1"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "[item=automation-science-pack] 1/s",
+    "area": 245,
+    "rate": 1.0,
+    "measured": true,
+    "belt_loads": {
+     "1,34": [
+      "copper-plate",
+      "copper-plate"
+     ],
+     "4,34": [
+      "iron-plate",
+      "iron-plate"
+     ]
+    }
+   },
+   "ours": {
+    "area": 190,
+    "real": 1.0,
+    "reached": true,
+    "seconds": 104,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 210,
+     "width": 21,
+     "height": 10,
+     "real": 1.0,
+     "reached": true,
+     "machines": 12,
+     "seconds": 102.2,
+     "version": "4.9.2",
+     "seed": 3002,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "green1",
+   "url": "https://www.factorio.school/view/-ON-v5kGTPfWiuj04bIv",
+   "book": "-ON-v5kGTPfWiuj04bIv",
+   "pick": "1/0",
+   "seezo": {
+    "area": 625,
+    "rate_in_game": 0.92,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "logistic-science-pack",
+    "target_items_per_sec": 1.0,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-1"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "[item=logistic-science-pack] 1/s",
+    "area": 624,
+    "rate": 1.0,
+    "measured": true,
+    "belt_loads": null
+   },
+   "ours": {
+    "area": 330,
+    "real": 1.0,
+    "reached": true,
+    "seconds": 132,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 560,
+     "width": 28,
+     "height": 20,
+     "real": 1.0,
+     "reached": true,
+     "machines": 21,
+     "seconds": 166.3,
+     "version": "4.9.2",
+     "seed": 3003,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "circ12",
+   "url": "https://www.factorio.school/view/-O5tdYHBzmLLrYWeydMv",
+   "book": "-O5tdYHBzmLLrYWeydMv",
+   "pick": "0",
+   "seezo": {
+    "area": 841,
+    "rate_in_game": 12.0,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "electronic-circuit",
+    "target_items_per_sec": 12.0,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "12[item=electronic-circuit]/sec Buss Build",
+    "area": 506,
+    "rate": 12.0,
+    "measured": true,
+    "belt_loads": null
+   },
+   "ours": {
+    "area": 396,
+    "real": 12.0,
+    "reached": true,
+    "seconds": 116,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "ours_4_10_0": {
+    "area": 440,
+    "width": 20,
+    "height": 22,
+    "real": 12.0,
+    "reached": true,
+    "machines": 20,
+    "seconds": 90.2,
+    "seed": 3004,
+    "version": "4.10.0",
+    "empty_cell_folder": true
+   },
+   "earlier": [
+    {
+     "area": 552,
+     "width": 24,
+     "height": 23,
+     "real": 12.0,
+     "reached": true,
+     "machines": 20,
+     "seconds": 110.2,
+     "version": "4.9.2",
+     "seed": 3004,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "circ6",
+   "url": "https://www.factorio.school/view/-O5tdYHBzmLLrYWeydMv",
+   "book": "-O5tdYHBzmLLrYWeydMv",
+   "pick": "39/10",
+   "seezo": {
+    "area": 342,
+    "rate_in_game": 5.91,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "electronic-circuit",
+    "target_items_per_sec": 6.0,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "[item=electronic-circuit] 02 (10x tileable = 60i/s) V1.0a",
+    "area": 216,
+    "rate": 6.0,
+    "measured": false,
+    "belt_loads": null
+   },
+   "ours": {
+    "area": 198,
+    "real": 6.0,
+    "reached": true,
+    "seconds": 150,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 276,
+     "width": 23,
+     "height": 12,
+     "real": 6.0,
+     "reached": true,
+     "machines": 10,
+     "seconds": 118.2,
+     "version": "4.9.2",
+     "seed": 3005,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "circ30",
+   "url": "https://www.factorio.school/view/-OEKiQbV_Vqpu--C4GbR",
+   "book": "-OEKiQbV_Vqpu--C4GbR",
+   "pick": "7",
+   "seezo": {
+    "area": 2499,
+    "rate_in_game": 29.83,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "electronic-circuit",
+    "target_items_per_sec": 29.98,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "fast-transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "Green circuits 30 per sec [item=electronic-circuit]",
+    "area": 1034,
+    "rate": 29.975,
+    "measured": true,
+    "belt_loads": null
+   },
+   "ours": {
+    "area": 990,
+    "real": 29.842,
+    "reached": true,
+    "seconds": 288,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "ours_4_10_0": {
+    "area": 1296,
+    "width": 48,
+    "height": 27,
+    "real": 30.0,
+    "reached": true,
+    "machines": 52,
+    "seconds": 301.2,
+    "seed": 3007,
+    "version": "4.10.0",
+    "empty_cell_folder": true
+   },
+   "earlier": [
+    {
+     "area": 1560,
+     "width": 30,
+     "height": 52,
+     "real": 30.067,
+     "reached": true,
+     "machines": 56,
+     "seconds": 375.0,
+     "version": "4.9.2",
+     "seed": 3007,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "circ28",
+   "url": "https://www.factorio.school/view/-O5tdYHBzmLLrYWeydMv",
+   "book": "-O5tdYHBzmLLrYWeydMv",
+   "pick": "1",
+   "seezo": {
+    "area": 2499,
+    "rate_in_game": 29.83,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "electronic-circuit",
+    "target_items_per_sec": 28.5,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-2",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-2"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "transport-belt",
+    "inserter_tier": "fast-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "30[item=electronic-circuit]/sec Buss Build",
+    "area": 1100,
+    "rate": 28.5,
+    "measured": true,
+    "belt_loads": null
+   },
+   "ours": {
+    "area": 990,
+    "real": 30.0,
+    "reached": true,
+    "seconds": 371,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "ours_4_10_0": {
+    "area": 1650,
+    "width": 30,
+    "height": 55,
+    "real": 29.333,
+    "reached": true,
+    "machines": 56,
+    "seconds": 313.0,
+    "seed": 3008,
+    "version": "4.10.0",
+    "empty_cell_folder": true
+   },
+   "earlier": [
+    {
+     "area": 2336,
+     "width": 32,
+     "height": 73,
+     "real": 41.417,
+     "reached": true,
+     "machines": 84,
+     "seconds": 363.1,
+     "version": "4.9.2",
+     "seed": 3008,
+     "max_time_sec": 300,
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "plastic24",
+   "url": "https://www.factorio.school/view/-OEYpgwrnR1zCwk_r2JF",
+   "book": "-OEYpgwrnR1zCwk_r2JF",
+   "pick": "0/13",
+   "seezo": {
+    "area": 361,
+    "rate_in_game": 24.0,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "plastic-bar",
+    "target_items_per_sec": 24.0,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "coal",
+      "petroleum-gas"
+     ]
+    },
+    "machines": {
+     "electronics": "electromagnetic-plant",
+     "metallurgy": "foundry",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "none",
+    "beacon_strategy": "none",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "stack-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "Plastic",
+    "machines": {
+     "plastic-bar": "chemical-plant"
+    },
+    "machine_count": 12,
+    "measured": {
+     "rate": 24.0,
+     "area": 440,
+     "width": 20,
+     "height": 22,
+     "working_pct": 0.0,
+     "starved": [],
+     "date": "2026-12-16",
+     "way": {},
+     "fixed_feeds": true,
+     "note": "underground exit replaced by a plain belt so the bars can be taken away (same area)"
+    }
+   },
+   "ours": {
+    "area": 216,
+    "real": 24.0,
+    "reached": true,
+    "seconds": 122,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 240,
+     "width": 20,
+     "height": 12,
+     "real": 24.0,
+     "reached": true,
+     "machines": 12,
+     "seconds": 120.8,
+     "seed": 2102,
+     "max_time_sec": 300.0,
+     "version": "4.9.2",
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "acid100",
+   "url": "https://www.factorio.school/view/-N8_DKC5AVE1L5tfVX4l",
+   "book": "-N8_DKC5AVE1L5tfVX4l",
+   "pick": "26/3",
+   "seezo": {
+    "area": 132,
+    "rate_in_game": 100.0,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "person": {
+    "label": "Sulfuric acid",
+    "area": 42,
+    "rate": 100.0,
+    "measured": true,
+    "belt_loads": null
+   },
+   "ours": {
+    "area": 36,
+    "real": 162.5,
+    "reached": true,
+    "seconds": 14,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 119,
+     "width": 17,
+     "height": 7,
+     "real": 100.0,
+     "reached": true,
+     "machines": 2,
+     "seconds": 100.2,
+     "version": "4.9.2",
+     "seed": 3006,
+     "max_time_sec": 300,
+     "before_fix": {
+      "area": 252,
+      "real": 109.792,
+      "machines": 5
+     },
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "red22",
+   "url": "https://www.factorio.school/view/-O5tYoVnbCXQNShamF6Y",
+   "book": "-O5tYoVnbCXQNShamF6Y",
+   "pick": "6",
+   "seezo": {
+    "area": 3080,
+    "rate_in_game": 22.55,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "automation-science-pack",
+    "target_items_per_sec": 22.5,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "copper-plate",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "22.5 [item=automation-science-pack]/sec",
+    "machines": {
+     "automation-science-pack": "assembling-machine-3",
+     "iron-gear-wheel": "assembling-machine-3"
+    },
+    "machine_count": 16,
+    "measured": {
+     "rate": 22.5,
+     "area": 858,
+     "width": 13,
+     "height": 66,
+     "working_pct": 0.0,
+     "starved": [
+      "copper-plate"
+     ],
+     "date": "2026-12-16",
+     "way": {
+      "3,63": [
+       "copper-plate",
+       "copper-plate"
+      ],
+      "9,63": [
+       "iron-plate",
+       "iron-plate"
+      ]
+     },
+     "fixed_feeds": true
+    }
+   },
+   "ours": {
+    "area": 644,
+    "real": 24.733,
+    "reached": true,
+    "seconds": 152,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 931,
+     "width": 49,
+     "height": 19,
+     "real": 24.708,
+     "reached": true,
+     "machines": 26,
+     "seconds": 120.1,
+     "seed": 2103,
+     "max_time_sec": 300.0,
+     "version": "4.9.2",
+     "empty_cell_folder": true
+    }
+   ]
+  },
+  {
+   "id": "green22",
+   "url": "https://www.factorio.school/view/-O5tYoVnbCXQNShamF6Y",
+   "book": "-O5tYoVnbCXQNShamF6Y",
+   "pick": "7",
+   "seezo": {
+    "area": 2968,
+    "rate_in_game": 17.86,
+    "source": "SeezoCode/factorio_optimizer_v2 docs/COMMUNITY_BENCHMARK.md"
+   },
+   "task": {
+    "target_recipe": "logistic-science-pack",
+    "target_items_per_sec": 22.47,
+    "supply": {
+     "planet_preset": "exact",
+     "external_items": [
+      "electronic-circuit",
+      "iron-plate"
+     ]
+    },
+    "machines": {
+     "electronics": "assembling-machine-3",
+     "metallurgy": "assembling-machine-3",
+     "chemistry": "chemical-plant",
+     "assembling": "assembling-machine-3"
+    },
+    "module_preset": "max_prod_speed_beacons",
+    "beacon_strategy": "auto",
+    "belt_tier": "express-transport-belt",
+    "inserter_tier": "bulk-inserter",
+    "quality": "normal"
+   },
+   "person": {
+    "label": "22.5 [item=logistic-science-pack]/sec",
+    "machines": {
+     "logistic-science-pack": "assembling-machine-3",
+     "inserter": "assembling-machine-3",
+     "transport-belt": "assembling-machine-3",
+     "iron-gear-wheel": "assembling-machine-3"
+    },
+    "machine_count": 22,
+    "measured": {
+     "rate": 22.467,
+     "area": 1079,
+     "width": 13,
+     "height": 83,
+     "working_pct": 68.6,
+     "starved": [
+      "inserter",
+      "iron-gear-wheel",
+      "iron-plate"
+     ],
+     "date": "2026-12-16",
+     "way": {
+      "4,79": [
+       "electronic-circuit",
+       "iron-plate"
+      ],
+      "8,79": [
+       "iron-plate",
+       "iron-plate"
+      ],
+      "9,79": [
+       "iron-plate",
+       "iron-plate"
+      ]
+     },
+     "fixed_feeds": true
+    }
+   },
+   "ours": {
+    "area": 1053,
+    "real": 22.508,
+    "reached": true,
+    "seconds": 120,
+    "version": "4.14.4",
+    "empty_cell_folder": true,
+    "max_time_sec": 300.0
+   },
+   "earlier": [
+    {
+     "area": 1330,
+     "width": 38,
+     "height": 35,
+     "real": 22.717,
+     "reached": true,
+     "machines": 36,
+     "seconds": 180.2,
+     "seed": 2104,
+     "max_time_sec": 300.0,
+     "version": "4.9.2",
+     "empty_cell_folder": true
+    }
+   ]
+  }
+ ]
+}
