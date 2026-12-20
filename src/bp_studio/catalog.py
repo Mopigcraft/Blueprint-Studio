@@ -146,7 +146,8 @@ MACHINES: dict[str, MachineSpec] = {
     ),
     "cryogenic-plant": MachineSpec(
         "cryogenic-plant", "Cryogenic Plant (5×5, 8 Slots)", 5, 5, 2.0, 8,
-        ("cryogenics", "chemistry-or-cryogenics", "cryogenics-or-assembling", "chemistry"),
+        # in the game only "cryogenics": plastic, acid, sulfur, batteries and explosives have it, cracking and lubricant do not
+        ("cryogenics", "chemistry-or-cryogenics", "cryogenics-or-assembling"),
         base_productivity=0.0, supports_fluid=True, power_kw=1500.0,
     ),
     "biochamber": MachineSpec(

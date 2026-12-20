@@ -248,10 +248,15 @@ def run(lang: str, missing_only: bool) -> None:
     from bp_studio.book import TEXT as BOOK
     from bp_studio.mall import TEXT as MALL
 
+    # with --missing, the words it already has stay as they are: a new pass would only say them differently
+    path = WORDS / f"{lang}.json"
+    old = json.loads(path.read_text(encoding="utf-8")) if missing_only and path.exists() else {}
     server: dict = {}
     for name, table in (("book", BOOK["en"]), ("mall", MALL["en"])):
-        got, _bad = _translate_strings(lang, {f"{name}.{k}": v for k, v in table.items()}, {}, gloss)
-        server[name] = {k.split(".", 1)[1]: v for k, v in got.items()}
+        have = old.get(name, {})
+        todo_s = {f"{name}.{k}": v for k, v in table.items() if k not in have}
+        got, _bad = _translate_strings(lang, todo_s, {}, gloss) if todo_s else ({}, [])
+        server[name] = {k: have.get(k) or got.get(f"{name}.{k}", v) for k, v in table.items()}
     WORDS.mkdir(exist_ok=True)
     (WORDS / f"{lang}.json").write_text(json.dumps(server, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{lang}: done; English left for {len(failed)} keys{': ' + ', '.join(failed[:10]) if failed else ''}"
