@@ -420,7 +420,7 @@ def test_rust_vlsi_2d_place_and_route() -> None:
 
     assert vlsi_engine_available() is True
     cfg = StudioConfig(target_recipe="advanced-circuit", target_items_per_sec=8.0)
-    variants, meta = run_rust_vlsi(cfg, beacon_strategy=BeaconStrategy.COMPACT, objective="balanced", time_limit_ms=1500, workers=8)
+    variants, meta = run_rust_vlsi(cfg, beacon_strategy=BeaconStrategy.COMPACT, objective="balanced", time_limit_ms=8000, workers=8)  # GitHub's machines are slower: 1.5 s found nothing there
     assert len(variants) >= 1
     assert meta["placement_evals"] >= 50_000
     assert meta["routing_evals"] >= 50
