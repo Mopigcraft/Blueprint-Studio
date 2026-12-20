@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "optuna>=3.6"]  # tests; tuning of the puzzle engine (python -m bp_studio.tuning)
+dev = ["pytest>=8.0", "optuna>=3.6", "httpx2"]  # tests; tuning of the puzzle engine (python -m bp_studio.tuning)
 gpu = ["nvidia-ml-py>=12.0"]  # the graphics card in the status bar
 
 [project.scripts]
