@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from draftsman.blueprintable import Blueprint
+import pytest
 from fastapi.testclient import TestClient
 
 from bp_studio import __version__
@@ -203,6 +204,8 @@ def test_chemical_science_pack_recipes_and_physical_connectivity() -> None:
 def test_factorio_game_icons_endpoint() -> None:
     client = TestClient(app)
     cat = client.get("/api/catalog").json()
+    if not cat["game_check"]["found"]:
+        pytest.skip("the icons come from the installed game, which is not here (GitHub's machines)")
     assert cat["icons_available"] is True
 
     for name in ("electronic-circuit", "chemical-science-pack", "electromagnetic-plant", "foundry", "lava", "molten-iron-from-lava"):
