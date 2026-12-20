@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # Folders that go out whole (but not their caches), and single files
-TREES = ["src", "tests", "tools", "rust_vlsi/src", "benchmarks/ranking/versions"]
+TREES = ["src", "tests", "tools", "rust_vlsi/src", "benchmarks/ranking/versions", "examples"]
 FILES = ["pyproject.toml", ".gitignore", "rust_vlsi/Cargo.toml", "rust_vlsi/Cargo.lock",
          "benchmarks/ranking/community/results.json", "benchmarks/ranking/community/tasks.json",
          "benchmarks/ranking/time-quality.json"]

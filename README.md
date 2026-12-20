@@ -13,6 +13,7 @@ It also builds **malls**: rows of machines that keep chests of buildings full, f
 - **Malls**: blocks that work on their own, one machine per product, chests with a slot limit, a bus of plates, and a time until every chest is full, measured in the game.
 - **Saved layouts** with notes, settings and the log of the search, kept on your computer.
 - **Ranking**: the program next to 10 popular layouts from [Factorio Prints](https://factorioprints.com), at the same rate and rules, measured in the game: in 1.0.0 its layouts are smaller in all 10 cases (for example batteries: 1196 tiles against 1380). It compares the area of one task under one set of rules, not the skill of the authors: their layouts are made to be built by hand, extended and read, which the program does not try to do.
+- **Example blueprints**: the 10 layouts from the ranking, each measured in the game, ready to paste: [examples/](examples/README.md) (also as one blueprint book).
 
 ## How to use it
 **Windows only for now.** **Page:** [mopigcraft.github.io/Blueprint-Studio](https://mopigcraft.github.io/Blueprint-Studio/). The page does no work on any server: it talks to a small helper program on your own computer, which searches with your CPU and tests layouts in your copy of Factorio.
