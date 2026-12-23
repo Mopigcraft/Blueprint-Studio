@@ -17,8 +17,9 @@ import tempfile
 import time
 from typing import Any
 
-from bp_studio.catalog import BELTS, Research, get_recipe, research_of
+from bp_studio.catalog import BELTS, Research, get_recipe, research_of, spoil_ticks
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
+from bp_studio.planner import WASTE
 from bp_studio.procs import GAMES, remove_dir, run_stoppable
 
 UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
@@ -107,7 +108,8 @@ def _detect_io_ports(
         lookup = pipe_at if itype == "fluid" else belt_at
 
         # Classify raw input vs output based on position & DAG sets
-        is_raw = iname in raw_set and (sp.y <= 2 or sp.x < variant.tile_width // 2)
+        # nutrients can be both what comes in (fuel) and what goes out: then the side tells them apart
+        is_raw = iname in raw_set and (sp.y <= 2 and iname not in out_set or sp.x < variant.tile_width // 2)
         is_out = iname in out_set and not is_raw
 
         # Search 4 orthogonal neighbors (E first for top-left raw header, then S, W, N)
@@ -182,13 +184,45 @@ def _to_lua_value(val: Any) -> str:
     return "nil"
 
 
-def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research) -> str:
+# The standstill test: after the measurement the product is no longer taken away, so belts and machines fill up and stop;
+# halfway everything perishable is set to all but spoiled (hours of game time in one step), then the way out is opened again.
+RECOVERY_TICKS = 18_000  # five minutes to get going again before the second measurement
+STANDSTILL_TICKS = 7_200  # how long the block lasts when nobody says otherwise
+
+
+def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research, block_ticks: int = 0) -> str:
     return f"""
 local variants = require("variants_data")
 
 local WARMUP_TICKS = {warmup_ticks}
 local MEASURE_TICKS = {measure_ticks}
 local END_TICK = WARMUP_TICKS + MEASURE_TICKS
+local BLOCK_TICKS = {block_ticks}
+local RECOVERY_TICKS = {RECOVERY_TICKS if block_ticks else 0}
+-- With a standstill test a second measurement follows the block and the recovery
+local AFTER = BLOCK_TICKS + RECOVERY_TICKS  -- from the end of the first measurement to the start of the second
+local END_AFTER = MEASURE_TICKS + (BLOCK_TICKS > 0 and AFTER + MEASURE_TICKS or 0)
+
+-- Every perishable thing on the ground of this test is brought to the end of its life
+local function rot(surf)
+  local function stack(s)
+    if s and s.valid_for_read and s.prototype.get_spoil_ticks() > 0 then s.spoil_percent = 0.999 end
+  end
+  for _, e in ipairs(surf.find_entities_filtered({{force = "player"}})) do
+    if e.type == "transport-belt" or e.type == "underground-belt" or e.type == "splitter" or e.type == "loader-1x1" or e.type == "loader" then
+      for i = 1, e.get_max_transport_line_index() do
+        for _, item in pairs(e.get_transport_line(i).get_detailed_contents()) do stack(item.stack) end
+      end
+    elseif e.type == "inserter" then
+      stack(e.held_stack)
+    elseif e.type ~= "infinity-container" then
+      for i = 1, e.get_max_inventory_index() do
+        local inv = e.get_inventory(i)
+        if inv then for k = 1, #inv do stack(inv[k]) end end
+      end
+    end
+  end
+end
 -- A factory that makes its planned amount in two windows in a row is warm: it is measured right away. Others get all of WARMUP_TICKS.
 
 local function get_prod_count(force, surface, name, kind)
@@ -304,6 +338,10 @@ local function setup_all()
             end
           end
         end
+        if e.filters and #e.filters > 0 then
+          ent.use_filters = true
+          for i, name in ipairs(e.filters) do ent.set_filter(i, name) end
+        end
         if e.role == "primary" then
           machines[#machines + 1] = {{ent = ent, x = e.x, y = e.y, recipe = e.recipe, samples = {{}}, short = {{}}}}
         elseif e.role == "pole" and not first_pole then
@@ -355,7 +393,7 @@ local function setup_all()
           if ip then ip.set_infinity_pipe_filter({{name = inp.name, percentage = 1.0, mode = "at-least"}}) end
         else
           local chest = feed({{name = "infinity-chest", position = {{inp.x + 0.5 - 3 * inp.dx, inp.y + 0.5 - 3 * inp.dy}}, force = force}})
-          if chest then chest.set_infinity_container_filter(1, {{name = inp.name, count = 200, mode = "at-least"}}) end
+          if chest then chest.set_infinity_container_filter(1, {{name = inp.name, count = 200, mode = inp.rots and "exactly" or "at-least"}}) end
           feed({{
             name = v.loader_name or "turbo-loader", position = {{inp.x + 0.5 - 1.5 * inp.dx, inp.y + 0.5 - 1.5 * inp.dy}},
             direction = facing(inp.dx, inp.dy), type = "output", force = force,
@@ -379,7 +417,8 @@ local function setup_all()
           force = force,
         }})
         if chest then
-          chest.set_infinity_container_filter(1, {{name = inp.name, count = 200, mode = "at-least"}})
+          -- "exactly" also throws out what has spoiled in the chest
+          chest.set_infinity_container_filter(1, {{name = inp.name, count = 200, mode = inp.rots and "exactly" or "at-least"}})
         end
         local ldr = feed({{
           name = v.loader_name or "turbo-loader",
@@ -477,15 +516,55 @@ script.on_event(defines.events.on_tick, function(event)
     end
   end
 
+  if BLOCK_TICKS > 0 then
+    for _, st in ipairs(storage.state) do
+      local at = st.start and tick - st.start - MEASURE_TICKS
+      if at == 0 then  -- the product stays: no room in its chests
+        for _, s in ipairs(st.sinks) do
+          if s.ent.valid and s.name == st.target_item then s.ent.get_inventory(defines.inventory.chest).set_bar(1) end
+        end
+      elseif at == math.floor(BLOCK_TICKS / 2) or at == math.floor(BLOCK_TICKS * 3 / 4) then
+        rot(game.surfaces[st.surface_name])
+      elseif at == BLOCK_TICKS then
+        for _, s in ipairs(st.sinks) do
+          if s.ent.valid then  -- what spoiled in the chest itself says nothing about the layout
+            local inside = s.ent.get_inventory(defines.inventory.chest)
+            inside.clear()
+            inside.set_bar()
+          end
+        end
+      elseif at == AFTER then
+        st.c2 = counted(st, force, game.surfaces[st.surface_name])
+      elseif at == AFTER + MEASURE_TICKS then
+        st.c3 = counted(st, force, game.surfaces[st.surface_name])
+      end
+    end
+  end
+
   if tick % 60 == 0 then
     for _, st in ipairs(storage.state) do
+      local at = st.start and tick - st.start - MEASURE_TICKS
+      if at and BLOCK_TICKS > 0 and at >= 0 and at < BLOCK_TICKS then goto full end
       for _, s in ipairs(st.sinks) do
         if s.ent.valid then
           local inside = s.ent.get_inventory(defines.inventory.chest)
           if st.start and tick > st.start and tick <= st.start + MEASURE_TICKS then s.count = s.count + inside.get_item_count(s.name) end
+          if at and BLOCK_TICKS > 0 then
+            -- spoilage that leaves by the product exit
+            if s.name == st.target_item then st.fouled = (st.fouled or 0) + inside.get_item_count("spoilage") end
+            if s.name == "spoilage" then st.cleared = (st.cleared or 0) + inside.get_item_count("spoilage") end
+            if at > AFTER and at <= AFTER + MEASURE_TICKS then s.after = (s.after or 0) + inside.get_item_count(s.name) end
+          end
           inside.clear()
         end
       end
+      ::full::
+    end
+  end
+
+  if BLOCK_TICKS > 0 then
+    for _, st in ipairs(storage.state) do
+      if st.start and tick == st.start + MEASURE_TICKS then st.c1_first = counted(st, force, game.surfaces[st.surface_name]) end
     end
   end
 
@@ -533,7 +612,7 @@ script.on_event(defines.events.on_tick, function(event)
 
   local all_done = true
   for _, st in ipairs(storage.state) do
-    if not (st.start and tick >= st.start + MEASURE_TICKS) then all_done = false end
+    if not (st.start and tick >= st.start + END_AFTER) then all_done = false end
   end
   if all_done and not storage.written then
     storage.written = true
@@ -544,6 +623,7 @@ script.on_event(defines.events.on_tick, function(event)
       if surf then
         c1 = uncounted(st) or get_prod_count(force, surf, st.target_item, st.target_kind)
       end
+      if BLOCK_TICKS > 0 then c1 = st.c1_first end
       local produced = c1 - st.c0
       local real_ips = produced / (MEASURE_TICKS / 60.0)
 
@@ -572,7 +652,20 @@ script.on_event(defines.events.on_tick, function(event)
         }}
       end
 
+      local after = nil
+      if BLOCK_TICKS > 0 then
+        local arrived, waste = 0, 0
+        for _, s in ipairs(st.sinks) do
+          if s.name == st.target_item then arrived = arrived + (s.after or 0) end
+          if s.name == "spoilage" then waste = waste + (s.after or 0) end
+        end
+        after = {{
+          made = (st.c3 - st.c2) / (MEASURE_TICKS / 60.0), arrived = arrived / (MEASURE_TICKS / 60.0),
+          spoilage_in_product = st.fouled or 0, spoilage_out = st.cleared or 0,
+        }}
+      end
       out[#out + 1] = {{
+        after = after,
         delivered = delivered,
         variant_id = st.variant_id,
         target_item = st.target_item,
@@ -693,7 +786,8 @@ def _delivered_rate(result: dict[str, Any], v: BlueprintVariant | None, target: 
     if made and target in out and out[target] < made * ARRIVES:
         made = round(out[target], 3)
     share = made / v.items_per_sec if v and v.items_per_sec else 0.0
-    blocked = [k for k, rate in (v.byproducts_per_sec if v else {}).items() if k in out and out[k] < rate * share * 0.5]
+    # spoilage comes out only when something has spoiled, so its exit is not judged by its amount
+    blocked = [k for k, rate in (v.byproducts_per_sec if v else {}).items() if k != "spoilage" and k in out and out[k] < rate * share * 0.5]
     return (0.0 if blocked else made), blocked
 
 
@@ -705,11 +799,17 @@ def verify_variants_in_factorio(
     warmup: int | None = None,
     stop: Callable[[], bool] | None = None,
     own: dict[str, StudioConfig] | None = None,
+    standstill: int = 0,
 ) -> dict[str, Any]:
     """A factory that reached its plan early is measured right away. When it then measures less than its plan, the warm-up
     may have been too short, so it is measured once more with the whole warm-up. `own`: a plan of its own for some of the
-    variants (blocks of one factory, each making another product), by variant id; the others follow `cfg`."""
-    rep = _verify_once(variants, cfg, measure_ticks, timeout_sec, warmup, stop, True, own)
+    variants (blocks of one factory, each making another product), by variant id; the others follow `cfg`.
+
+    A factory in which something spoils always gets the standstill test: one that does not come back to its rate is
+    reported with the rate it has afterwards, so that no caller takes it for working."""
+    if not standstill and any(map(spoils, variants)):
+        standstill = STANDSTILL_TICKS
+    rep = _verify_once(variants, cfg, measure_ticks, timeout_sec, warmup, stop, True, own, standstill)
     by_id = {v.variant_id: v for v in variants}
     again = [
         by_id[r["variant_id"]] for r in rep["results"]
@@ -717,12 +817,38 @@ def verify_variants_in_factorio(
         and r["warm_ticks"] < (warmup or 14_400) and _window(by_id[r["variant_id"]].items_per_sec) < 10**9
     ]  # fmt: skip
     if again and rep["ok"] and not (stop and stop()):
-        second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own)
+        second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own, standstill)
         if second["ok"]:
             new = {r["variant_id"]: r for r in second["results"]}
             rep["results"] = [new.get(r["variant_id"], r) for r in rep["results"]]
             rep["elapsed_sec"] = round(rep["elapsed_sec"] + second["elapsed_sec"], 2)
+    for r in rep["results"]:
+        if r["variant_id"] in by_id:
+            _count_standstill(r, by_id[r["variant_id"]].items_per_sec)
     return rep
+
+
+def spoils(v: BlueprintVariant) -> bool:
+    """Something in this factory can spoil: it has arms that take spoilage out."""
+    return any(WASTE in e.filters for e in v.entities)
+
+
+def _count_standstill(r: dict[str, Any], planned: float) -> None:
+    """A layout that does not come back after a standstill counts with the rate it has then."""
+    after, before = r.get("after_standstill_per_sec"), r["real_items_per_sec"]
+    if after is None or not before or reaches_rate(after, min(planned, before)):
+        return
+    r.update(before_standstill_per_sec=before, real_items_per_sec=after, passed=False)
+
+
+def game_notes(report: dict[str, Any]) -> list[str]:
+    """What to tell the user about layouts that did not come back after a standstill, and recipes that the game refused."""
+    refused = sorted({m["recipe"] for r in report["results"] for m in r.get("machines", []) if m.get("recipe") and "no_recipe" in (m.get("samples") or {})})
+    return [f"The game refused a recipe: {', '.join(refused)}. It does not work on the planet of this factory, so the layout stops."] * bool(refused) + [
+        f"A layout made {r['before_standstill_per_sec']}/s, but only {r['real_items_per_sec']}/s after a standstill in which "
+        "things spoiled: it is not counted as working."
+        for r in report["results"] if "before_standstill_per_sec" in r
+    ]
 
 
 def _verify_once(
@@ -734,6 +860,7 @@ def _verify_once(
     stop: Callable[[], bool] | None,
     fast: bool,
     own: dict[str, StudioConfig] | None = None,
+    standstill: int = 0,
 ) -> dict[str, Any]:
     """Run up to N blueprint variants in ONE headless Factorio 2.1 batch launch.
 
@@ -745,6 +872,9 @@ def _verify_once(
       - factorio_exe: str
       - results: list[dict] (1 per variant, ordered matching input `variants`)
       - error: str | None
+
+    `standstill`: ticks for which the product is not taken away after the measurement; what is perishable is spoiled
+    halfway and the rate is measured again afterwards (`after_standstill_per_sec`, what arrived, and `spoilage_in_product`).
     """
     t0 = time.perf_counter()
     # Belts, machine buffers and inserter hands must fill up first; a shorter run understates the output.
@@ -801,6 +931,7 @@ def _verify_once(
             if p["kind"] == "item" and shared.get(t, 0) == 2 and "lane" not in p:
                 seen[t] = seen.get(t, 0) + 1
                 p["lane"] = seen[t]
+        raw_ins = [{**p, "rots": spoil_ticks(p["name"]) > 0} for p in raw_ins]
         if "bare" in v.strategy_tag.split("|"):
             raw_ins = [{**p, **dict(zip(("dx", "dy"), _way(v, p, False)))} for p in raw_ins]
             outs = [{**p, **dict(zip(("dx", "dy"), _way(v, p, True)))} for p in outs]
@@ -817,6 +948,7 @@ def _verify_once(
                 "modules": e.modules,
                 "io_type": e.io_type,
                 "role": e.role,
+                "filters": e.filters,
             }
             for e in v.entities
             if e.name != "display-panel"
@@ -857,7 +989,7 @@ def _verify_once(
         scen_dir = sandbox / "scenarios" / "bp_oracle"
         scen_dir.mkdir(parents=True, exist_ok=True)
         (scen_dir / "variants_data.lua").write_text("return " + _to_lua_value(payload) + "\n", encoding="utf-8")
-        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg)), encoding="utf-8")
+        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg), standstill), encoding="utf-8")
 
         cfg_ini = sandbox / "config.ini"
         write_data_fwd = str(sandbox).replace("\\", "/")
@@ -868,7 +1000,7 @@ def _verify_once(
             encoding="utf-8",
         )
 
-        total_ticks = warmup_ticks + measure_ticks + 5
+        total_ticks = warmup_ticks + measure_ticks + 5 + (standstill + RECOVERY_TICKS + measure_ticks if standstill else 0)
         cmd = [
             str(exe),
             "--config",
@@ -934,6 +1066,8 @@ def _verify_once(
                     "failed_placements": int(r.get("failed_placements", 0)),
                     "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],
                     "passed": real_ips >= c.target_items_per_sec * 0.85 and int(r.get("failed_placements", 0)) == 0,
+                    **({"after_standstill_per_sec": round(min(r["after"]["made"], r["after"]["arrived"] / ARRIVES), 3),
+                        "spoilage_in_product": int(r["after"]["spoilage_in_product"]), "spoilage_out": int(r["after"]["spoilage_out"])} if r.get("after") else {}),
                 }
             )
 

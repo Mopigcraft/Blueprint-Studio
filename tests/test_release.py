@@ -38,7 +38,7 @@ def test_the_page_for_github_pages_runs_whole_in_the_browser(tmp_path: Path) -> 
     sys.path.insert(0, str(ROOT / "tools"))
     import build_site
 
-    if not build_site.WASM.is_file() or not (ROOT / "web" / "data" / "icons").is_dir():
+    if not build_site.WASM.is_file() or not build_site.SIM_WASM.is_file() or not (ROOT / "web" / "data" / "icons").is_dir():
         pytest.skip("needs the engine as WebAssembly and web/data (tools/build_web_data.py)")
     out = build_site.build(tmp_path / "site")
     page = (out / "index.html").read_text(encoding="utf-8")

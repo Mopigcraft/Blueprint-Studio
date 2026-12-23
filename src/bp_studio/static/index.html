@@ -120,7 +120,10 @@
     <div class="dlg-body two">
       <section>
         <h3 data-i18n="sec_supply"></h3>
-        <label class="field"><span data-i18n="preset_lbl"></span><select id="selPlanetPreset"></select></label>
+        <div>
+          <label class="field"><span data-i18n="preset_lbl"></span><select id="selPlanetPreset"></select></label>
+          <div id="planetNote" class="planet-note" role="status"><div><p><span id="planetNoteText"></span><button id="btnPlanetFix" class="btn" type="button"></button></p></div></div>
+        </div>
         <div class="cols">
           <label id="wrapIron" class="field hidden"><span data-i18n="iron_src"></span><select id="selIron">
             <option value="auto" data-i18n="opt_auto"></option><option value="plates" data-i18n="opt_iron_plates"></option><option value="molten" data-i18n="opt_iron_molten"></option><option value="lava" data-i18n="opt_lava"></option><option value="ores" data-i18n="opt_iron_ores"></option></select></label>

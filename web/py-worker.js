@@ -12,10 +12,10 @@ function solveLp(text, options) {
   return JSON.stringify(highs.solve(text, JSON.parse(options)));
 }
 
-// The program asks the engine: the page runs it on all its threads; meanwhile the page's requests are answered
-function engine(task) {
+// The program asks the engine or the simulator: the page runs it on its threads; meanwhile the page's requests are answered
+function ask(type, task) {
   Atomics.store(engineCtl, 0, 0);
-  self.postMessage({ type: "engine", task });
+  self.postMessage({ type, task });
   while (Atomics.load(engineCtl, 0) !== 1) {
     Atomics.wait(engineCtl, 0, 0, 100);
     serve();
@@ -25,6 +25,9 @@ function engine(task) {
   Atomics.store(engineCtl, 0, 0);
   return text;
 }
+
+const engine = task => ask("engine", task);
+const simulate = task => ask("sim", task);
 
 function persist() {
   const got = web.changed_files(HOME);
@@ -97,12 +100,13 @@ async function boot(cfg) {
   say("start", 0.85);
   py.globals.set("engine", engine);
   py.globals.set("solve_lp", solveLp);
+  py.globals.set("simulate", simulate);
   py.runPython(`
 import sys
 sys.path[:0] = ["/bundle/src", "/bundle/lib"]
 from bp_studio import web
 web.DATA = __import__("pathlib").Path("/bundle/data")
-web.install(engine, ${JSON.stringify(HOME)}, ${cfg.cores | 0}, solve_lp)
+web.install(engine, ${JSON.stringify(HOME)}, ${cfg.cores | 0}, solve_lp, simulate)
 web.changed_files(${JSON.stringify(HOME)})
 `);
   web = py.pyimport("bp_studio.web");

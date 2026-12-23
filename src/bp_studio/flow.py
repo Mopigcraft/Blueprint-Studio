@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
-from bp_studio.catalog import BELTS, MACHINES, PIPE_TUNNEL_REACH, get_fluidbox_ports, get_recipe
+from bp_studio.catalog import BELTS, MACHINES, PIPE_TUNNEL_REACH, get_fluidbox_ports, get_recipe, port_fluid
 from bp_studio.models import PlacedEntity
 
 Tile = tuple[int, int]
@@ -23,7 +23,7 @@ UNDERGROUND_SPAN = {b.underground_name: b.max_underground_gap + 1 for b in BELTS
 def check_flow(
     entities: list[PlacedEntity], raw_entries: dict[str, list[Tile]], allow_side_entry: bool = False, lanes: tuple[int, ...] | dict[Tile, tuple[int, ...]] = (0, 1),
     made: dict[tuple[int, int, int], dict[str, float]] | None = None,
-    routes: dict[str, Any] | None = None,
+    routes: dict[str, Any] | None = None, mixed: set[frozenset[str]] | None = None,
 ) -> tuple[float, list[str]]:
     """Return `(share, problems)`.
 
@@ -35,6 +35,7 @@ def check_flow(
     `made` is filled with the amounts of every product on every lane, when each machine makes 1.
     `routes` ({"exits": tiles}) is filled with "machines" and, by product, which machines each producer's output gets to
     (`routes["by_item"][item][producer] = (consumers, reaches an exit)`): what `even_supply` needs.
+    `mixed` is filled with the items that share a lane somewhere: there the one that nobody takes in time blocks the other.
     """
     carrier: dict[Tile, PlacedEntity] = {}
     machine_at: dict[Tile, int] = {}
@@ -47,7 +48,7 @@ def check_flow(
         elif e.recipe:
             machine_at.update(dict.fromkeys(tiles, len(machines)))
             machines.append(e)
-        elif e.role == "inserter":
+        elif e.role == "inserter" and "spoilage" not in e.filters:  # arms that only clear away what spoiled carry no product
             inserters.append(e)
 
     def outlets(t: Tile) -> list[Tile]:
@@ -139,7 +140,7 @@ def check_flow(
                 if rate > 0.002:  # what goes round in circles gets less and less
                     flowing += [(n, rate / len(after)) for n in after]
 
-    needs = [{n for n, _, kind in get_recipe(m.recipe or "").ingredients if kind == "item"} for m in machines]
+    needs = [{n for n, _, kind in get_recipe(m.recipe or "").ingredients if kind == "item"} | ({"nutrients"} if m.name == "biochamber" else set()) for m in machines]
     got: list[set[str]] = [set() for _ in machines]
     running = [False] * len(machines)
     seen: set[tuple[Spot, str]] = set()
@@ -178,6 +179,12 @@ def check_flow(
             came_from[(n, item)].append(spot)
             todo.append((n, item))
 
+    if mixed is not None:
+        on_lane: dict[Spot, set[str]] = defaultdict(set)
+        for spot, item in seen:
+            on_lane[spot].add(item)
+        mixed |= {frozenset(items) for items in on_lane.values() if len(items) > 1}
+
     if routes is not None:
         exits = set(routes.get("exits", ()))
         by_item: dict[str, dict[int, tuple[set[int], bool]]] = defaultdict(dict)
@@ -215,7 +222,8 @@ def check_flow(
             if (p, item) not in useful:
                 useful.add((p, item))
                 back.append((p, item))
-    consumed = set().union(*needs) if needs else set()
+    # Fuel comes from outside: chambers that make nutrients do not have to reach the ones that burn them
+    consumed = {n for m in machines for n, _, kind in get_recipe(m.recipe or "").ingredients if kind == "item"}
 
     def is_cut_off(m: int) -> bool:
         if not takes_output[m]:
@@ -297,9 +305,9 @@ def check_fluids(entities: list[PlacedEntity]) -> list[str]:
             if not fluids:
                 continue
             for k, (x, y, d) in enumerate(get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, side)):
-                if len(fluids) == 1 or k < len(fluids):
+                if fluid := port_fluid(k, fluids, side):
                     dx, dy = VEC[d]
-                    ports.append((e, (x - dx, y - dy), d, fluids[0] if len(fluids) == 1 else fluids[k], side == "output"))
+                    ports.append((e, (x - dx, y - dy), d, fluid, side == "output"))
     inside = {(t, d): (*t, d) for _, t, d, _, _ in ports}
     for (t, d), node in inside.items():
         n = (t[0] + VEC[d][0], t[1] + VEC[d][1])

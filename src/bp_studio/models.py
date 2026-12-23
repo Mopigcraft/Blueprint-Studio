@@ -133,6 +133,7 @@ class PlacedEntity(BaseModel):
     icon_name: str | None = None
     icon_type: Literal["item", "fluid"] = "item"
     fluid_name: str | None = None
+    filters: list[str] = Field(default_factory=list)  # arms that take these things only
     flow_per_sec: float | None = None  # panels: what has to come in, or be taken away, here
 
     @property
@@ -199,7 +200,7 @@ class AuditReport(BaseModel):
 
 
 class ScoreTerm(BaseModel):
-    key: Literal["area", "aspect", "transport", "power", "shortfall"]
+    key: Literal["area", "aspect", "transport", "power", "belts", "shortfall"]
     value: float  # raw measurement: tiles, ratio, MW or missing share of the target
     tiles: float  # weighted cost in tile-equivalents
 
@@ -249,6 +250,7 @@ class BlueprintVariant(BaseModel):
     occupied_tiles: int
     items_per_sec: float
     real_items_per_sec: float | None = None  # measured in Factorio
+    simulated_items_per_sec: float | None = None  # only without a game: what the simulator says (`judge`)
     power_mw: float
     beacons_avg: float
     max_belt_load_pct: float

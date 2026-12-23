@@ -465,10 +465,12 @@ function portBadges(ctx, v, cols, px) {
       const sum = rows.reduce((s, r) => s + (r.rate || 0), 0);
       // An entry that carries a different thing on each lane (the bus of a mall) shows both pictures and no words
       const icons = rows.length === 1 && rows[0].e.icons ? rows[0].e.icons : null;
+      // "iron-plate|copper-plate": one belt with a thing of its own on each lane, both have to be brought
+      const pair = !icons && g.item.includes("|") ? [...new Set(g.item.split("|").filter(Boolean))] : null;
       const text = icons ? "" : rows.length > 1 ? `${sum.toFixed(1)}/s, ${lines(rows.length, rows[0].e.icon_type === "fluid")}` : rows[0].e.text;
-      const sign = g.out ? 34 : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + 14 + 18;
+      const sign = g.out ? 34 : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + 14 + 18 + (pair ? 20 * (pair.length - 1) : 0);
       badges.push({
-        side: g.side, out: g.out, item: g.item, icons, rows, text, sign, wide, waste: g.out && g.item in (v.byproducts_per_sec || {}),
+        side: g.side, out: g.out, item: g.item, icons: icons || pair, rows, text, sign, wide, waste: g.out && g.item in (v.byproducts_per_sec || {}),
         c: (rows[0].at + rows.at(-1).at) / 2, x: rows[0].e.x, key: `${g.side}|${g.item}|${rows.map(r => `${r.e.x},${r.e.y}`).join(";")}`,
       });
     }
@@ -546,7 +548,7 @@ function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
       ctx.globalAlpha = a * .16; ctx.fillStyle = "#e6ebf2"; box(ix, y + 1.5, 18, BADGE_H - 3, 3); ctx.fill(); ctx.globalAlpha = a;  // coal is as dark as the page
       if (icon) ctx.drawImage(icon, ix + 1, y + 2, 16, 16);
     });
-    if (b.text) { ctx.fillStyle = b.out ? color : "#e6ebf2"; ctx.fillText(b.text, x + b.sign + 7 + 18, y + 10.5); }
+    if (b.text) { ctx.fillStyle = b.out ? color : "#e6ebf2"; ctx.fillText(b.text, x + b.sign + 7 + 18 + 20 * ((b.icons || [1]).length - 1), y + 10.5); }
   }
   ctx.globalAlpha = 1;
   if (busy) scheduleCanvasDraw();

@@ -31,16 +31,20 @@ from bp_studio.compact import compact, resized
 from bp_studio.fold import unfolded
 from bp_studio.models import BeaconStrategy, BlueprintVariant, PlacedEntity, StudioConfig
 from bp_studio.procs import Stopped
-from bp_studio.oracle import _detect_io_ports, oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
+from bp_studio import judge
+from bp_studio.judge import LIMIT, measure_cell
+from bp_studio.simulator import verdict as judge_verdict
+from bp_studio.oracle import _detect_io_ports, oracle_available, ticks_for_rate
 from bp_studio.feeders import feeder_pieces, feeder_shape
 from bp_studio.chains import chain_pieces
 from bp_studio.towers import tower_pieces
 from bp_studio.fluid_pieces import fluid_pieces
 from bp_studio.fluid_rows import fluid_row_pieces
+from bp_studio.rows import row_pieces
 from bp_studio.sandwich import on_sides, sandwich_pieces, stack, stacked_pieces
 from bp_studio.patterns import helper_shape, pattern_pieces, turned_pieces
 from bp_studio.pieces import Piece, make_piece
-from bp_studio.planner import DagSolution, solve_production_dag
+from bp_studio.planner import DagSolution, careful, solve_production_dag
 from bp_studio.strips import longest_strip, strip_pieces
 from bp_studio.vlsi_bridge import run_rust_vlsi
 
@@ -158,14 +162,13 @@ def cell_config(cfg: StudioConfig, spec: CellSpec) -> StudioConfig:
     )
 
 
-def _measure_in_factorio(v: BlueprintVariant, cfg: StudioConfig, stop: Callable[[], bool] | None = None) -> float:
-    """The rate of a cell in Factorio. Raises `Stopped` when `stop` says yes: the game is killed then."""
-    report = verify_variants_in_factorio([v], cfg, measure_ticks=max(MEASURE_TICKS, ticks_for_rate(cfg.target_items_per_sec)), stop=stop)
-    if report.get("stopped"):
-        raise Stopped("stopped")
-    if not report["ok"]:
-        raise RuntimeError(f"Factorio could not verify a cell: {report['error']}")
-    return float(report["results"][0]["real_items_per_sec"])
+def _measure(
+    v: BlueprintVariant, cfg: StudioConfig, stop: Callable[[], bool] | None = None, count: Counter[str] | None = None, spare: float = LIMIT,
+) -> float | None:
+    """The rate of a cell: from the simulator, from Factorio when it is too close to tell. `spare`: the part of its plan it has to
+    make. None: no game and the simulator does not know it. Raises `Stopped` when `stop` says yes: the program is killed then."""
+    goal = cfg.target_items_per_sec
+    return measure_cell(v, cfg, stop, max(MEASURE_TICKS, ticks_for_rate(goal)), goal * spare, count)
 
 
 class CellSearch:
@@ -177,7 +180,7 @@ class CellSearch:
         seconds_per_cell: float = 2.0,
         seed: int = 1,
         lay_out: Callable[[StudioConfig, BeaconStrategy], list[BlueprintVariant]] | None = None,
-        measure: Callable[[BlueprintVariant, StudioConfig], float] | None = None,
+        measure: Callable[[BlueprintVariant, StudioConfig], float | None] | None = None,
         stop: Callable[[], bool] | None = None,
         folder: Path | None = None,
     ) -> None:
@@ -190,7 +193,8 @@ class CellSearch:
         self._lay_out = lay_out or self._lay_out_with_rust
         self.store = None if lay_out else CellStore(folder)
         self._stop = stop
-        self._measure = measure or ((lambda v, c: _measure_in_factorio(v, c, self._stop)) if oracle_available() else None)
+        self.asked: Counter[str] = Counter()  # who measured the cells: "simulator" or "game"
+        self._measure = measure or ((lambda v, c: _measure(v, c, self._stop, self.asked)) if oracle_available() or judge.available() else None)
         # Beacons save machines but take space themselves, so "auto" tries cells both with and without them
         self.beacon_options = (
             [BeaconStrategy.NONE, BeaconStrategy.COMPACT] if cfg.beacon_strategy == BeaconStrategy.AUTO else [cfg.beacon_strategy]
@@ -201,6 +205,9 @@ class CellSearch:
         self.inner_items = [s.item_name for s in self.whole.stages[:-1]]
         self._plans: dict[CellSpec, CellPlan | None] = {}
         self._checked: dict[tuple, bool] = {}
+        # Without the game: layouts the simulator does not know (they stay, not checked), and ones it was close to passing
+        self._unknown: set[int] = set()
+        self._close: dict[CellSpec, tuple[BlueprintVariant, float]] = {}
 
     def _arriving(self, item: str, shipped: frozenset[str]) -> frozenset[str]:
         """Shipped items that the cell making `item` really uses (nothing upstream of them is crafted in it)."""
@@ -348,6 +355,8 @@ class CellSearch:
                         # While time is left, each is laid out once more with another seed (4.7.1 gave up after 9 of 120 s).
                         again = {} if timeout else {c.spec: c for c in self._plans.values() if c is not None and c.layouts == [] and c.spec not in retried}
                         if not again:
+                            if self._take_close():
+                                continue
                             return None
                         self.seed += 1
                         for c in again.values():
@@ -412,14 +421,15 @@ class CellSearch:
                 c.real_per_sec = None
         while not self._all_work_in_game(split.cells):
             pass  # a layout that failed was dropped, the proven one comes next
+        self._take_close()  # without the game a cell kept only for want of a better one stays
 
     def turned(self, split: SplitResult, stop: Callable[[], bool] = lambda: False) -> dict[int, list[BlueprintVariant]]:
         """`id(plan)` -> the chosen cells with some of their belts running the other way, all proven in Factorio."""
-        if self.store is None or self._measure is None:
+        if self.store is None or self._measure is None or stop():
             return {}
         wanted: list[tuple[CellPlan, Piece]] = []
         for c in split.cells:
-            if c.layout and len(c.dag.stages) <= 2:
+            if c.layout and len(c.dag.stages) <= 2 and not careful(c.dag.stages):
                 now = c.piece
                 fit = [p for p in turned_pieces(c.dag.stages, c.config) if _space(p) <= _space(now) * 1.06]
                 wanted += [(c, p) for p in sorted(fit, key=_space)[:TURNED_LAYOUTS]]
@@ -433,8 +443,8 @@ class CellSearch:
             joined = make_piece(v, c.config)  # with its exits led together, like the chosen one
             if _same_ports(c.piece, joined) is None or _space(joined) > _space(c.piece) * 1.06:
                 return None
-            ok = works_with_one_lane(v, c.config) and reaches_rate(measure(v, c.config), c.spec.rate / c.spec.copies)
-            return v if ok else None
+            real = measure(v, c.config) if works_with_one_lane(v, c.config) else None
+            return v if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies) else None
 
         with ThreadPoolExecutor(PARALLEL_CELLS) as pool:
             made = list(pool.map(proven, wanted))
@@ -467,7 +477,7 @@ class CellSearch:
             rates = list(pool.map(lambda w: measure(w[1], w[0].config), wanted))
         good: dict[int, list[BlueprintVariant]] = defaultdict(list)
         for (c, v), real in zip(wanted, rates):
-            if reaches_rate(real, c.spec.rate / c.spec.copies):
+            if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies):
                 good[id(c)].append(v)
         return good
 
@@ -480,23 +490,40 @@ class CellSearch:
         if self._measure is None:
             return True
         ok = True
-        new = [(c, c.layouts) for c in cells if c.real_per_sec is None and c.layouts]
+        new = [(c, c.layouts) for c in cells if c.real_per_sec is None and c.layouts and id(c.layouts[0]) not in self._unknown]
         measure = self._measure
         with ThreadPoolExecutor(PARALLEL_CELLS) as pool:
             rates = list(pool.map(lambda n: measure(n[1][0], n[0].config), new))
         for (c, layouts), real in zip(new, rates):
-            if not reaches_rate(real, c.spec.rate / c.spec.copies):
-                layouts.pop(0)
+            goal = c.spec.rate / c.spec.copies
+            if real is None:
+                self._unknown.add(id(layouts[0]))
+            elif not judge.reaches(real, goal):
+                dropped = layouts.pop(0)
+                if judge.alone() and judge_verdict(real, goal) == "close":
+                    best = self._close.get(c.spec)
+                    if best is None or dropped.occupied_tiles < best[0].occupied_tiles:
+                        self._close[c.spec] = dropped, real
                 ok = False
             else:
                 c.real_per_sec = real
             self._keep(c)
         return ok
 
+    def _take_close(self) -> bool:
+        """Without the game: when nothing else makes a factory, a cell that was close to its rate is better than none."""
+        back = [(spec, v, real) for spec, (v, real) in self._close.items() if (p := self._plans.get(spec)) is not None and not p.layouts]
+        self._close.clear()
+        for spec, v, real in back:
+            plan = self._plans[spec]
+            assert plan is not None
+            plan.layouts, plan.real_per_sec = [v], real
+        return bool(back)
+
     def _lay_out_with_rust(self, cfg: StudioConfig, beacons: BeaconStrategy, seconds: float = 0.0, seed: int = 0) -> list[BlueprintVariant]:
         strips = _strip_layouts(cfg, beacons)
         dag = solve_production_dag(cfg, beacon_strategy_override=beacons)
-        if sum(s.machine_count for s in dag.stages) > MAX_CELL_MACHINES:
+        if careful(dag.stages) or sum(s.machine_count for s in dag.stages) > MAX_CELL_MACHINES:  # the engine knows nothing of spoilage
             return [v for v in strips if works_with_one_lane(v, cfg)]
         workers = max(1, self.cfg.cpu_workers // PARALLEL_CELLS)
         try:
@@ -578,12 +605,14 @@ def _space(p: Piece) -> int:
 def _strip_layouts(cfg: StudioConfig, beacons: BeaconStrategy) -> list[BlueprintVariant]:
     """Cells in straight rows, with feed lines so they can be measured on their own."""
     dag = solve_production_dag(cfg, beacon_strategy_override=beacons)
+    if careful(dag.stages):
+        return [v for v in (_fed(piece, dag, cfg) for piece in row_pieces(dag.stages, cfg, joined=True)) if v is not None]
     if len(dag.stages) > 2:
         pieces = [*(feeder_pieces(dag.stages, cfg) if FEEDERS else []), *pattern_pieces(dag.stages, cfg)[:4]]
         return [v for v in (_fed(piece, dag, cfg) for piece in pieces) if v is not None]
     out = []
     strips = strip_pieces(dag.stages[0], cfg, beacons)[:3] if len(dag.stages) == 1 else []
-    for piece in [*sandwich_pieces(dag.stages, cfg, joined=True)[:2], *pattern_pieces(dag.stages, cfg)[:4], *strips]:
+    for piece in [*sandwich_pieces(dag.stages, cfg, joined=True)[:2], *pattern_pieces(dag.stages, cfg)[:4], *strips, *row_pieces(dag.stages, cfg, joined=True, most=2)]:
         v = _fed(piece, dag, cfg)
         if v is not None:
             out.append(v)
@@ -605,11 +634,13 @@ def stacked_patterns(cfg: StudioConfig) -> list[Piece]:
 def own_pieces(dag: DagSolution, cfg: StudioConfig) -> list[Piece]:
     """The pieces of the shapes people build, as they are made, before any feed lines: for a factory of one cell."""
     stages = dag.stages
+    if careful(stages):
+        return row_pieces(stages, cfg)
     if len(stages) > 2:
         return [*tower_pieces(stages, cfg), *chain_pieces(stages, cfg)[:2], *(feeder_pieces(stages, cfg) if FEEDERS else []), *pattern_pieces(stages, cfg, tight=True)[:4]]
     if len(stages) == 1:
-        return [*fluid_pieces(stages, cfg), *fluid_row_pieces(stages, cfg), *sandwich_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *strip_pieces(stages[0], cfg, cfg.beacon_strategy)[:3]]
-    return [*sandwich_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *stacked_patterns(cfg)]
+        return [*fluid_pieces(stages, cfg), *fluid_row_pieces(stages, cfg), *sandwich_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *strip_pieces(stages[0], cfg, cfg.beacon_strategy)[:3], *row_pieces(stages, cfg)]
+    return [*sandwich_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *stacked_patterns(cfg), *row_pieces(stages, cfg)]
 
 
 def _fed(piece: Piece, dag: DagSolution, cfg: StudioConfig) -> BlueprintVariant | None:
@@ -622,5 +653,5 @@ def _fed(piece: Piece, dag: DagSolution, cfg: StudioConfig) -> BlueprintVariant 
     if not factories:
         return None
     v = factory_variant(factories[0], [cell], [dag], cfg, "Strip")
-    v.occupied_tiles = _space(piece)
+    v.occupied_tiles = _space(make_piece(v, cfg))  # as a puzzle takes it: feed lines that cannot be peeled off count too
     return v

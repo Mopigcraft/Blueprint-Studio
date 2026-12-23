@@ -13,7 +13,9 @@ import time
 
 from bp_studio.flow import check_flow, check_fluids
 from bp_studio.models import BeaconStrategy, BlueprintVariant, StudioConfig
+from bp_studio.judge import available
 from bp_studio.oracle import _detect_io_ports
+from bp_studio.simulator import SIM_BIN
 from bp_studio.vlsi_bridge import RUST_BIN
 from bp_studio.paths import HOME
 
@@ -27,7 +29,7 @@ def store_folder() -> Path:
     return Path(os.environ.get("BP_STUDIO_CELLS") or STORE)
 SHAPING = (  # the sources that shape cells: when one changes, kept cells may be different now
     "patterns", "cells", "strips", "pieces", "compact", "fold", "trim", "beacons", "planner", "catalog", "layout", "flow",
-    "feeders", "sandwich", "chains", "towers", "fluid_pieces", "fluid_rows", "balance", "assemble", "vlsi_bridge", "oracle",
+    "feeders", "sandwich", "chains", "towers", "fluid_pieces", "fluid_rows", "balance", "rows", "assemble", "vlsi_bridge", "oracle", "simulator", "judge",
 )
 FORGET_AFTER_SEC = 30 * 86400  # files of an older engine are removed when they are this old
 _KEPT = re.compile(r".*-[0-9a-f]{16}\.json$|.*\.part$")  # the names the store makes
@@ -43,12 +45,13 @@ def engine_tag() -> str:
         src = Path(__file__).parent / f"{name}.py"
         # the packed helper has no sources: its version names them (it does not change between runs)
         digest.update(src.read_bytes() if src.is_file() else f"{name}@{__version__}".encode())
-    try:
-        with RUST_BIN.open("rb") as f:
-            while chunk := f.read(1 << 20):
-                digest.update(chunk)
-    except OSError:
-        pass  # a search without the engine has no cells from it either
+    for program in (RUST_BIN, *([SIM_BIN] if available() else [])):  # what the simulator let through counts only for that simulator
+        try:
+            with program.open("rb") as f:
+                while chunk := f.read(1 << 20):
+                    digest.update(chunk)
+        except OSError:
+            pass  # a search without the engine has no cells from it either
     return f"v{VERSION}e{digest.hexdigest()[:8]}"
 
 

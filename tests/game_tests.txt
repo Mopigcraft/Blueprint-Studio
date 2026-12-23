@@ -7,6 +7,10 @@ tests/test_planets.py::test_recipe_of_vulcanus_runs_in_factorio
 tests/test_review.py::test_a_product_that_cannot_leave_is_no_production
 tests/test_review.py::test_entries_in_the_corner
 tests/test_review.py::test_modules_that_use_one_lane_do_not_share_more_than_half_a_belt
+tests/test_spoil.py::test_a_spoiling_factory_runs_again_after_a_standstill[carbon-fiber-1.5]
+tests/test_spoil.py::test_a_spoiling_factory_runs_again_after_a_standstill[stack-inserter-0.5]
+tests/test_spoil.py::test_two_rows_come_back_after_a_standstill[bioflux-8.0-size0]
+tests/test_spoil.py::test_two_rows_come_back_after_a_standstill[jellynut-processing-12.0-size1]
 tests/test_stop.py::test_oracle_ends_within_a_second_of_stop_and_removes_its_folder
 tests/test_studio.py::test_block_is_reported_as_too_big_when_its_own_beacon_plan_is
 tests/test_studio.py::test_factorio_oracle_real_simulation

@@ -13,4 +13,5 @@ CODE = Path(__file__).resolve().parents[2]  # the repository, when run from the 
 BUNDLE = Path(getattr(sys, "_MEIPASS", CODE))  # files that come with the program (read only)
 _local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
 HOME = Path(os.environ.get("BP_STUDIO_HOME") or (_local / "Blueprint Studio" if FROZEN else CODE))
+SIMULATOR = BUNDLE / "factorio-sim.exe" if FROZEN else CODE / "rust_sim" / "target" / "release" / "factorio-sim.exe"
 ENGINE = BUNDLE / "factorio-vlsi.exe" if FROZEN else CODE / "rust_vlsi" / "target" / "release" / "factorio-vlsi.exe"

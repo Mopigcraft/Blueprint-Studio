@@ -138,7 +138,7 @@ def repeatable(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant | Non
         return None
     piece = v.model_copy(update={
         "entities": mine, "tile_width": pitch, "tile_height": max(e.y2 for e in mine), "variant_id": f"{v.variant_id} piece",
-        "real_items_per_sec": None, "occupied_tiles": sum(e.width * e.height for e in mine), "repeat": Repeat(most=most, pitch=pitch, shares=shares),
+        "real_items_per_sec": None, "simulated_items_per_sec": None, "occupied_tiles": sum(e.width * e.height for e in mine), "repeat": Repeat(most=most, pitch=pitch, shares=shares),
     })
     return _wired(piece)
 

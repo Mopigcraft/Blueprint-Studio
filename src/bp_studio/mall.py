@@ -113,7 +113,7 @@ class MallRequest(BaseModel):
 def _assembler_can(recipe: str, machine: str, fluids: bool = False) -> bool:
     """`fluids`: also what takes lubricant (a product of the list may; a helper or a part made on the bus may not)."""
     r = RECIPES.get(recipe)
-    return bool(r) and bool(set(r.categories) & set(MACHINES[machine].categories)) and all(
+    return bool(r) and not r.spoils and bool(set(r.categories) & set(MACHINES[machine].categories)) and all(
         k == "item" or (fluids and n in ("lubricant",)) for n, _a, k in r.ingredients)
 
 
@@ -141,7 +141,7 @@ def problems(req: MallRequest) -> dict[str, str]:
         elif any(k != "item" for _n, _a, k in r.results) or any(k != "item" and n not in MALL_FLUIDS for n, _a, k in r.ingredients) \
                 or (sum(k != "item" for _n, _a, k in r.ingredients) > 1) or (fluid_of(p.recipe) and req.layout != "blocks"):
             out[p.recipe] = "fluid"
-        elif not set(r.categories) & set(MACHINES[req.machine].categories):
+        elif not set(r.categories) & set(MACHINES[req.machine].categories) or r.spoils:
             out[p.recipe] = "machine"
     return out
 

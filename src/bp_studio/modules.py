@@ -180,8 +180,10 @@ def port_finder(v: BlueprintVariant, cfg: StudioConfig) -> Ports:
 
 
 def _as_good_as(v: BlueprintVariant, cfg: StudioConfig) -> Callable[[list[PlacedEntity]], bool]:
-    """A check for changed layouts: do they have the same entries and exits, and does as much reach the machines?"""
-    share = check_flow(v.entities, _item_entries(v, cfg), True)[0]
+    """A check for changed layouts: do they have the same entries and exits, does as much reach the machines, and are no
+    other things on one lane together than before?"""
+    together: set[frozenset[str]] = set()
+    share = check_flow(v.entities, _item_entries(v, cfg), True, mixed=together)[0]
 
     def ends(w: BlueprintVariant) -> list[tuple[str, bool, str, int]]:
         into, out = _detect_io_ports(w, cfg)
@@ -191,7 +193,8 @@ def _as_good_as(v: BlueprintVariant, cfg: StudioConfig) -> Callable[[list[Placed
 
     def runs(entities: list[PlacedEntity]) -> bool:
         w = resized(v, entities)
-        return ends(w) == ends(v) and check_flow(entities, _item_entries(w, cfg), True)[0] >= share
+        now: set[frozenset[str]] = set()
+        return ends(w) == ends(v) and check_flow(entities, _item_entries(w, cfg), True, mixed=now)[0] >= share and now <= together
 
     return runs
 

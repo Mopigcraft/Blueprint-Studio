@@ -19,6 +19,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "src" / "bp_studio"
 ENGINE = ROOT / "rust_vlsi" / "target" / "release" / "factorio-vlsi.exe"
+SIMULATOR = ROOT / "rust_sim" / "target" / "release" / "factorio-sim.exe"
 sys.path.insert(0, str(ROOT / "src"))
 
 
@@ -42,6 +43,8 @@ def build(out: Path) -> Path:
 
     if not ENGINE.is_file():
         sys.exit(f"Build the engine first: cd rust_vlsi && cargo build --release ({ENGINE} is missing)")
+    if not SIMULATOR.is_file():
+        sys.exit(f"Build the simulator first: cd rust_sim && cargo build --release ({SIMULATOR} is missing)")
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -56,7 +59,7 @@ def build(out: Path) -> Path:
                 "--version-file", str(tmp / "version.txt"),
                 "--distpath", str(out), "--workpath", str(tmp / "work"), "--specpath", str(tmp),
                 "--paths", str(ROOT / "src"), "--collect-data", "draftsman", "--collect-submodules", "uvicorn",
-                "--collect-submodules", "bp_studio", "--collect-binaries", "ortools", "--add-binary", f"{ENGINE}{sep}."]
+                "--collect-submodules", "bp_studio", "--collect-binaries", "ortools", "--add-binary", f"{ENGINE}{sep}.", "--add-binary", f"{SIMULATOR}{sep}."]
         for src, dst in data:
             args += ["--add-data", f"{src}{sep}{dst}"]
         subprocess.run(args + [str(PKG / "helper.py")], check=True, cwd=ROOT)

@@ -1,4 +1,4 @@
-# The page on GitHub Pages (1.1): Blueprint Studio whole in the browser (Python in Pyodide, the engine as WebAssembly).
+# The page on GitHub Pages (1.1): Blueprint Studio whole in the browser (Python in Pyodide, the engine and the simulator as WebAssembly).
 name: Page
 on:
   push:
@@ -29,6 +29,11 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           cargo build --release --target wasm32-unknown-unknown
+      - name: Simulator as WebAssembly
+        working-directory: rust_sim
+        env:
+          RUSTFLAGS: "-C link-arg=--export=alloc -C link-arg=--export=dealloc -C link-arg=--export=out_ptr -C link-arg=--export=simulate"
+        run: cargo build --release --target wasm32-unknown-unknown
       - run: python tools/build_site.py site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

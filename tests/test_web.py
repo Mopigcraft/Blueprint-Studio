@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from bp_studio import milp, web
@@ -109,7 +112,7 @@ def test_searches_wait_their_turn_and_other_threads_run_at_once() -> None:
 
 def test_the_site_has_what_the_browser_needs() -> None:
     page = (ROOT / "tools" / "build_site.py").read_text(encoding="utf-8")
-    for name in ("bridge.js", "py-worker.js", "engine-worker.js", "sw.js", "engine.wasm", "bundle.zip"):
+    for name in ("bridge.js", "py-worker.js", "engine-worker.js", "sw.js", "engine.wasm", "simulator.wasm", "bundle.zip"):
         assert name in page
     worker = (ROOT / "web" / "py-worker.js").read_text(encoding="utf-8")
     assert "pyodide.mjs" in worker and "importScripts" not in worker  # Pyodide runs only in a module worker
@@ -117,3 +120,12 @@ def test_the_site_has_what_the_browser_needs() -> None:
     assert '{ type: "module" }' in bridge
     for lang in ("en", "pl", "de", "fr", "es", "pt", "ja", "zh"):  # the box shown before the language files load
         assert re.search(rf"\n    {lang}: {{ title:", bridge), lang
+
+
+def test_the_browser_version_knows_every_core(tmp_path: Path) -> None:
+    """1.1 searched on one thread: Python in the browser says it has one core, and only psutil was told the truth."""
+    code = ("import os, sys; from bp_studio import web; web.install(lambda task: '', sys.argv[1], 7, lambda lp, options: '{}');"
+            "from bp_studio import server; print('CORES', os.cpu_count(), server.api_catalog()['cpu_count'])")
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path / "home")], capture_output=True, text=True, env=env, timeout=120)
+    assert "CORES 7 7" in done.stdout, done.stderr[-2000:]

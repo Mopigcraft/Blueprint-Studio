@@ -18,14 +18,18 @@ from bp_studio.catalog import (
     MachineSpec,
     RecipeSpec,
     compute_beacon_effects,
+    FUEL_ITEM,
+    fuel_per_sec,
     get_recipe,
     resolve_module_preset,
     scaled_module_effects,
     select_machine,
+    spoil_ticks,
 )
 from bp_studio.models import (
     BeaconStrategy,
     BeltLoadInfo,
+    MachinePreferences,
     PlacedEntity,
     StudioConfig,
     SupplyChoices,
@@ -68,6 +72,21 @@ VULCANUS_OVERRIDES: dict[str, str] = {
     "petroleum-gas": "light-oil-cracking",
 }
 
+# The planets as recipes and machines ask about them, from the game's own data (factorio-draftsman, planets.raw
+# surface_properties). Nauvis lists none of the three there, so it has the game's defaults, the same as `oracle.surface_for`.
+PLANETS: dict[str, dict[str, float]] = {
+    "nauvis": {"pressure": 1000, "gravity": 10, "magnetic-field": 90},
+    "vulcanus": {"pressure": 4000, "gravity": 40, "magnetic-field": 25},
+    "gleba": {"pressure": 2000, "gravity": 20, "magnetic-field": 25},
+    "fulgora": {"pressure": 800, "gravity": 8, "magnetic-field": 99},
+    "aquilo": {"pressure": 300, "gravity": 15, "magnetic-field": 10},
+}
+# Fluids that one planet has in its ground or sea and that no recipe makes (same data: the planet's tiles and
+# resources, and the recipes). Everything else can be made where it is needed, or comes by rocket.
+ONLY_FROM: dict[str, str] = {"lava": "vulcanus", "ammoniacal-solution": "aquilo", "lithium-brine": "aquilo", "fluorine": "aquilo"}
+# Sources to offer instead of one that does not fit, the most usual first
+PRESETS_TO_OFFER = ("nauvis_main_bus", "vulcanus_molten_bus", "vulcanus_raw_planet")
+
 IRON_CASTINGS = {"iron-plate", "steel-plate", "iron-gear-wheel", "pipe", "molten-iron"}
 COPPER_CASTINGS = {"copper-plate", "copper-cable", "molten-copper"}
 WATER_VULC = {"water", "steam"}
@@ -107,6 +126,17 @@ class StagePlan:
     inserter_out_name: str
     inserter_status: str
     dual_lane_output: bool = False
+    # What a layout has to carry away besides the product, when something in the stage spoils: "spoilage", and seeds
+    waste: tuple[str, ...] = ()
+
+
+WASTE = "spoilage"
+WASTE_TRICKLE = 0.01  # spoilage hardly comes out of a running factory; the number only says that a way out is needed
+
+
+def careful(stages: list[StagePlan]) -> bool:
+    """Something in this factory spoils: only the row generator builds layouts that take spoilage out."""
+    return any(s.waste for s in stages)
 
 
 @dataclass
@@ -115,6 +145,25 @@ class DagSolution:
     raw_inputs_per_sec: dict[str, float]
     byproducts_per_sec: dict[str, float]
     belt_loads: list[BeltLoadInfo]
+
+
+def on_one_planet(*names: str) -> bool:
+    """Is there a planet that allows all these recipes? The game refuses a recipe where the pressure (and so on) is wrong."""
+    from draftsman.data import recipes
+
+    limits: dict[str, tuple[float, float]] = {}
+    for name in names:
+        for c in recipes.raw.get(name, {}).get("surface_conditions") or []:
+            low, high = limits.get(c["property"], (-math.inf, math.inf))
+            limits[c["property"]] = max(low, c.get("min", -math.inf)), min(high, c.get("max", math.inf))
+    return all(low <= high for low, high in limits.values())
+
+
+def water_from_outside(target_recipe: str, supply: SupplyChoices) -> bool:
+    """Water would be made from acid, which works on Vulcanus only, for a product that cannot be made on Vulcanus."""
+    acid = supply.water_source == "vulcanus_acid_steam" or (
+        supply.water_source == "auto" and supply.planet_preset in ("vulcanus_molten_bus", "vulcanus_raw_planet"))
+    return acid and not on_one_planet(target_recipe, VULCANUS_OVERRIDES["steam"])
 
 
 def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[str], set[str], str]:
@@ -171,7 +220,7 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
     else:
         overrides.discard("low-density-structure")
 
-    if supply.water_source == "water_pipe":
+    if supply.water_source == "water_pipe" or water_from_outside(target_recipe, supply):
         base.add("water")
         overrides -= WATER_VULC
     elif supply.water_source == "vulcanus_acid_steam":
@@ -210,10 +259,10 @@ def _resolve_recipe(item_name: str, overrides: set[str]) -> str | None:
     if item_name in overrides and item_name in VULCANUS_OVERRIDES and VULCANUS_OVERRIDES[item_name] in RECIPES:
         return VULCANUS_OVERRIDES[item_name]
     # What cannot be made here comes in from outside
-    if item_name in RECIPES and RECIPES[item_name].problem in ("", "untested"):
+    if item_name in RECIPES and RECIPES[item_name].problem in ("", "untested") and not RECIPES[item_name].top_only:
         return item_name
     for r_name, spec in RECIPES.items():
-        if spec.problem in ("", "untested") and spec.results[0][0] == item_name and not r_name.startswith("casting-") and "from-lava" not in r_name:
+        if spec.problem in ("", "untested") and not spec.top_only and spec.results[0][0] == item_name and not r_name.startswith("casting-") and "from-lava" not in r_name:
             return r_name
     return None
 
@@ -240,6 +289,73 @@ def _topological_order(root_recipe: str, base_inputs: set[str], overrides: set[s
     r0 = get_recipe(root_recipe)
     dfs(r0.results[0][0], root_recipe)
     return list(reversed(post))
+
+
+def _plan_inputs(recipe_name: str, supply: SupplyChoices) -> tuple[list[str], list[str]]:
+    """The recipes made inside the factory (inputs side first) and what has to be brought to it."""
+    base, overrides, eff_root = _build_supply_rules(recipe_name, supply)
+    topo = _topological_order(eff_root, base, overrides)
+    outside: list[str] = []
+    for _, rn in topo:
+        for iname, _, _ in get_recipe(rn).ingredients:
+            if (iname in base or _resolve_recipe(iname, overrides) is None) and iname not in outside:
+                outside.append(iname)
+    return [rn for _, rn in reversed(topo)], outside
+
+
+def planets_for(made: list[str]) -> list[str]:
+    """The planets that allow all these recipes and the machines that make them. None of them: only in space."""
+    from draftsman.data import entities, recipes
+
+    protos = [recipes.raw.get(n, {}) for n in made]
+    protos += [entities.raw.get(select_machine(get_recipe(n), MachinePreferences()).name, {}) for n in made]
+    conditions = [c for p in protos for c in p.get("surface_conditions") or []]
+    return [
+        planet for planet, has in PLANETS.items()
+        if all(c.get("min", -math.inf) <= has[c["property"]] <= c.get("max", math.inf) for c in conditions)
+    ]
+
+
+def _no_common_planet(recipe_name: str, supply: SupplyChoices) -> dict[str, Any] | None:
+    """What keeps this chain from running anywhere: a fluid that is not where the rest of it has to be."""
+    made, outside = _plan_inputs(recipe_name, supply)
+    # Steam from acid is only a way to get water, which can also come from outside: it does not tie a product to Vulcanus
+    acid = VULCANUS_OVERRIDES["steam"]
+    planets = planets_for([n for n in made if n != acid])
+    bound = sorted(i for i in outside if i in ONLY_FROM)
+    # Something made only in space has no planet to name
+    if not planets or not bound:
+        return None
+    missing = [i for i in bound if ONLY_FROM[i] not in planets]
+    at_home = False
+    if not missing:
+        # The product is not tied to a planet, but these sources are: lava, or acid that is taken apart for water
+        vulcanus = supply.planet_preset.startswith("vulcanus") or str(supply.water_source).startswith("vulcanus") \
+            or str(supply.oil_source).startswith("vulcanus")
+        if "lava" not in bound and not (vulcanus and acid in made):
+            return None
+        missing = [i for i in bound if ONLY_FROM[i] != "vulcanus"]
+        at_home = True
+        if not missing:
+            return None
+    return {
+        "planets": planets, "missing": missing, "vulcanus_sources": at_home,
+        "missing_from": sorted({ONLY_FROM[i] for i in missing}),
+    }
+
+
+def planet_conflict(recipe_name: str, supply: SupplyChoices) -> dict[str, Any] | None:
+    """Does the chosen source ask for a fluid that is not on any planet where this can be made?
+
+    None when it fits. Else the planets, the fluids, and the source to take instead (None when no source helps).
+    """
+    found = _no_common_planet(recipe_name, supply)
+    if found is None:
+        return None
+    for preset in PRESETS_TO_OFFER:
+        if _no_common_planet(recipe_name, SupplyChoices(planet_preset=preset)) is None:
+            return {**found, "preset": preset}
+    return {**found, "preset": None}
 
 
 def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None) -> dict[str, Any]:
@@ -285,13 +401,7 @@ def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None)
 
     # Live preview of resulting stages & external bus inputs under current `supply`
     eff_supply = supply or SupplyChoices()
-    base, overrides, eff_root = _build_supply_rules(recipe_name, eff_supply)
-    topo = _topological_order(eff_root, base, overrides)
-    ext_preview: list[str] = []
-    for _, rn in topo:
-        for iname, _, _ in get_recipe(rn).ingredients:
-            if (iname in base or _resolve_recipe(iname, overrides) is None) and iname not in ext_preview:
-                ext_preview.append(iname)
+    made, ext_preview = _plan_inputs(recipe_name, eff_supply)
 
     return {
         "recipe": recipe_name,
@@ -308,9 +418,10 @@ def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None)
             "plastic": uses_plastic,
         },
         "intermediates": intermediates,
-        "preview_stage_count": len(topo),
-        "preview_stages": [rn for _, rn in reversed(topo)],
+        "preview_stage_count": len(made),
+        "preview_stages": made,
         "preview_external_inputs": sorted(ext_preview),
+        "planet_conflict": planet_conflict(recipe_name, eff_supply),
     }
 
 
@@ -398,6 +509,12 @@ def compute_stage_plan(
             fluid_in_each.append((iname, r))
         else:
             item_in_each.append((iname, r))
+    fuel = fuel_per_sec(mach.name, pwr_kw)
+    if fuel:
+        item_in_each.append((FUEL_ITEM, fuel))
+    handled = [n for n, _ in item_in_each] + [n for n, _, t in rec.results if t == "item"]
+    seeds = tuple(n for n, _, _ in rec.results[1:] if n.endswith("-seed"))
+    waste = (WASTE, *seeds) if any(spoil_ticks(n) for n in handled) else ()
     # Rule #15: Sort solid inputs descending by flow rate so highest-flow item gets the NEAR belt (stack/bulk inserter)
     # and lowest-flow item gets the FAR belt (long-handed inserter)!
     item_in_each.sort(key=lambda x: -x[1])
@@ -480,6 +597,7 @@ def compute_stage_plan(
         inserter_out_name=out_ins_name,
         inserter_status="OK" if ins_ok else "Bottleneck",
         dual_lane_output=dual_lane_out,
+        waste=waste,
     )
 
 
@@ -515,8 +633,10 @@ def solve_production_dag(
             reached_beacons=(reached_beacons or {}).get(rec_name),
             min_parallel_rows=row_ovr.get(rec_name, 1),
         )
-        # Track secondary byproducts (e.g., stone from lava!)
-        for res_name, res_amt, _ in sp.recipe.results[1:]:
+        # Track secondary byproducts (e.g., stone from lava!); a stage with waste takes its seeds out with it
+        if sp.waste:
+            byproducts[WASTE] += WASTE_TRICKLE
+        for res_name, res_amt, _ in () if sp.waste else sp.recipe.results[1:]:
             byproducts[res_name] += sp.crafts_per_sec_each * res_amt * sp.effective_productivity * sp.exact_machines
 
         for iname, irate_one in (*sp.item_inputs_each, *sp.fluid_inputs_each):

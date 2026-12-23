@@ -8,7 +8,7 @@ from collections import Counter
 from draftsman.blueprintable import Blueprint, BlueprintBook
 from draftsman.constants import Direction
 from draftsman.entity import new_entity
-from draftsman.signatures import Icon, SignalID
+from draftsman.signatures import Icon, ItemFilter, SignalID
 
 from bp_studio import __version__
 from bp_studio.catalog import BELTS, POLES, get_recipe
@@ -74,6 +74,12 @@ def panel_texts(v: BlueprintVariant) -> dict[int, str]:
     return texts
 
 
+def shared_belts(v: BlueprintVariant) -> str:
+    """Entry belts with a thing of its own on each lane: the drawing in the game cannot show that both must be brought."""
+    count = Counter(e.icon_name for e in v.entities if e.icon_name and "|" in e.icon_name and all(e.icon_name.split("|")) and e.role != "out_belt")
+    return "".join(f"\nBelts in: {n} with {' on one lane and '.join(name.split('|'))} on the other" for name, n in count.items())
+
+
 def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, description: str | None = None) -> Blueprint:
     bp = Blueprint()
     bp.version = (2, 1)
@@ -83,6 +89,7 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)\n"
         f"Path: {variant.path_name} | Area: {variant.area} ({variant.tile_width}x{variant.tile_height})\n"
         f"Output: {variant.items_per_sec:.2f}/s | Power: {variant.power_mw:.2f} MW | Fill: {variant.packing_density*100:.1f}%"
+        + shared_belts(variant)
     )
     if description is not None:  # a block of a book: how it joins the others
         bp.label = variant.path_name
@@ -125,6 +132,9 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
                 kwargs["always_show_in_alt_mode"] = True
 
         dent = new_entity(e.name, **kwargs)
+        if e.filters:
+            dent.use_filters = True
+            dent.filters = [ItemFilter(index=i, name=name) for i, name in enumerate(e.filters)]
         # In Draftsman 4.0.1 (attrs), `recipe` is an instance attribute (not class attribute),
         # and Furnace instances do not have `recipe` — set it directly on the instance!
         if e.recipe is not None and e.role in ("primary", "sub_craft") and "furnace" not in e.name and hasattr(dent, "recipe"):

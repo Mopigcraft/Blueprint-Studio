@@ -62,11 +62,11 @@ def test_rows_are_stored_with_their_real_settings(tmp_path: Path, monkeypatch: p
             seen.append((cfg.target_items_per_sec, beacons, tag))
             super().save(cfg, beacons, layouts, real, tag)
 
-    def fast(v: BlueprintVariant, c: StudioConfig, stop: object = None) -> float:
+    def fast(v: BlueprintVariant, c: StudioConfig, stop: object = None, spare: float = 1.0) -> float:
         return c.target_items_per_sec * 1.1
 
     monkeypatch.setattr(long_rows, "CellStore", lambda folder: Spy(tmp_path))
-    monkeypatch.setattr(long_rows, "_measure_in_factorio", fast)  # rows are stored only when this is the measure
+    monkeypatch.setattr(long_rows, "_measure", fast)  # rows are stored only when this is the measure
     cfg = StudioConfig(target_recipe="electronic-circuit", target_items_per_sec=20.0, module_preset="midgame_tier2", beacon_strategy=COMPACT)  # type: ignore[arg-type]
     cfg.machines.electronics = "assembling-machine-3"
     stage = LongRows(cfg, 2).stages[0]

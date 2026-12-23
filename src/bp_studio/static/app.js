@@ -2,6 +2,11 @@ let catalog = null, selectedGroup = "All", selectedRecipe = "electronic-circuit"
 let activeSimId = null, currentSim = null, lastSimVersion = -1, activeVariantIdx = 0;
 let openedSave = null;  // a saved blueprint on screen, in the shape of a finished search; the real search goes on behind it
 const shownSim = () => openedSave || currentSim;
+// Without a game the program's simulator says what a layout makes; such a rate is never shown as measured
+const simRate = v => v && v.real_items_per_sec == null ? v.simulated_items_per_sec ?? null : null;
+const simPasses = (rate, goal) => rate > 0 && rate >= goal * 0.98;
+const bySim = () => { const s = shownSim(); return !!s && (s.checker === "simulator" || (s.variants || []).some(v => simRate(v) != null)); };
+const simKey = key => bySim() ? `${key}_sim` : key;  // the words of the simulator where the game's would claim a test
 let activeSnap = null;  // {t, layout}: a moment picked on the chart
 let activeStep = null, stepLayouts = {};  // a step of the search picked in the side panel, and the layouts loaded so far
 let panX = 24, panY = 24, scale = 1.0, isPanning = false, sx0 = 0, sy0 = 0;
@@ -128,7 +133,7 @@ function showSteps(steps) {
     li.dataset.name = x.name;
     li.className = {running: "now", done: "done"}[x.state] || "";
     mark.className = "mark"; mark.setAttribute("aria-hidden", "true");
-    name.textContent = t(`r_${x.name}`); took.textContent = time(x);
+    name.textContent = t(x.name === "test" ? simKey("r_test") : `r_${x.name}`); took.textContent = time(x);
     li.append(mark, name, took);
     if (li.className && !had.has(x.name + li.className)) move(mark, [{transform: "scale(.4)", opacity: 0}, {transform: "none", opacity: 1}], 260);
     return li;
@@ -197,7 +202,7 @@ function renderRoute() {
   if (!steps) { el("route").replaceChildren(make("p", "count", t("no_search"))); return; }
   el("route").replaceChildren(...steps.map(x => {
     const li = make("li", x.state), head = make("div", "r-head");
-    head.append(make("b", "", t(`r_${x.name}`)), make("span", "", x.state === "waiting" || x.state === "skipped" ? t(`s_${x.state}`) : `${fmtNum(x.seconds, 0)} s`));
+    head.append(make("b", "", t(x.name === "test" ? simKey("r_test") : `r_${x.name}`)), make("span", "", x.state === "waiting" || x.state === "skipped" ? t(`s_${x.state}`) : `${fmtNum(x.seconds, 0)} s`));
     li.append(head, make("p", "", t(`rd_${x.name}`)));
     const facts = Object.entries(x.detail || {}).filter(([k]) => k !== "modules" || x.detail.modules > 1).map(([k, n]) => `${t(`f_${k}`)} ${k === "tries" ? fmtCount(n) : fmtNum(n)}`);
     if (facts.length) li.append(make("p", "facts", facts.join(", ")));
@@ -503,6 +508,10 @@ function skinSelect(sel, icon) {
   show = wireMenu(btn, menu);
   sel.pickFace();
 }
+function renderGameWarn() {
+  const game = catalog && catalog.game_check || {};
+  if (game.problem) el("gameWarnText").textContent = fill(t("gm_" + game.problem), {v: game.version});
+}
 async function setLang(lang) {
   currentLang = pickLang([lang]);
   try { localStorage.setItem("bp_studio_lang", currentLang); } catch { /* private window */ }  // for the page on GitHub Pages before the helper answers
@@ -523,6 +532,7 @@ async function setLang(lang) {
     renderCatPills();
     fillSelect(el("selPlanetPreset"), catalog.planet_presets, "nauvis_main_bus", dict("presets"));
     fillLists(); renderSpeedPicks();
+    renderPlanetNote(); renderGameWarn();
     if (shownSim()) renderActiveSim(false);
     renderAlgorithms();
     showSteps(currentSim && currentSim.steps);
@@ -677,6 +687,28 @@ function renderSpeedPicks() {
     box.append(b);
   }
 }
+// The product cannot be made where the chosen sources are (the server says why, and which source would fit)
+let planetConflict = null;
+function renderPlanetNote() {
+  const c = planetConflict, note = el("planetNote");
+  note.classList.toggle("on", !!c);  // the words stay while it closes
+  el("stagePreviewBadge").parentElement.classList.toggle("warn-mark", !!c);
+  if (!c) return;
+  const list = (items, type) => new Intl.ListFormat(numLocale(), {type}).format(items);
+  const rec = catalog && catalog.recipes.find(r => r.name === c.recipe);
+  const where = (c.vulcanus_sources ? c.missing_from : c.planets).map(p => dict("planet_on")[p] || pretty(p));
+  el("planetNoteText").textContent = fill(t(c.vulcanus_sources ? "planet_away" : "planet_only"),
+    {name: rec ? recName(rec) : itemName(c.recipe), where: list(where, "disjunction"), what: list(c.missing.map(itemName), "conjunction")});
+  const fix = el("btnPlanetFix");
+  fix.classList.toggle("hidden", !c.preset);
+  if (!c.preset) return;
+  fix.textContent = fill(t("planet_fix"), {preset: dict("presets")[c.preset] || pretty(c.preset)});
+  fix.onclick = () => {
+    const sel = el("selPlanetPreset");
+    sel.value = c.preset;
+    sel.dispatchEvent(new Event("change", {bubbles: true}));  // as if picked by hand, so it is remembered too
+  };
+}
 async function refreshSupplyPreview(resetIntermediates = false) {
   if (resetIntermediates) {
     externalItemsSet.clear();
@@ -689,6 +721,8 @@ async function refreshSupplyPreview(resetIntermediates = false) {
   });
   if (!resp.ok) return;
   const info = await resp.json();
+  planetConflict = info.planet_conflict && {...info.planet_conflict, recipe: info.recipe};
+  renderPlanetNote();
   const isDirect = el("selPlanetPreset").value === "direct_only";
   el("wrapIron").classList.toggle("hidden", isDirect || !info.lineages.iron);
   el("wrapCopper").classList.toggle("hidden", isDirect || !info.lineages.copper);
@@ -736,7 +770,7 @@ async function refreshSupplyPreview(resetIntermediates = false) {
     "crude-oil", "heavy-oil", "light-oil", "petroleum-gas", "sulfuric-acid", "lava",
     "calcite", "tungsten-ore", "scrap", "holmium-ore", "holmium-solution",
     "ammoniacal-solution", "lithium-brine", "fluorine", "ice", "yumako", "jellynut",
-    "spoilage", "raw-fish", "molten-iron", "molten-copper"
+    "spoilage", "raw-fish", "molten-iron", "molten-copper", "nutrients"
   ]);
   const pills = el("externalPreviewPills"); pills.textContent = "";
   const rankOf = inp => (externalItemsSet.has(inp) ? 2 : (RAW_RESOURCES.has(inp) ? 0 : 1));
@@ -990,6 +1024,12 @@ function drawGeekChart(sim) {
     tx.textContent = str; svg.append(tx); return tx;
   };
 
+  for (const [node, key] of [[el("dlgChart").querySelector(".chart-note"), "chart_hint"], [el("dlgChart").querySelector('[data-i18n^="lg_up"]'), "lg_up"]]) {
+    if (!node || node.dataset.i18n === simKey(key)) continue;
+    node.dataset.i18n = simKey(key);
+    node.textContent = t(node.dataset.i18n);
+  }
+
   // 1. Hairlines of the scale
   for (let a = minA; a <= maxA + step / 2; a += step) {
     const gy = py(a);
@@ -1027,7 +1067,7 @@ function drawGeekChart(sim) {
   if (up) {
     const ux = px(up.p.t), uy = py(up.p.area), fy = py(up.from);
     marks.append(svgEl("line", {x1: ux, y1: fy, x2: ux, y2: uy, stroke: "#f0b866", "stroke-width": 1.4, "stroke-dasharray": "3 3"}));
-    const txt = t(up.p.step === "test" ? "c_up_test" : "c_up");
+    const txt = t(up.p.step === "test" ? simKey("c_up_test") : "c_up");
     const right = ux + txt.length * 6.4 + 16 < W - padR;
     const lbl = svgEl("text", {x: right ? ux + 9 : ux - 9, y: Math.max(padT + 12, uy - 8), fill: "#f0b866", "font-size": 12, "text-anchor": right ? "start" : "end"});
     lbl.textContent = `${txt} (+${fmtNum(up.diff)})`;
@@ -1038,10 +1078,12 @@ function drawGeekChart(sim) {
   // The end of the search: what won, and whether the game has confirmed it
   const top = !isRunning && sim.status !== "verifying" && sim.variants && sim.variants[0];
   if (top && chartPanEnd === null) {
+    const sim_rate = simRate(top), bySimulator = sim_rate != null && simPasses(sim_rate, Math.min(sim.target_items_per_sec, top.items_per_sec));
     const proven = top.real_items_per_sec != null;
     const below = tipY + 22 < padT + ch - 2;  // under the end of the line, where the jumps above it do not reach
     const lbl = svgEl("text", {x: tipX - 10, y: below ? tipY + 22 : Math.max(padT + 12, tipY - 12), fill: proven ? "#7fd19b" : "#e6ebf2", "font-size": 12.5, "font-weight": 600, "text-anchor": "end"});
-    lbl.textContent = fill(t(proven ? "c_result_ok" : "c_result"), {a: fieldsOf(top.area)});
+    if (bySimulator) lbl.setAttribute("fill", "#9fd0ff");
+    lbl.textContent = fill(t(proven ? "c_result_ok" : bySimulator ? "c_result_sim" : "c_result"), {a: fieldsOf(top.area)});
     marks.append(lbl);
   }
   svg.append(marks);
@@ -1057,12 +1099,12 @@ function drawGeekChart(sim) {
     const p = allHist[at], first = allHist.findLastIndex((q, i) => i < at && q.area > 0 && q.area !== p.area), jump = first >= 0 ? p.area - allHist[first].area : 0;
     // Speed over the last few seconds before the pointer
     const from = allHist.findLast(q => q.t <= p.t - 2) || allHist[0], speed = p.t > from.t ? (p.evals - from.evals) / (p.t - from.t) : 0;
-    const by = allHist.slice(first + 1, at + 1).find(q => q.by), who = by ? t(`t_${by.by}`) : p.step ? t(`r_${p.step}`) : "";
+    const by = allHist.slice(first + 1, at + 1).find(q => q.by), who = by ? t(`t_${by.by}`) : p.step ? t(p.step === "test" ? simKey("r_test") : `r_${p.step}`) : "";
     mark(chartHoverT, "#a3b0c2");
     plot.append(svgEl("circle", {cx: px(chartHoverT), cy: py(p.area), r: 4.5, fill: "#e6ebf2", stroke: "#0d1117", "stroke-width": 1.5}));
     const tries = p.evals ? `\n${fmtCount(p.evals)} ${t("c_tries")}${speed > 0 ? `, ${fmtCount(speed)} ${t("c_tries")}/s` : ""}` : "";
     const near = (sim.tests || []).filter(x => Math.abs(x.t - chartHoverT) <= tSpan * 0.015);
-    const tested = near.map(x => `\n${fill(t(x.ok ? "c_test_ok" : "c_test_bad"), {a: fieldsOf(x.area), r: fmtNum(x.real, 2), g: fmtNum(x.goal, 2)})}`).join("");
+    const tested = near.map(x => `\n${fill(t(simKey(x.ok ? "c_test_ok" : "c_test_bad")), {a: fieldsOf(x.area), r: fmtNum(x.real, 2), g: fmtNum(x.goal, 2)})}`).join("");
     tip.textContent = `${fmtNum(chartHoverT, 1)} s, ${fieldsOf(p.area)}${who ? `, ${who}` : ""}${jump ? `\n${t("c_change")} ${jump < 0 ? "−" : "+"}${fmtNum(Math.abs(jump))}` : ""}${tries}${tested}`;
     tip.style.display = "block";
     const x = px(chartHoverT), wide = tip.offsetWidth;
@@ -1351,13 +1393,16 @@ function stepCards(sim) {
     c.dataset.key = `step ${m.name}`;
     c.className = "path-card step" + (activeStep === m.name ? " active" : "");
     c.setAttribute("aria-pressed", activeStep === m.name);
-    const what = document.createElement("span"); what.className = "what"; what.textContent = `${i + 1}. ${t("ms_" + m.name)}`;
+    const what = document.createElement("span"); what.className = "what"; what.textContent = `${i + 1}. ${t(m.name === "final" ? simKey("ms_final") : "ms_" + m.name)}`;
     const size = document.createElement("span"); size.className = "size"; size.textContent = fmtNum(m.area);
     const note = document.createElement("small");
     const loaded = stepLayouts[m.variant_id];
     const real = m.real_items_per_sec ?? (loaded && loaded.real_items_per_sec);
+    const worked = real == null ? simRate(m) ?? simRate(loaded) : null;
     if (real != null) note.className = "proven";
-    note.textContent = `${m.tile_width}×${m.tile_height}, ${real != null ? `${t("proven")} ${fmtNum(real, 2)}/s` : t("unmeasured")}`;
+    if (worked != null) note.className = "simulated";
+    const rate = real != null ? `${t("proven")} ${fmtNum(real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t(bySim() ? "not_checked" : "unmeasured");
+    note.textContent = `${m.tile_width}×${m.tile_height}, ${rate}`;
     c.append(what, size, note);
     c.onclick = () => pickStep(m);
     return c;
@@ -1395,7 +1440,7 @@ function renderActiveSim(autoFit = true) {
   }
 
   // Drafts that do not work are shown only until something works
-  const works = v => ((oById[v.variant_id] || {}).real_items_per_sec ?? v.real_items_per_sec ?? v.items_per_sec) > 0;
+  const works = v => ((oById[v.variant_id] || {}).real_items_per_sec ?? v.real_items_per_sec ?? v.simulated_items_per_sec ?? v.items_per_sec) > 0;
   const anyWorks = rd.variants.some(works);
   rd.variants.forEach((v, idx) => {
     if (anyWorks && !works(v) && idx !== activeVariantIdx) return;
@@ -1414,12 +1459,28 @@ function renderActiveSim(autoFit = true) {
     if (v.algorithm) c.append(algoLabel(v.algorithm));
     const real = oById[v.variant_id] ? oById[v.variant_id].real_items_per_sec : v.real_items_per_sec;
     // What the real game measured stands out; a rate the program only worked out does not look the same
-    const seal = document.createElement("span");
+    const seal = document.createElement("span"), worked = real == null ? v.simulated_items_per_sec : null;
+    const each = block && block.copies > 1 ? ` ${t("bk_each")}` : "";
     if (!works(v)) { seal.className = "seal bad"; seal.textContent = t("broken"); }
-    else if (real != null) { seal.className = "seal ok"; seal.textContent = `${t("seal_ok")} ${fmtNum(real, 2)}/s${block && block.copies > 1 ? ` ${t("bk_each")}` : ""}`; seal.title = t("seal_ok_d"); }
+    else if (real != null) { seal.className = "seal ok"; seal.textContent = `${t("seal_ok")} ${fmtNum(real, 2)}/s${each}`; seal.title = t("seal_ok_d"); }
+    else if (worked != null) {
+      const ok = simPasses(worked, block ? v.items_per_sec : Math.min(rd.target_items_per_sec, v.items_per_sec));
+      seal.className = ok ? "seal sim" : "seal slow";
+      seal.textContent = `${t(ok ? "seal_sim" : "seal_sim_slow")} ${fmtNum(worked, 2)}/s${each}`; seal.title = t("seal_sim_d");
+    }
+    else if (rd.checker === "simulator" && rd.status !== "running" && rd.status !== "verifying") {
+      seal.className = "seal guess"; seal.textContent = `${t("seal_unchecked")} ${fmtNum(v.items_per_sec, 2)}/s`; seal.title = t("seal_unchecked_d");
+    }
     else { seal.className = "seal guess"; seal.textContent = `${t("seal_guess")} ${fmtNum(v.items_per_sec, 2)}/s`; seal.title = t("unmeasured"); }
     c.append(seal);
-    const waste = Object.entries(v.byproducts_per_sec || {});
+    // Something that spoils: the nutrients to bring and the belt that takes spoilage out, said in words
+    const fed = (v.raw_inputs_per_sec || {}).nutrients;
+    for (const say of [fed && t("nutrients_in").replace("{n}", fmtNum(fed, 2)), (v.byproducts_per_sec || {}).spoilage && t(v.entities.some(e => (e.filters || []).some(f => f.endsWith("-seed"))) ? "spoil_seeds" : "spoil_out")]) {
+      if (!say) continue;
+      const note = document.createElement("small"); note.className = "waste"; note.textContent = say;
+      c.append(note);
+    }
+    const waste = Object.entries(v.byproducts_per_sec || {}).filter(([name]) => name !== "spoilage");
     if (waste.length) {
       const note = document.createElement("small"); note.className = "waste";
       note.textContent = `${t("take_away")} ${waste.map(([name, rate]) => `${itemName(name)} ${fmtNum(rate, 1)}/s`).join(", ")}`;
@@ -1448,7 +1509,7 @@ function renderActiveSim(autoFit = true) {
   renderMadeBy(av);
   renderGraph(av);
   el("kpiDim").textContent = `${av.tile_width}×${av.tile_height}`;
-  el("kpiRate").textContent = `${fmtNum(avOracle ? avOracle.real_items_per_sec : av.items_per_sec, 2)}/s`;
+  el("kpiRate").textContent = `${fmtNum(avOracle ? avOracle.real_items_per_sec : simRate(av) ?? av.items_per_sec, 2)}/s`;
   el("kpiPower").textContent = `${av.power_mw.toFixed(2)} MW`;
   el("kpiBelt").textContent = `${av.max_belt_load_pct.toFixed(0)}%`;
   el("kpiDens").textContent = `${(av.packing_density * 100).toFixed(1)}%`;
@@ -1533,7 +1594,7 @@ function renderScoreBreakdown(b) {
   if (!b) return;
   const measured = {
     area: v => `${v.toFixed(0)}`, aspect: v => `${v.toFixed(2)}:1`, transport: v => `${v.toFixed(0)}`,
-    power: v => `${v.toFixed(1)} MW`, shortfall: v => `${(v * 100).toFixed(1)}%`,
+    power: v => `${v.toFixed(1)} MW`, shortfall: v => `${(v * 100).toFixed(1)}%`, belts: v => `${v.toFixed(0)}`,
   };
   const tbl = document.createElement("table"); tbl.className = "score-tbl";
   const addRow = (cells, tag, cls) => {
@@ -1679,13 +1740,20 @@ window.addEventListener("blur", () => held.clear());
 async function init() {
   catalog = await (await fetch("/api/catalog")).json();
   // The player's game, said once at the start: what will not work without Factorio 2.1 with Space Age
-  const game = catalog.game_check || {};
-  if (game.problem) { el("gameWarnText").textContent = fill(t("gm_" + game.problem), {v: game.version}); el("gameWarn").hidden = false; }
+  renderGameWarn();
+  if ((catalog.game_check || {}).problem) el("gameWarn").hidden = false;
   if (catalog.version) {
     el("appVersion").textContent = catalog.version;
     tabTitle();
   }
   maxCpu = catalog.cpu_count || 8;
+  // 1.1 in the browser knew of one thread only and saved that "1": once, it is not taken for a choice
+  if (window.BP_WEB && maxCpu > 1) {
+    try {
+      if (PREFS.workers === 1 && !localStorage.getItem("bp_studio_all_threads")) PREFS.workers = 0;
+      localStorage.setItem("bp_studio_all_threads", "1");
+    } catch { /* private window */ }
+  }
   el("rngWorkers").max = String(maxCpu); setPower(PREFS.workers > 0 ? Math.min(1, PREFS.workers / maxCpu) : 0.5);
 
   if (el("chkRemember").checked) {
@@ -1804,13 +1872,13 @@ function showLive(data, step) {
   if (sig !== liveSig) { liveSig = sig; liveSince = now; }
   const quiet = Math.round((now - liveSince) / 1000), tries = (data.placement_evals || 0) + (data.routing_evals || 0);
   const said = [];
-  if (step) said.push(`${t(`r_${step.name}`)}: ${fmtNum(step.seconds, 0)} s`);
+  if (step) said.push(`${t(step.name === "test" ? simKey("r_test") : `r_${step.name}`)}: ${fmtNum(step.seconds, 0)} s`);
   if (tries) said.push(`${t("live_tries")} ${fmtCount(tries)}`);
   if ((data.history || []).some(p => p.area > 0) && data.stagnation_sec >= 5) said.push(fill(t("live_gain"), {n: Math.round(data.stagnation_sec)}));
   el("workingLive").textContent = said.join(", ");
   if (quiet < 60) { el("statusTxt").classList.remove("warn"); return; }
   const cpu = data.telemetry ? Math.round(data.telemetry.cpu_percent) : null;
-  const key = step && step.name === "test" ? "live_game" : cpu != null && cpu < 10 && quiet >= 120 ? "live_stuck" : "live_busy";
+  const key = step && step.name === "test" ? simKey("live_game") : cpu != null && cpu < 10 && quiet >= 120 ? "live_stuck" : "live_busy";
   setStatus(fill(t(key), {n: quiet, cpu: cpu ?? "?"}), false);
   el("statusTxt").classList.toggle("warn", key === "live_stuck");
 }
@@ -1949,8 +2017,9 @@ async function saveCard(btn) {
   const facts = `${fieldsOf(v.area)}, ${v.tile_width}×${v.tile_height}, `;
   ctx.fillText(facts, 98, y + 76);
   const x = 98 + ctx.measureText(facts).width;
-  ctx.fillStyle = real != null ? "#7fd19b" : "#a3b0c2";
-  ctx.fillText(real != null ? `${t("proven")} ${fmtNum(real, 2)}/s` : t("unmeasured"), x, y + 76);
+  const worked = real == null ? v.simulated_items_per_sec : null;
+  ctx.fillStyle = real != null ? "#7fd19b" : worked != null ? "#9fd0ff" : "#a3b0c2";
+  ctx.fillText(real != null ? `${t("proven")} ${fmtNum(real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t(bySim() ? "not_checked" : "unmeasured"), x, y + 76);
   ctx.textAlign = "right"; ctx.fillStyle = "#7d8ca1"; ctx.font = '14px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`Blueprint Studio ${catalog.version}`, W - 24, y + 46);
   const blob = await new Promise(ok => c.toBlob(ok, "image/png")), a = document.createElement("a");
@@ -2048,7 +2117,9 @@ function saveRow(s, trash, open, title) {
   const name = make("input", "save-name"); name.type = "text"; name.maxLength = 120; name.value = s.name; name.setAttribute("aria-label", t("sv_label")); name.disabled = trash;
   name.onchange = () => { if (name.value.trim()) change({name: name.value.trim()}).catch(() => { name.value = s.name; }); else name.value = s.name; };
   name.onkeydown = ev => { if (ev.key === "Enter") name.blur(); };
-  const facts = make("div", "facts"), real = make("span", s.real != null ? "proven" : "", s.real != null ? `${t("proven")} ${fmtNum(s.real, 2)}/s` : t("unmeasured"));
+  const worked = s.real == null ? s.simulated : null;
+  const facts = make("div", "facts"), real = make("span", s.real != null ? "proven" : worked != null ? "simulated" : "",
+    s.real != null ? `${t("proven")} ${fmtNum(s.real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t("unmeasured"));
   facts.append(`${title}, ${fieldsOf(s.area || 0)} (${s.width}×${s.height}), `, real, `, ${String(s.created).slice(0, 16).replace("T", " ")}, ${t("sv_version")} ${s.version}`);
   const acts = make("div", "acts");
   if (trash) acts.append(button(t("sv_restore"), async () => { await savesCall(`/${encodeURIComponent(s.id)}/restore`, "POST"); await loadSaves(); }));

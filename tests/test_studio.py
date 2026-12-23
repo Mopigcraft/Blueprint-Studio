@@ -579,13 +579,14 @@ def test_a_bigger_puzzle_does_not_replace_a_smaller_one_on_screen() -> None:
 
 def test_a_layout_with_a_repeated_name_keeps_its_measurement(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     """Factorio confirms the second layout called the same; the search must not drop it as too slow."""
-    from bp_studio import module_search, sessions
+    from bp_studio import judge, module_search, sessions
     from bp_studio.models import BlueprintVariant
 
     def fake(variants: list, cfg: StudioConfig, **_: object) -> dict:  # type: ignore[type-arg]
         return {"error": None, "results": [{"variant_id": v.variant_id, "real_items_per_sec": 2.0} for v in variants]}
 
     monkeypatch.setattr(module_search, "verify_variants_in_factorio", fake)
+    monkeypatch.setattr(judge, "oracle_available", lambda: True)  # the fake stands for the game, also where there is none
     sim = sessions.ContinuousSimJob("t", sessions.SimRequest(config=StudioConfig(target_recipe="iron-gear-wheel", target_items_per_sec=2.0)))
     layout = BlueprintVariant(
         variant_id="Cell puzzle 1", path_name="p", path_tagline="", strategy_tag="auto|cells|med|s4", entities=[], tile_width=1, tile_height=1, occupied_tiles=1,

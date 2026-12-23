@@ -97,6 +97,35 @@ class RecipeSpec:
     problem: str = ""  # why the planner cannot build it well: spoils, nutrients, loop, many, machine, outputs, untested
     main: str = ""  # another recipe that stands for the same product on the list
     listed: bool = True  # on the product list of the production line (not: rocket parts, asteroids, space only)
+    # Something in it spoils (or it is made from spoilage): its layouts take spoilage out, see `perishables`
+    spoils: bool = False
+    # Made only when asked for: a factory never makes it for itself, it arrives from outside (biochamber recipes)
+    top_only: bool = False
+
+
+# Recipes with something that spoils whose layouts were measured in the game, also after a standstill (docs/psucie.md).
+# Biter eggs hatch when the factory waits, so productivity module 3 and the biolab are not here.
+SPOIL_OK = frozenset({"stack-inserter", "efficiency-module-3", "agricultural-tower", "capture-robot-rocket"})
+BIO_OK = frozenset({"yumako-processing", "jellynut-processing", "bioflux", "nutrients-from-bioflux", "bioplastic", "carbon-fiber"})
+FUEL_ITEM = "nutrients"  # what a biochamber burns
+
+
+def spoil_ticks(item: str) -> int:
+    """How long the item lasts (0: it does not spoil). From the game's data."""
+    from draftsman.data import items as d_items
+
+    return int(d_items.raw.get(item, {}).get("spoil_ticks") or 0)
+
+
+def fuel_per_sec(machine: str, power_kw: float) -> float:
+    """Nutrients one machine burns every second at this power, 0 for a machine that does not burn them."""
+    from draftsman.data import entities as d_entities, items as d_items
+
+    source = d_entities.raw.get(machine, {}).get("energy_source") or {}
+    if FUEL_ITEM not in (source.get("fuel_categories") or []):
+        return 0.0
+    joules = float(str(d_items.raw[FUEL_ITEM]["fuel_value"]).rstrip("MJ")) * 1000.0  # kJ
+    return power_kw / joules
 
 
 # Off the product list (4.14.11): parts of a rocket are made in the silo, asteroids and what they are for live in space,
@@ -395,7 +424,11 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
                     amt = float(res.get("amount", 1))
                     if "amount_min" in res and "amount_max" in res:
                         amt = 0.5 * (float(res["amount_min"]) + float(res["amount_max"]))
-                    prob = float(res.get("probability", 1.0))
+                    # 2.1 has two kinds of chance: of its own, or a share of one throw for all products
+                    share = res.get("shared_probability")
+                    prob = float(res.get("independent_probability", res.get("probability", 1.0)))
+                    if share:
+                        prob *= float(share.get("max", 1.0)) - float(share.get("min", 0.0))
                     extra = float(res.get("extra_count_fraction", 0.0))
                     res_list.append((str(res["name"]), amt * prob + extra, str(res.get("type", "item"))))
         elif "result" in raw:
@@ -404,18 +437,23 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
         if not res_list:
             continue
 
+        if r_name in BIO_OK or r_name in SPOIL_OK:
+            # what the recipe is for comes first: a yumako processing makes mash, the seed is only what is left over
+            res_list.sort(key=lambda r: r[0].endswith("-seed"))
+
         fluid_in = sum(1 for _, _, t in ing_list if t == "fluid")
         item_in = sum(1 for _, _, t in ing_list if t == "item")
         names_in, names_out = {x[0] for x in ing_list}, {x[0] for x in res_list}
         machines = [m for m in MACHINES.values() if set(cats) & set(m.categories)]
         problem = ""
-        if (names_in | names_out) & spoiling:
+        perishable = bool((names_in | names_out) & spoiling)
+        if perishable and r_name not in SPOIL_OK | BIO_OK:
             problem = "spoils"
         elif not machines or not ing_list:
             problem = "machine"
         elif fluid_in > 2 or item_in > 4:
             problem = "many"
-        elif [m.name for m in machines] == ["biochamber"]:
+        elif [m.name for m in machines] == ["biochamber"] and r_name not in BIO_OK:
             problem = "nutrients"
         elif names_in & names_out:
             problem = "loop"
@@ -434,6 +472,8 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
             categories=cats,
             allow_productivity=bool(raw.get("allow_productivity", False)),
             problem=problem,
+            spoils=perishable,
+            top_only=r_name in BIO_OK,
             # made only where there is no gravity (in space), from asteroids, or one of SPACE_THINGS
             listed=not (r_name in SPACE_THINGS or "crushing" in cats or "asteroid" in r_name
                         or any(c.get("property") == "gravity" and c.get("max") == 0 for c in raw.get("surface_conditions") or [])),
@@ -498,8 +538,8 @@ def select_machine(recipe: RecipeSpec, prefs: MachinePreferences) -> MachineSpec
             return MACHINES["cryogenic-plant"]
         return MACHINES["chemical-plant"]
 
-    # 6. Pure Gleba organic
-    if cats == {"organic"}:
+    # 6. Pure Gleba organic, and the recipes that are made in the biochamber for its extra output
+    if cats == {"organic"} or recipe.name in BIO_OK:
         return MACHINES["biochamber"]
 
     # 7. Standard assembling domain: user chooses Assembler 3 / 2 / 1
@@ -575,7 +615,12 @@ def get_fluidbox_ports(
     direction_val: int = 0,
     prod_type: str = "input",
 ) -> list[tuple[int, int, int]]:
-    """Query Draftsman 4.0.1 for exact external pipe connection tiles `(px, py, dir16)`."""
+    """Query Draftsman 4.0.1 for exact external pipe connection tiles `(px, py, dir16)`.
+
+    They come in the order of the fluids of a recipe. A machine with three inlets gives the first of two fluids the first two
+    inlets and the second one the last (measured in Factorio on the cryogenic plant), so the middle inlet comes last here.
+    `port_fluid` says what each of them carries.
+    """
     spec = MACHINES[machine_name]
     rot_steps = (direction_val // 4) % 4
     w = spec.width if rot_steps % 2 == 0 else spec.height
@@ -607,4 +652,13 @@ def get_fluidbox_ports(
         pass
     if not results:
         results.append((mx + w // 2, my - 1, 0))
+    if prod_type == "input" and len(results) == 3:
+        results = [results[0], results[2], results[1]]
     return results
+
+
+def port_fluid(k: int, fluids: list[str], side: str) -> str | None:
+    """What the connection number `k` of `get_fluidbox_ports` carries for a recipe with these fluids; None = nothing."""
+    if len(fluids) == 1 or k < len(fluids):
+        return fluids[min(k, len(fluids) - 1)]
+    return fluids[0] if side == "input" and len(fluids) == 2 and k == 2 else None

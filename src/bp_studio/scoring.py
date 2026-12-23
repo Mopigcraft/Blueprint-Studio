@@ -2,7 +2,11 @@
 
 `score` is a cost, lower = better, in "tile-equivalents per useful item/s":
 
-    cost_tiles = area + aspect + transport + power      (+ shortfall when the target is missed)
+    cost_tiles = area + aspect + transport + power + belts      (+ shortfall when the target is missed)
+
+`belts` (1.1.1) charges every belt in or out beyond what the amounts need: four copies with an iron belt each at 16%
+instead of one trunk. Only the finished layouts know their entries, so the Rust engine leaves this term out; its drafts
+are single pieces with one belt per item anyway (see `feeds.py`).
     score      = cost_tiles / rate ** rate_exponent
 
 `rate` is `min(items/s, target)` unless the goal explicitly asks for more output, so overproduction
@@ -23,6 +27,7 @@ MIN_RATE = 1e-6
 _BALANCED: dict[str, Any] = {
     "aspect_free": 1.6, "aspect_tiles": 12.0, "transport_tiles": 0.06, "power_tiles": 0.05,
     "cap_at_target": True, "rate_exponent": 1.0,
+    "extra_belt_tiles": 100.0,  # a belt more to bring from the bus is worth about this many tiles of a layout
 }
 
 # Weights are tile-equivalents: per unit of aspect ratio above `aspect_free`, per transport tile, per MW.
@@ -56,7 +61,7 @@ def effective_rate(final_stage_ips: float, target: float, stage_ratios: list[flo
 
 def compute_score(
     *, objective: str, area: int, width: int, height: int, transport_tiles: int,
-    power_mw: float, items_per_sec: float, target: float,
+    power_mw: float, items_per_sec: float, target: float, extra_belts: int = 0,
 ) -> ScoreBreakdown:
     w = weights_for(objective)
     aspect = max(width, height) / max(1, min(width, height))
@@ -65,6 +70,7 @@ def compute_score(
         ScoreTerm(key="aspect", value=aspect, tiles=max(0.0, aspect - w["aspect_free"]) * w["aspect_tiles"]),
         ScoreTerm(key="transport", value=float(transport_tiles), tiles=transport_tiles * w["transport_tiles"]),
         ScoreTerm(key="power", value=power_mw, tiles=power_mw * w["power_tiles"]),
+        ScoreTerm(key="belts", value=float(extra_belts), tiles=extra_belts * w.get("extra_belt_tiles", 0.0)),
     ]
     base = sum(t.tiles for t in terms)
     ratio = items_per_sec / max(MIN_RATE, target)
@@ -91,6 +97,8 @@ def compute_score(
 
 def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
     """(Re)score a finished blueprint in place from its final entity list."""
+    from bp_studio.feeds import extra_belts  # feeds needs the oracle, which needs this module
+
     b = compute_score(
         objective=objective,
         area=v.area,
@@ -100,6 +108,7 @@ def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
         power_mw=v.power_mw,
         items_per_sec=v.items_per_sec,
         target=target,
+        extra_belts=extra_belts(v),
     )
     v.score = b.score
     v.score_breakdown = b

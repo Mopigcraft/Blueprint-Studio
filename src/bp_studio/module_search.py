@@ -19,7 +19,9 @@ from bp_studio.catalog import BELTS
 from bp_studio.cells import NO_SPLIT_PATIENCE, CellPlan, CellSearch, SplitResult, own_pieces
 from bp_studio.models import BeaconStrategy, BlueprintVariant, CellInfo, StudioConfig
 from bp_studio.modules import clean, pull, stack
-from bp_studio.oracle import oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
+from bp_studio.judge import worth_testing
+from bp_studio import judge
+from bp_studio.oracle import game_notes, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.balance import flows
 from bp_studio.pieces import Piece, make_piece
 from bp_studio.planner import DagSolution, solve_production_dag
@@ -45,6 +47,7 @@ NEW_CELLS_SEC = 10.0  # second stage: time for tighter layouts of the chosen cel
 TIGHTEN_SEC = 45.0  # this is polishing: every percent counts
 TIGHTEN_PATIENCE = 12.0
 FRESH_STARTS = 4  # new puzzles to pull together next to the polished one, two seconds each
+SIMULATED = 12  # puzzles looked at before the test in the game, smallest first
 MIN_COPIES_TO_ADD = 2
 MIN_PUZZLE_SEC = 20.0  # a puzzle improves in rarer steps than the other engines
 FIRST_STARTS = 5  # with six starts the results of two factories were 0.5% and 1.6% smaller on average, in the same time
@@ -382,9 +385,11 @@ class ModuleSearch(SearchBase):
                 puzzle, best, better_ones = self._tighten(sim, search, split, cells_cfg, puzzle, best, found, finished, best_map, halt)
                 found = sorted([*better_ones, *found], key=lambda v: size_of(sim, v))  # equal ones stay newest first
             if tired or halt():
-                if found and not sim.stop_requested and oracle_available():
+                if found and not sim.stop_requested and judge.checked():
                     sim.step("test")
-                    sim.engine_used = "Puzzle 3/3: checking in real Factorio"
+                    sim.engine_used = f"Puzzle 3/3: checking in {'the simulator' if judge.alone() else 'real Factorio'}"
+                    if search.asked:
+                        sim.log(f"Cells measured so far: {search.asked['simulator']} in the simulator, {search.asked['game']} in Factorio.")
                     newest = self._prove(sim, found, best_map, finished)
                     measured = True
                     if newest is None and proven is not None:
@@ -424,7 +429,7 @@ class ModuleSearch(SearchBase):
                 self._record(sim, best_map, shown, time.perf_counter() - anchor_t)
 
         if found and proven is not None:
-            # Stopped before the newest puzzle was measured: keep the one Factorio has confirmed
+            # Stopped before the newest puzzle was measured: keep the one that was confirmed
             with sim.lock:
                 best_map["cells"] = proven
                 self._record(sim, best_map, True, 0.0)
@@ -555,25 +560,38 @@ class ModuleSearch(SearchBase):
     ) -> BlueprintVariant | None:
         """Measure the smallest puzzles in real Factorio; the smallest one that reaches its rate counts."""
         cfg = sim.req.config  # the whole factory, all modules together
-        tried = to_measure(found)
         # Modules do not depend on each other, so two neighbours show what the whole stack makes
         pair = min(2, sim.copies)
         share = cfg.target_items_per_sec / sim.copies
+        if sim.copies < MIN_COPIES_TO_ADD:  # else a slower module may still win with one more of it
+            looked = found[:SIMULATED]
+            alone = [sim.module_of[v.variant_id].model_copy(update={"variant_id": v.variant_id}) for v in looked]
+            good = {v.variant_id for v in worth_testing(alone, cfg, share, max(PROOF_TICKS, ticks_for_rate(share)), LONG_WARMUP_TICKS, lambda: sim.stop_requested)}
+            found = [v for v in looked if v.variant_id in good]
+            if len(found) < len(looked):
+                sim.log(f"The simulator left out {len(looked) - len(found)} of {len(looked)} puzzles: too slow.")
+        tried = to_measure(found)
         for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
-            rep = verify_variants_in_factorio(
+            rep = judge.checker(verify_variants_in_factorio)(
                 [stack(sim.module_of[v.variant_id], pair) for v in tried], cfg, measure_ticks=max(PROOF_TICKS, ticks_for_rate(share)), warmup=warmup, stop=lambda: sim.stop_requested
             )
+            for line in game_notes(rep):
+                sim.log(line)
             real = {r["variant_id"]: round(r["real_items_per_sec"] * sim.copies / pair, 3) for r in rep["results"]}
-            if sim.stop_requested or any(reaches_rate(rate, cfg.target_items_per_sec) for rate in real.values()):
+            if sim.stop_requested or any(judge.reaches(rate, cfg.target_items_per_sec) for rate in real.values()):
                 break
+            if rep["results"] and all("before_standstill_per_sec" in r for r in rep["results"]):
+                break  # all of them failed after a standstill: a longer run-up does not help with that
             if warmup == WARMUP_TICKS:
                 sim.log(f"Not at full speed yet ({sorted(real.values())}). Measuring again after a longer run-up.")
         for v in tried:
-            v.real_items_per_sec = real.get(v.variant_id)
+            judge.note(v, real.get(v.variant_id))
         target = cfg.target_items_per_sec
         for v in tried:
+            if judge.alone() and v.variant_id not in real:
+                continue  # not known to the simulator: not a test
             rate = real.get(v.variant_id, 0.0)
-            sim.note_test(v.area, rate, min(target, v.items_per_sec), reaches_rate(rate, min(target, v.items_per_sec)))
+            sim.note_test(v.area, rate, min(target, v.items_per_sec), judge.reaches(rate, min(target, v.items_per_sec)))
         options: list[tuple[int, BlueprintVariant, int]] = []  # area, puzzle, number of modules
         for v in tried:
             rate = real.get(v.variant_id, 0.0)
@@ -581,7 +599,7 @@ class ModuleSearch(SearchBase):
             if count > 1 and rate > 0:
                 # Every module works on its own: leave out the ones that are not needed, add some for a small shortfall
                 count = max(1, math.ceil(sim.copies * target / rate - 0.02 * sim.copies))
-            if reaches_rate(rate, min(target, v.items_per_sec)) or (sim.copies >= MIN_COPIES_TO_ADD and rate >= 0.75 * target):
+            if judge.reaches(rate, min(target, v.items_per_sec)) or (sim.copies >= MIN_COPIES_TO_ADD and rate >= 0.75 * target):
                 module = sim.module_of[v.variant_id]
                 options.append((module.area * count, v, count))
         ok = None
@@ -589,7 +607,7 @@ class ModuleSearch(SearchBase):
             _, ok, count = min(options, key=lambda o: o[0])
             if count != sim.copies:
                 rate = round(real[ok.variant_id] * count / sim.copies, 3)
-                sim.log(f"{count} modules instead of {sim.copies}: they make {rate}/s in Factorio.")
+                sim.log(f"{count} modules instead of {sim.copies}: they make {rate}/s in {judge.place()}.")
                 module = sim.module_of[ok.variant_id]
                 if count < sim.copies:  # the plan was too careful; belts have to carry the real amount
                     more = rate / count / max(1e-9, module.items_per_sec)
@@ -604,7 +622,8 @@ class ModuleSearch(SearchBase):
                         }
                     )
                 ok = finished(module, count)
-                ok.real_items_per_sec = real[ok.variant_id] = rate
+                judge.note(ok, rate)
+                real[ok.variant_id] = rate
             on_bus = sim.req.modules == "row"
             if count > 1 and not on_bus:
                 with sim.lock:
@@ -614,21 +633,29 @@ class ModuleSearch(SearchBase):
                 if on_bus:  # what counts if the bus does not bring enough
                     tower = stack(sim.module_of[ok.variant_id], count).model_copy(update={"variant_id": f"{ok.variant_id} tower"})
                     score_variant(tower, sim.req.objective, cfg.target_items_per_sec)
-                    tower.audit, tower.ai_diagnosis, tower.real_items_per_sec = audit_variant(tower, cfg), _diagnose_variant(tower), ok.real_items_per_sec
+                    tower.audit, tower.ai_diagnosis = audit_variant(tower, cfg), _diagnose_variant(tower)
+                    judge.note(tower, judge.rate_of(ok))
                 ok = self._share_inputs(sim, sim.module_of[ok.variant_id], count, tower)
-                real[ok.variant_id] = ok.real_items_per_sec or 0.0
+                real[ok.variant_id] = judge.rate_of(ok) or 0.0
+        unknown = [v for v in tried if v.variant_id not in real] if judge.alone() else []
+        if ok is None and unknown:  # the simulator cannot say: the smallest of those stays, marked as not checked
+            ok = min(unknown, key=lambda v: (v.area, len(v.entities)))
         with sim.lock:
             best_map.pop("cells", None)
             if ok is not None:
                 best_map["cells"] = ok
                 sim.keep("final", ok)
-                sim.log(f"Factorio confirmed the puzzle: {real[ok.variant_id]}/s on {ok.area} tiles.")
+                if ok.variant_id in real:
+                    sim.log(f"The puzzle passed in {judge.place()}: {real[ok.variant_id]}/s on {ok.area} tiles.")
+                else:
+                    sim.log(f"The simulator does not know the puzzle of {ok.area} tiles: it is shown not checked.")
             else:
-                sim.log(f"The puzzle is too slow in Factorio ({rep['error'] or sorted(real.values())}).")
+                sim.log(f"The puzzle is too slow in {judge.place()} ({rep['error'] or sorted(real.values())}).")
                 slow = max(tried, key=lambda v: real.get(v.variant_id, 0.0))
                 if real.get(slow.variant_id, 0.0) > 0:
                     # Still better than a layout that does not run, so it is ranked with the rate it really reaches
-                    slow.items_per_sec = real[slow.variant_id]
+                    if not judge.alone():  # alone, the plan stays: the final check says it misses it
+                        slow.items_per_sec = real[slow.variant_id]
                     score_variant(slow, sim.req.objective, cfg.target_items_per_sec)
                     best_map["cells"] = slow
             self._record(sim, best_map, True, 0.0)

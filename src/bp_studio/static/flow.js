@@ -112,7 +112,7 @@ function renderFlow() {
   const winWay = ended && top ? flWayOf(top, ways) : "";
 
   // 1. The four stations and the belts between them
-  const real = top && top.real_items_per_sec != null ? top.real_items_per_sec : null;
+  const real = top ? top.real_items_per_sec ?? top.simulated_items_per_sec ?? null : null;
   const lastTest = tests[tests.length - 1];
   const rate = (r, g) => fill(t("st_test_s"), {r: fmtNum(r, 2), g: fmtNum(g, 2)});
   const st = {plan: "idle", race: "idle", pick: "idle", test: "idle"}, say = {plan: "", race: "", pick: "", test: ""};
@@ -124,13 +124,14 @@ function renderFlow() {
     say.race = fill(t("st_race_s"), {k: racing.filter(w => states[w] === "done").length, n: racing.length});
     st.pick = raceDone && top ? "done" : least ? "live" : "waiting";
     say.pick = raceDone && top ? fieldsOf(top.area) : least ? fill(t("st_pick_s"), {a: fieldsOf(least)}) : "";
-    if (testing) { st.test = "running"; say.test = t("st_test_run"); }
-    else if (ended && real !== null) { st.test = real >= goal * 0.97 ? "done" : "bad"; say.test = rate(real, goal); }
+    if (testing) { st.test = "running"; say.test = t(simKey("st_test_run")); }
+    else if (ended && real !== null) { st.test = real >= goal * (simRate(top) != null ? 0.98 : 0.97) ? "done" : "bad"; say.test = rate(real, goal); }
     else if (lastTest) { st.test = "live"; say.test = `${lastTest.ok ? "✓" : "✕"} ${rate(lastTest.real, lastTest.goal)}`; }
-    else if (ended) { st.test = "skipped"; say.test = t("st_test_off"); }
+    else if (ended) { st.test = "skipped"; say.test = t(simKey("st_test_off")); }
     else st.test = "waiting";
   }
   const box = el("flow");
+  box.querySelector('.fl-st[data-name="test"] .fl-name').textContent = t(simKey("st_test"));
   for (const node of box.querySelectorAll(".fl-st")) {
     const name = node.dataset.name;
     node.className = `fl-st ${st[name]}`;
@@ -166,10 +167,11 @@ function renderFlow() {
   const card = el("flowNow");
   const head = card.querySelector("b"), body = card.querySelector("p"), facts = card.querySelector("small");
   if (!started) {
-    head.textContent = t("flow_idle_t"); body.textContent = t("fl_idle_b"); facts.textContent = "";
+    head.textContent = t("flow_idle_t"); body.textContent = t(simKey("fl_idle_b")); facts.textContent = "";
   } else if (now) {
-    head.textContent = fill(t("flow_now"), {s: t(`r_${now.name}`)});
-    body.textContent = t(`fx_${now.name}`) || t(`rd_${now.name}`);
+    head.textContent = fill(t("flow_now"), {s: t(now.name === "test" ? simKey("r_test") : `r_${now.name}`)});
+    const words = k => ["cells", "test"].includes(now.name) ? simKey(k) : k;
+    body.textContent = t(words(`fx_${now.name}`)) || t(words(`rd_${now.name}`));
     facts.textContent = Object.entries(now.detail || {}).map(([k, n]) => `${t(`f_${k}`)} ${k === "tries" ? fmtCount(n) : fmtNum(n)}`).join(", ");
   } else if (ended) {
     head.textContent = t("flow_done_t");

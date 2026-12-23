@@ -1,5 +1,62 @@
 # Changelog
 
+## [1.2.0]
+This version is mostly an answer to what people wrote on Reddit.
+
+**"Too many input belts, this would fit on fewer"**
+- Copies share their belts now. A factory made of several copies used to ask for a belt of iron, one of copper and an exit for every copy. Green circuits at 45/s: 1.1 showed 559 tiles with 12 belts in and out, 1.2 shows 644 tiles with 3: two in, each with iron on one lane and copper on the other, and one out. The 559 are still in the list.
+- The program counts every belt beyond what the amounts need as a cost, so layouts with fewer belts go to the top of the list. Fewer belts can cost some tiles: green circuits at 90/s and batteries got 7% bigger and need two belts fewer.
+- Not every layout can be joined yet: in the 12 test tasks 6 belts too many became 2.
+
+**"I will not download an .exe"**
+- Since 1.1 the whole program runs in your browser. It is not a cloud service: your own computer does the work, there is no account and nothing is sent anywhere.
+- **It uses your whole processor now.** I wrote that 1.1 does, and it did not: the page searched on one thread. Now it takes half of your threads at first, and you can set it up to all of them.
+- What was still missing was a real check of the layouts, because a browser cannot start Factorio. This version adds it:
+
+**You no longer need the game to check a layout**
+- A simulator works every layout through tick by tick: belts, inserters, machines, fluids, spoilage. The page says "checked by the simulator" with the rate, or "too slow in the simulator".
+- How far to trust it: I compared it with 1017 layouts measured in Factorio, about half of them broken on purpose. On the 308 kept aside for the final check it said "works" 153 times and was wrong once.
+- It is written for this program, from recordings of what the game does. The idea of a tick by tick simulator compared with the game is not new: see [clock-generator](https://github.com/abucnasty/clock-generator) by abucnasty.
+- The desktop version still runs the finished layouts in your own Factorio, if you want that. It starts the game less often: 23 times instead of 64 in 12 test tasks.
+
+**"Show something harder than green circuits"**
+- **Gleba, first part: 10 recipes with things that spoil**, among them bioflux, carbon fiber, bioplastic, yumako and jellynut processing. Spoilage leaves on its own belt, nutrients come in from outside and the page says how many. Each recipe was also stopped in the game until things rotted, to see that it comes back to its rate.
+- **Aquilo**: fusion reactors and generators, cryogenic plants and cryogenic science work. From the raw materials of Vulcanus they made 0/s before.
+- **Machines of any size**: foundries, electromagnetic plants and cryogenic plants get rows of their own, not only the shapes made for 3×3 machines. With the default machines, 235 of 251 recipes get a shape that passes the program's checks, before it was 184.
+- **A warning about planets**: a fusion reactor (Aquilo only) made from lava (Vulcanus only) cannot be built anywhere. The page says so and offers sources that fit, with one click.
+
+**Smaller layouts**
+12 fixed tasks, both versions with one minute and 4 threads, the layout the program shows first. All 24 layouts were built in Factorio and reach their rate. Eight are smaller, one is the same, three are bigger; two of the bigger ones need two belts fewer for it. It was one run per task, and the same version can differ by several percent between runs.
+
+| Tiles | 1.1.0 | 1.2.0 | Change |
+|---|---|---|---|
+| Blue circuits, 2/s | 273 | 170 | -38% |
+| Red circuits in Space Age machines, 10/s | 448 | 336 | -25% |
+| Logistic science, 1/s | 378 | 320 | -15% |
+| Chemical science, 1/s | 340 | 300 | -12% |
+| Utility science, 1/s | 520 | 468 | -10% |
+| Red circuits, 5/s | 384 | 351 | -9% |
+| Low density structures, 3/s | 320 | 297 | -7% |
+| Engines, 1/s | 308 | 294 | -5% |
+| Green circuits, 30/s, no beacons | 990 | 990 | same |
+| Plastic, 20/s | 204 | 208 | +2% |
+| Green circuits, 90/s | 795 | 848 | +7% |
+| Batteries, 15/s | 429 | 460 | +7% |
+
+**Fixed**
+- A belt that carries two things, one on each lane, showed the picture of only one of them. Now it shows both, and the description of the blueprint says it too.
+- The plan used a recipe that works only on Vulcanus for products of Aquilo (that was the 0/s above).
+- Leftover stone or ammonia had no way out, filled its belt or pipe and stopped the factory. It has its own exit now.
+- The second fluid of a cryogenic plant came to an inlet the machine does not use for it.
+- Two different things could end up on one lane when belts were shortened.
+- Yumako and jellynut seeds were counted as certain; the chance is 2%.
+
+**Not there yet**
+- Things that hatch (biolabs, productivity module 3), and malls with things that spoil.
+- Things from biochambers come in from outside; the factory does not make them itself.
+- The simulator does not know pumps, storage tanks or a lack of power; it says "not checked" instead of guessing.
+- Loops that raise quality, and space platforms.
+
 ## [1.1.0]
 After feedback from players (mostly: "do not make me download a program"), Blueprint Studio was rebuilt to run whole in the browser. Open the page and it works: nothing to install, nothing sent anywhere, the search runs on every thread of your computer.
 

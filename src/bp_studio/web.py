@@ -4,6 +4,7 @@ The browser gives Python no threads, no other programs and no game. `install()` 
 before the program is imported:
 - the engine (`factorio-vlsi`) is a JS function: task text in, the engine's output out (WebAssembly, one Web Worker
   per thread, see web/bridge.js);
+- the simulator (`factorio-sim`) is a JS function too: request text in, its reports out (WebAssembly, the same workers);
 - OR-Tools is `bp_studio.milp` on HiGHS (highs-js);
 - a thread started for a search (a production line, a mall) waits in `JOBS` and runs when the request that started it
   has its answer; every other thread and every pool of threads runs its work at once, one piece after another;
@@ -260,7 +261,10 @@ def _plain_fastapi() -> None:
         pass
 
 
-def install(engine: Callable[[str], str], home: str, cores: int, solve_lp: Callable[[str, str], str]) -> None:
+def install(
+    engine: Callable[[str], str], home: str, cores: int, solve_lp: Callable[[str, str], str],
+    simulate: Callable[[str], str] | None = None,
+) -> None:
     """Call once, before anything of the program is imported."""
     global ENGINE
     ENGINE = engine
@@ -275,6 +279,7 @@ def install(engine: Callable[[str], str], home: str, cores: int, solve_lp: Calla
             mod.ThreadPoolExecutor = SyncExecutor  # type: ignore[attr-defined]
             mod.ProcessPoolExecutor = SyncExecutor  # type: ignore[attr-defined]
     _stub_modules(cores)
+    os.cpu_count = lambda: cores  # Python in the browser says 1: searches then ran on one thread (1.1)
     from bp_studio import milp
 
     milp.SOLVE = solve_lp
@@ -295,6 +300,9 @@ def install(engine: Callable[[str], str], home: str, cores: int, solve_lp: Calla
     import bp_studio.assemble as assemble
 
     assemble.run_stoppable = run_stoppable
+    import bp_studio.simulator as simulator
+
+    simulator.IN_PAGE = simulate  # without it the program has nothing to check a layout with
 
     import bp_studio.cell_store as cell_store
 

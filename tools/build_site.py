@@ -2,6 +2,9 @@
 
     python tools/build_site.py [out_dir]       # needs: pip, the WebAssembly engine (see below) and web/data
 
+The simulator (it checks what layouts make): in rust_sim:
+    RUSTFLAGS="-C link-arg=--export=alloc -C link-arg=--export=dealloc -C link-arg=--export=out_ptr
+               -C link-arg=--export=simulate" cargo build --release --target wasm32-unknown-unknown
 The engine: rustup target add wasm32-unknown-unknown, then in rust_vlsi:
     RUSTFLAGS="-C link-arg=--export=alloc -C link-arg=--export=dealloc -C link-arg=--export=out_ptr
                -C link-arg=--export=run_part -C link-arg=--export=merge" cargo build --release --target wasm32-unknown-unknown
@@ -9,7 +12,7 @@ The engine: rustup target add wasm32-unknown-unknown, then in rust_vlsi:
 Writes out_dir (default: site/):
 - index.html and static/: the same page as the desktop app serves;
 - sw.js: makes the page isolated (needed for memory shared between threads) and serves the icons;
-- web/: bridge.js, py-worker.js, engine-worker.js, engine.wasm, bundle.zip (the program, its libraries, the game's names)
+- web/: bridge.js, py-worker.js, engine-worker.js, engine.wasm, simulator.wasm, bundle.zip (the program, its libraries, the game's names)
   and data/icons (made from the game by tools/build_web_data.py).
 Python (Pyodide) and HiGHS come from jsDelivr.
 """
@@ -29,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src" / "bp_studio" / "static"
 WEB = ROOT / "web"
 WASM = ROOT / "rust_vlsi" / "target" / "wasm32-unknown-unknown" / "release" / "factorio-vlsi.wasm"
+SIM_WASM = ROOT / "rust_sim" / "target" / "wasm32-unknown-unknown" / "release" / "factorio-sim.wasm"
 PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"
 HIGHS = "https://cdn.jsdelivr.net/npm/highs@1.16.1/build/"
 sys.path.insert(0, str(ROOT / "src"))
@@ -55,8 +59,9 @@ def bundle(path: Path) -> None:
 def build(out: Path) -> Path:
     from bp_studio import __version__
 
-    if not WASM.is_file():
-        sys.exit(f"Build the WebAssembly engine first ({WASM} is missing); see this file's notes")
+    for wasm, what in ((WASM, "engine"), (SIM_WASM, "simulator")):
+        if not wasm.is_file():
+            sys.exit(f"Build the WebAssembly {what} first ({wasm} is missing); see this file's notes")
     if not (WEB / "data" / "icons").is_dir():
         sys.exit("web/data is missing: python tools/build_web_data.py (needs the game)")
     if out.exists():
@@ -72,6 +77,7 @@ def build(out: Path) -> Path:
         shutil.copy2(WEB / name, out / "web" / name)
     shutil.copy2(WEB / "sw.js", out / "sw.js")  # at the top: a service worker only looks after pages below it
     shutil.copy2(WASM, out / "web" / "engine.wasm")
+    shutil.copy2(SIM_WASM, out / "web" / "simulator.wasm")
     shutil.copytree(WEB / "data" / "icons", out / "web" / "data" / "icons")
     bundle(out / "web" / "bundle.zip")
 

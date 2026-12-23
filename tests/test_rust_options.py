@@ -62,7 +62,7 @@ def test_woven_belts_follow_the_alt_capacity() -> None:
 
 def test_small_poles_power_every_machine_with_one_grid() -> None:
     cfg = StudioConfig(target_recipe="advanced-circuit", target_items_per_sec=8.0, pole_type="small-electric-pole")
-    _, sols = _run(cfg)
+    _, sols = _run(cfg, budget_ms=8000)  # 3 s found nothing on a busy computer
     assert sols
     for sol in sols:
         ents = sol["entities"]

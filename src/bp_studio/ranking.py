@@ -27,6 +27,7 @@ from typing import Any
 import urllib.request
 
 from bp_studio import __version__
+from bp_studio.catalog import RECIPES
 from bp_studio.procs import remove_dir
 from bp_studio.rivals import INSERTER_TIERS, Rival, analyse, blueprints, decode, single
 from bp_studio.paths import BUNDLE, FROZEN, HOME
@@ -98,7 +99,7 @@ def candidates(posts: list[dict[str, Any]], products: list[str]) -> dict[str, li
                 r = analyse(bp, label)
             except Exception:  # noqa: BLE001
                 continue
-            if r.problem or r.product not in found or not 0 < r.area <= MAX_AREA:
+            if r.problem or (r.product in RECIPES and RECIPES[r.product].spoils) or r.product not in found or not 0 < r.area <= MAX_AREA:
                 continue
             if (r.product, r.area) in seen:  # the same layout again in the same book
                 continue

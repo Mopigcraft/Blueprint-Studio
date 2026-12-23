@@ -128,7 +128,7 @@ def save(
         data = {
             "name": name.strip()[:120] or f"{cfg.target_recipe} {cfg.target_items_per_sec:g}/s", "note": "", "tags": [], "star": False,
             "version": __version__, "created": now.isoformat(timespec="seconds"), "auto": auto,
-            "recipe": cfg.target_recipe, "goal": cfg.target_items_per_sec, "real": v.real_items_per_sec,
+            "recipe": cfg.target_recipe, "goal": cfg.target_items_per_sec, "real": v.real_items_per_sec, "simulated": v.simulated_items_per_sec,
             "width": v.tile_width, "height": v.tile_height, "area": v.area, "copies": v.copies, "power_mw": v.power_mw,
             "inputs": v.raw_inputs_per_sec, "byproducts": v.byproducts_per_sec, "fingerprint": fingerprint,
             "settings": settings, "log": log, "blueprint": export_blueprint_string(v, cfg), "layout": v.model_dump(mode="json"),

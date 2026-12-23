@@ -120,7 +120,7 @@ def _ranked(stages: list[StagePlan], cfg: StudioConfig, tight: bool = False) -> 
         plans.append(exact)
     # The planner may keep a few more (32 cable makers where 28.5 do): the exact count, and one more for even rows
     for extra in ((0, 1) if tight else ()):
-        fit = [_fewer(s, min(s.machine_count, math.ceil(s.exact_machines - 1e-6) + extra)) for s in stages]
+        fit = [_fewer(s, max(1, min(s.machine_count, math.ceil(s.exact_machines - 1e-6) + extra))) for s in stages]
         if fit not in plans:
             plans.append(fit)
     if any(s.beacon_module and s.beacons_per_machine_est > 0 for s in stages):

@@ -21,6 +21,7 @@ from bp_studio.book import block_text, book_text, bundle, test_copy
 from bp_studio.exporter import export_blueprint_string, export_book_string, panel_texts
 from bp_studio.icons import get_icon_png, icons_available
 from bp_studio import saves
+from bp_studio import judge
 from bp_studio.oracle import game_check, oracle_available, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.vlsi_bridge import vlsi_engine_available
 from bp_studio.models import (
@@ -113,6 +114,7 @@ def _serialize_variant(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]
         "packing_density": round(v.packing_density, 4),
         "items_per_sec": v.items_per_sec,
         "real_items_per_sec": v.real_items_per_sec,
+        "simulated_items_per_sec": v.simulated_items_per_sec,
         "power_mw": v.power_mw,
         "beacons_avg": v.beacons_avg,
         "max_belt_load_pct": v.max_belt_load_pct,
@@ -510,6 +512,8 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
 
     resp: dict[str, Any] = {
         "sim_id": sim_id,
+        # Who says what a layout makes: without a game the simulator, and the page words it so
+        "checker": "simulator" if judge.alone() else "game",
         "status": status,
         "stop_reason": sim.stop_reason,
         "engine_used": engine,
@@ -556,7 +560,8 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
     resp["milestones"] = [
         {
             "name": name, "area": v.area, "tile_width": v.tile_width, "tile_height": v.tile_height, "things": len(v.entities),
-            "items_per_sec": v.items_per_sec, "real_items_per_sec": v.real_items_per_sec, "variant_id": v.variant_id,
+            "items_per_sec": v.items_per_sec, "real_items_per_sec": v.real_items_per_sec,
+            "simulated_items_per_sec": v.simulated_items_per_sec, "variant_id": v.variant_id,
         }
         for name, v in milestones.items()
     ]

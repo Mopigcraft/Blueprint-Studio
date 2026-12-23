@@ -656,7 +656,7 @@ def synthesize_stage_row(
             south_pole_y = None
             p0s, p1s = [], []
             for mx in machine_xs:
-                sps = sorted((p for p in get_fluidbox_ports(mach.name, mx, mach_y, mach_dir.value, "input") if p[1] == cur_y and 0 <= p[0] < width), key=lambda z: z[0])
+                sps = sorted((p for p in get_fluidbox_ports(mach.name, mx, mach_y, mach_dir.value, "input")[:2] if p[1] == cur_y and 0 <= p[0] < width), key=lambda z: z[0])
                 if len(sps) < 2:
                     return None
                 p0s.append(sps[0][0])

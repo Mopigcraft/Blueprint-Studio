@@ -17,7 +17,8 @@ from pathlib import Path
 import time
 from typing import Any
 
-from bp_studio.catalog import BELTS, PIPE_TUNNEL_REACH, POLES, get_fluidbox_ports, get_recipe
+from bp_studio.beacons import reaches
+from bp_studio.catalog import BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, fuel_per_sec, get_fluidbox_ports, get_recipe, scaled_module_effects
 from bp_studio.flow import check_flow, check_fluids, one_lane_entries
 from bp_studio.oracle import LANES
 from bp_studio.layout import _count_beacons_per_machine
@@ -213,6 +214,32 @@ def narrow_inputs(p: Piece) -> set[Tile]:
     return one_lane_entries(p.entities, entries)
 
 
+def leftovers(cells: list[CellLayout], cfg: StudioConfig) -> dict[str, tuple[float, bool]]:
+    """Byproducts that other cells use, as stone from lava: how much of each is left over, and does it feed its users?
+
+    What the users do not take has to leave, or its belt fills up and the machines that make it stop. A splitter gives the
+    users at most half of it, so when they need more, everything goes out and theirs comes in from outside. The same goes
+    for fluids: a pipe with an exit would leave its users dry.
+    """
+    made = {c.item for c in cells}
+    supply: dict[str, float] = defaultdict(float)
+    demand: dict[str, float] = defaultdict(float)
+    for c in cells:
+        for item, rate in c.extra.items():
+            supply[item] += rate * c.copies
+        for item, rate in c.needs.items():
+            demand[item] += rate * c.copies
+    belt = BELTS[cfg.belt_tier].items_per_sec
+    fluids = {q.item for c in cells for q in c.piece.outputs if q.kind == "fluid"}
+    out = {}
+    for item in supply.keys() & demand.keys() - made:
+        if item in fluids and supply[item] <= 1.02 * demand[item]:
+            continue
+        feeds = item not in fluids and supply[item] >= 2.2 * demand[item] and supply[item] <= belt * LANE_SAFE
+        out[item] = (supply[item] - demand[item] if feeds else supply[item], feeds)
+    return out
+
+
 class Unbuildable(Exception):
     """These cells need more than the router can do (for example one port that carries over a full belt)."""
 
@@ -229,7 +256,8 @@ class Assembler:
         usual the lanes between the cells may be at first. `full`: share of a belt that is planned for. All for big factories.
         """
         self.full = full
-        self.mixers: list[CellLayout] | None = [] if mixers else None
+        self.may_mix = mixers
+        self.mixers: list[CellLayout] = []  # small pieces with splitters that stand between the cells
         self.cfg = cfg
         self.cells = cells
         self.owner = [c for c in cells for _ in range(c.copies)]
@@ -245,7 +273,7 @@ class Assembler:
                     same = rotate(same)
             self.turns[id(c)] = turns
         self.nets = self._nets()
-        kinds = [*cells, *(self.mixers or [])]
+        kinds = [*cells, *self.mixers]
         self.attempts = 0
         self.tries: dict[str, int] = {}
         self.gains: list[Gain] = []
@@ -288,9 +316,22 @@ class Assembler:
                 if missing:
                     raise NoPort(f"{c.item}: no port for {sorted(missing)}")
         nets = []
-        for item, kind in kinds.items():
-            outs, ins = sources.get(item, []), sinks.get(item, [])
-            if item == product and ins:
+        groups_of = [(item, kind, sources.get(item, []), sinks.get(item, [])) for item, kind in kinds.items()]
+        if product == FUEL_ITEM and sinks.get(product):
+            # Nutrients made by chambers that burn nutrients: the fuel comes from outside, what is made goes out
+            groups_of = [g for g in groups_of if g[0] != product] + [(product, "item", sources[product], []), (product, "item", [], sinks[product])]
+        for item, (left, feeds) in leftovers(self.cells, self.cfg).items():
+            outs, ins, kind = sources[item], sinks[item], kinds[item]
+            groups_of = [g for g in groups_of if g[0] != item]
+            if feeds:
+                me = self._add(item, mixer(item, 1, 2, self.cfg.belt_tier), sum(r for r, _ in outs))
+                self.mixers[-1].rate = 2 * left  # what the panel at its exit says: one of its two belts
+                nets += [_Net(f"{item}#in", "item", [p for _, p in outs], [(me, 0)]), _Net(f"{item}#use", "item", [(me, 0)], [p for _, p in ins]),
+                         _Net(f"{item}#out", "item", [(me, 1)], [])]
+            else:
+                groups_of += [(item, kind, outs, []), (item, kind, [], ins)]
+        for item, kind, outs, ins in groups_of:
+            if item == product and ins and outs:
                 raise Unbuildable(f"{item} is both the product and an ingredient")
             rate = max(sum(r for r, _ in ins), 0.0) or sum(r for r, _ in outs)
             shared = None
@@ -299,7 +340,7 @@ class Assembler:
                 with suppress(Unbuildable):
                     shared = _share_out(outs, ins, max(2, math.ceil(rate / capacity / LANE_SAFE - 0.02)), capacity * LANE_SAFE)
             belts = 1 if kind == "fluid" else max(1, math.ceil(rate / capacity - 0.005))
-            if self.mixers is not None and not shared and belts > 1:
+            if self.may_mix and not shared and belts > 1:
                 with suppress(Unbuildable):
                     shared = _share_out(outs, ins, belts, capacity)
                 if shared is None or (not outs and len(shared) > belts + 1):
@@ -313,7 +354,6 @@ class Assembler:
 
     def _add(self, item: str, p: Piece, rate: float) -> int:
         """Another piece next to the cells. Returns its number."""
-        assert self.mixers is not None
         cell = CellLayout(item, 1, p, rate, {item: rate}, rate)
         turns = [p]
         for _ in range(3):
@@ -360,14 +400,15 @@ class Assembler:
             lo, hi = sorted((a[0], b[0]) if horizontal else (a[1], b[1]))
             spans.append((kind, horizontal, a[1] if horizontal else a[0], lo, hi))
 
-        fluids = {n.name: k for k, n in enumerate(self.nets) if n.kind == "fluid"}
+        # What is left over of a fluid leaves by a pipe of its own, next to the one that brings it in
+        fluids = {(n.name, out): k for k, n in enumerate(self.nets) if n.kind == "fluid" for out in (True, False) if (n.sources if out else n.sinks)}
         label: dict[Tile, int] = {}
-        for q in (*p.inputs, *p.outputs):
+        for q, out in (*((q, False) for q in p.inputs), *((q, True) for q in p.outputs)):
             todo = [q.tile] if q.kind == "fluid" else []
             while todo:
                 t = todo.pop()
                 if t not in label:
-                    label[t] = fluids[q.item]
+                    label[t] = fluids[q.item, out]
                     todo += net.pipe_links(t)
         for t, e in net.at.items():
             if is_belt(e) and not net.next[t]:
@@ -516,6 +557,31 @@ class Assembler:
         return True
 
 
+def _fuel_needed(entities: list[PlacedEntity], rate: float) -> float:
+    """Nutrients a second that the chambers of this layout burn while it makes `rate`. It depends on their modules and on the
+    beacons that really reach them, not on the plan: a row without beacons needs more machines and burns more for the same."""
+    beacons = [e for e in entities if e.role == "beacon"]
+    burnt, made = 0.0, 0.0
+    for m in (e for e in entities if e.role == "primary"):
+        spec = MACHINES[m.name]
+        if not fuel_per_sec(m.name, spec.power_kw):
+            continue
+        speed, prod, power = 0.0, spec.base_productivity, 0.0
+        for name, n in m.modules.items():
+            s, p, c = scaled_module_effects(name, m.quality)
+            speed, prod, power = speed + s * n, prod + p * n, power + c * n
+        near = [b for b in beacons if reaches(b, m)]
+        for b in near:
+            for name, n in b.modules.items():
+                s, _, c = scaled_module_effects(name, b.quality)
+                speed += s * n * BEACON_EFF[b.quality] / math.sqrt(len(near))
+                power += c * n * BEACON_EFF[b.quality] / math.sqrt(len(near))
+        rec = get_recipe(m.recipe or "")
+        burnt += fuel_per_sec(m.name, spec.power_kw * max(0.2, 1.0 + power))
+        made += spec.crafting_speed * max(0.2, 1.0 + speed) / rec.energy_required * rec.results[0][1] * (1.0 + prod)
+    return burnt * min(1.0, rate / made) if made else 0.0
+
+
 def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution], cfg: StudioConfig, name: str) -> BlueprintVariant:
     """Describe an assembled factory like any other blueprint."""
     share = min([c.capacity / c.rate for c in cells]) * f.flow_share
@@ -559,16 +625,31 @@ def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution]
         for item, rate in c.extra.items():
             spare[item] += rate * c.copies * share
         for item, rate in c.needs.items():
-            if item not in made:
+            if item not in made or item == FUEL_ITEM:
                 raw[item] += rate * c.copies
+    made_per_sec = cells[-1].rate * cells[-1].copies * share
+    left = {i: feeds for i, (_, feeds) in leftovers(cells, cfg).items()}
+    used = {i for c in cells for i in c.needs}
+    leaves = {i: 0.0 if i in made and i in used else r - (raw.get(i, 0.0) if left.get(i, True) and i != FUEL_ITEM else 0.0) for i, r in spare.items()}
+    entities = f.entities
+    fuel = _fuel_needed(entities, made_per_sec)
+    if fuel and FUEL_ITEM in raw:
+        # the panels at the entries said what the plan expected
+        said = raw[FUEL_ITEM]
+        raw[FUEL_ITEM] = round(fuel, 3)
+        entities = [
+            e.model_copy(update={"flow_per_sec": round(e.flow_per_sec * (fuel / said if e.icon_name == FUEL_ITEM else 1.0) + (fuel - said if LANES in e.icon_name else 0.0), 4)})
+            if e.flow_per_sec and e.icon_name and FUEL_ITEM in e.icon_name.split(LANES) and e.role != "out_belt" else e
+            for e in entities
+        ]
     return BlueprintVariant(
         variant_id=name, path_name=name, path_tagline=f"{sum(c.copies for c in cells)} cells, inputs on the left wall",
-        strategy_tag="auto|cells|med|s4", entities=f.entities, tile_width=f.width, tile_height=f.height,
+        strategy_tag="auto|cells|med|s4", entities=entities, tile_width=f.width, tile_height=f.height,
         occupied_tiles=sum(e.width * e.height for e in f.entities), items_per_sec=round(cells[-1].rate * cells[-1].copies * share, 3),
         power_mw=estimate_power_mw(f.entities, per_machine, cfg), beacons_avg=round(sum(per_machine) / max(1, len(per_machine)), 2),
         max_belt_load_pct=max((s.max_belt_load_pct for s in stages), default=0.0), stages=stages,
-        raw_inputs_per_sec={i: r for i, r in raw.items() if i not in spare},
-        byproducts_per_sec={i: round(r, 3) for i, r in spare.items() if r > raw.get(i, 0.0)}, flow_problems=f.flow_problems,
+        raw_inputs_per_sec={i: r for i, r in raw.items() if i not in spare or i == FUEL_ITEM or not left.get(i, True)},
+        byproducts_per_sec={i: round(r, 3) for i, r in leaves.items() if r > 0}, flow_problems=f.flow_problems,
     )
 
 

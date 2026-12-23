@@ -17,6 +17,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release
         working-directory: rust_vlsi
+      - run: cargo build --release
+        working-directory: rust_sim
       - run: |
           python -m pip install -e . "pyinstaller>=6.11"
           python -m pip uninstall -y typing

@@ -1,6 +1,7 @@
 // Blueprint Studio in the browser (1.1): the page's side. Loaded before every other script of the page.
 // - the program (Python) runs in web/py-worker.js; the page's requests to /api/... go to it instead of a server;
 // - the engine runs on every thread of the computer: one web/engine-worker.js per thread, joined here (merge);
+// - the simulator, which checks what a layout makes, runs on the same workers, one layout on one of them;
 // - what the program writes (saves, settings) is kept in this browser (IndexedDB) and given back on the next visit.
 (() => {
   const CFG = window.BP_WEB;
@@ -106,7 +107,7 @@
   }
 
   // ---- the engine on every thread ----------------------------------------------------------------------------------
-  let engineModule = null, merger = null, pool = [], current = null, jobNo = 0;
+  let engineModule = null, simModule = null, merger = null, pool = [], current = null, jobNo = 0;
   const cores = Math.max(1, Math.min(32, navigator.hardwareConcurrency || 4));
   function call(instance, fn, text) {
     const x = instance.exports, bytes = enc.encode(text), p = x.alloc(bytes.length);
@@ -119,7 +120,7 @@
     if (!pool[i]) {
       const worker = new Worker(new URL("web/engine-worker.js", here));
       const started = new Promise(ok => { worker.onmessage = e => { if (e.data.ready) ok(); }; });
-      worker.postMessage({ module: engineModule });
+      worker.postMessage({ module: engineModule, sim: simModule });
       pool[i] = { worker, started };
     }
     return pool[i];
@@ -147,6 +148,35 @@
       }
     });
     return call(merger, "merge", JSON.stringify({ task: line, parts, elapsed_ms: Math.round(performance.now() - t0) }));
+  }
+  // The simulator: every layout of the request on a thread of its own, a free one takes the next. The answer is the
+  // list of reports the program would print
+  async function runSim(task) {
+    const { rules, jobs } = JSON.parse(task);
+    const job = ++jobNo, got = new Array(jobs.length).fill(null);
+    let next = 0, left = jobs.length, stopped = false;
+    await new Promise(resolve => {
+      current = { job, finish: () => { current = null; stopped = left > 0; resolve(); } };
+      const give = t => {
+        if (next >= jobs.length) return;
+        const i = next++;
+        t.started.then(() => {
+          if (!current || current.job !== job) return;
+          t.worker.onmessage = e => {
+            if (e.data.job !== job) return;
+            got[i] = e.data.part;
+            if (--left === 0) current && current.job === job && current.finish();
+            else give(t);
+          };
+          t.worker.postMessage({ sim: JSON.stringify({ threads: 1, rules, jobs: [jobs[i]] }), job });
+        });
+      };
+      for (let i = 0; i < Math.min(cores, jobs.length); i++) give(thread(i));
+      if (!jobs.length) current.finish();
+    });
+    if (stopped) return JSON.stringify({ stopped: true });
+    // every part is "[report]" or {"error": ...}
+    return `[${got.map(p => p.startsWith("[") ? p.slice(1, -1) : p).join(",")}]`;
   }
   // Stop: the threads end now (a new set starts for the next task); what they found so far is lost, as with a stopped engine
   function stopEngine() {
@@ -207,8 +237,8 @@
       waiting.delete(m.id);
       if (r) r.resolve(new Response(m.body, { status: m.status, headers: JSON.parse(m.headers || "{}") }));
       pump();
-    } else if (m.type === "engine") {
-      runEngine(m.task).catch(err => JSON.stringify({ error: String(err) })).then(text => {
+    } else if (m.type === "engine" || m.type === "sim") {
+      (m.type === "sim" ? runSim : runEngine)(m.task).catch(err => JSON.stringify({ error: String(err) })).then(text => {
         let bytes = enc.encode(text);
         if (bytes.length > engineBytes.length) bytes = enc.encode(JSON.stringify({ error: "the engine's answer is too big" }));
         engineBytes.set(bytes);
@@ -239,8 +269,10 @@
     const inboxBuf = shared(8 << 20), engineBuf = shared(64 << 20);
     inbox = new Int32Array(inboxBuf, 0, 2); inboxBytes = new Uint8Array(inboxBuf, 8);
     engineCtl = new Int32Array(engineBuf, 0, 2); engineBytes = new Uint8Array(engineBuf, 8);
-    const [module, files] = await Promise.all([WebAssembly.compileStreaming(realFetch(new URL("web/engine.wasm", here))), keptFiles()]);
+    const compiled = name => WebAssembly.compileStreaming(realFetch(new URL(`web/${name}?v=${CFG.version}`, here)));
+    const [module, sim, files] = await Promise.all([compiled("engine.wasm"), compiled("simulator.wasm"), keptFiles()]);
     engineModule = module;
+    simModule = sim;
     merger = await WebAssembly.instantiate(module, { env: { now_ms: () => performance.now() } });
     py = new Worker(new URL("web/py-worker.js", here), { type: "module" });
     py.onmessage = onWorker;

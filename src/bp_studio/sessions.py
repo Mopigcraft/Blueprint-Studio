@@ -15,14 +15,16 @@ from bp_studio.catalog import get_recipe
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.joining import PART_SEC, Joining
 from bp_studio.book import bundle
-from bp_studio.models import BeaconStrategy, BlueprintVariant, ModulePreset
+from bp_studio.models import BeaconStrategy, BlueprintVariant, ModulePreset, StudioConfig
 from bp_studio.module_search import ModuleSearch, whole_patterns
 from bp_studio.balance import summary
 from bp_studio.modules import choose_copies, module_config, on_side_walls, pull, stack, tidied
-from bp_studio.oracle import oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
+from bp_studio import judge
+from bp_studio.oracle import oracle_available, reaches_rate, game_notes, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.trim import without_wall_lanes
-from bp_studio.planner import solve_production_dag
+from bp_studio.planner import careful, solve_production_dag, water_from_outside
 from bp_studio.procs import Stopped
+from bp_studio.feeds import merged
 from bp_studio.scoring import score_variant
 from bp_studio.search_state import (
     PROOF_TICKS,
@@ -49,6 +51,24 @@ def _keep_last(d: dict[str, Any]) -> None:
     """Forget the oldest entries of a memory of earlier searches beyond `KEPT_STARTS`."""
     while len(d) > KEPT_STARTS:
         d.pop(next(iter(d)))
+
+
+def merge_belts(sim: ContinuousSimJob, cfg: StudioConfig) -> None:
+    """The best layouts again with one trunk per item where their copies had a belt each (1.1.1, `feeds.py`).
+    Both stay in the list; the score, which charges for every belt more, decides."""
+    with sim.lock:
+        shown = list(sim.variants)
+    more = [m for m in (merged(v, cfg) for v in shown[:6]) if m is not None]
+    if not more:
+        return
+    goal = cfg.target_items_per_sec
+    for m in more:
+        score_variant(m, sim.req.objective, goal)
+        sim.log(f"Fewer belts: {m.variant_id} {m.tile_width}x{m.tile_height}")
+    with sim.lock:
+        missed = lambda v: v.real_items_per_sec is not None and not reaches_rate(v.real_items_per_sec, min(goal, v.items_per_sec))  # noqa: E731
+        sim.variants = sorted([*sim.variants, *more], key=lambda v: (missed(v), v.score))[:8]
+        sim.version += 1
 
 
 class StudioSessionManager(ModuleSearch, Joining):
@@ -86,9 +106,14 @@ class StudioSessionManager(ModuleSearch, Joining):
 
         max_c = os.cpu_count() or 4
         req.config.cpu_workers = max(1, min(max_c, req.config.cpu_workers))
+        piped = water_from_outside(req.config.target_recipe, req.config.supply)
+        if piped:  # said here once, so that the parts of the factory, which are planned one by one, know it too
+            req.config.supply = req.config.supply.model_copy(update={"water_source": "water_pipe"})
         sim_id = f"sim_{uuid.uuid4().hex[:10]}"
         sim = ContinuousSimJob(sim_id, req)
         sim.log(f"Blueprint Studio {__version__}, {time.strftime('%Y-%m-%d %H:%M')}")
+        if piped:
+            sim.log("Water comes from outside: making it from acid works on Vulcanus only, and this product cannot be made there.")
         with self._lock:
             self._sims[sim_id] = sim
             self._forget_old_sims()
@@ -139,8 +164,10 @@ class StudioSessionManager(ModuleSearch, Joining):
                 else (BeaconStrategy.SANDWICH if req.objective == "max_output_beacons" else BeaconStrategy.COMPACT)
             )
             whole = cfg
-            copies = sim.copies = choose_copies(whole, (b_strat,) if b_strat == BeaconStrategy.NONE else (BeaconStrategy.NONE, b_strat))
-            if req.book and not sim.is_part and self._run_book(sim, whole):
+            # Something spoils: only cells made of rows take spoilage out, and the factory is made as one module
+            rots = careful(solve_production_dag(whole).stages)
+            copies = sim.copies = 1 if rots else choose_copies(whole, (b_strat,) if b_strat == BeaconStrategy.NONE else (BeaconStrategy.NONE, b_strat))
+            if req.book and not sim.is_part and not rots and self._run_book(sim, whole):
                 return
             cfg = module_config(whole, copies)  # from here on one module is designed
             dag_preview = solve_production_dag(cfg)
@@ -192,6 +219,8 @@ class StudioSessionManager(ModuleSearch, Joining):
                     self._record(sim, walls, True, 0.0)
             if not vlsi_engine_available():
                 sim.skip("block", "no_engine")
+            elif rots:
+                sim.skip("block", "spoils")
             elif max(total_machs, block_machs) > MAX_BLOCK_MACHINES:
                 sim.skip("block", "too_big")
             else:
@@ -316,7 +345,7 @@ class StudioSessionManager(ModuleSearch, Joining):
                     self._record(sim, walls, True, 0.0)
             # One block is good for small factories, but a puzzle of cells may still beat it
             solved = bool(walls)
-            if walls and total_machs < MIN_PUZZLE_MACHINES:
+            if walls and total_machs < MIN_PUZZLE_MACHINES and not rots:
                 sim.skip("puzzle", "too_small")
             elif not sim.stop_requested:
                 solved = self._run_cells(sim, cfg, walls, finished) or solved
@@ -324,26 +353,37 @@ class StudioSessionManager(ModuleSearch, Joining):
                 left = req.max_time_sec - (time.perf_counter() - sim.started_at)
                 if copies > 1 and not sim.is_part and req.modules != "tower" and not sim.stop_requested and left >= req.max_time_sec * 0.2:
                     self._run_long_rows(sim, whole, walls)
-            if solved:
+            if solved or rots:
                 sim.skip("rows", "not_needed")
             elif not sim.stop_requested:
                 self._run_rows(sim, whole, b_strat, total_machs * copies, walls, {}, max_seconds=min(30.0, req.max_time_sec))
                 sim.end()
             # Parts lost to modules in every measurement and take minutes: only with time to spare
             left = req.max_time_sec - (time.perf_counter() - sim.started_at)
-            if not sim.is_part and req.modules == "row" and not sim.stop_requested and left >= PART_SEC:
+            if not sim.is_part and not rots and req.modules == "row" and not sim.stop_requested and left >= PART_SEC:
                 self._run_sections(sim, whole, late=True, shown=walls)
                 if sim.from_parts is not None:
                     walls["parts"] = sim.from_parts
                     with sim.lock:
                         self._record(sim, walls, True, 0.0)
 
+            if not sim.stop_requested and not rots:
+                merge_belts(sim, whole)
             winner = sim.variants[0] if sim.variants else None
             if winner is not None and winner.items_per_sec > 0:
                 with self._lock:
                     self._best_before.pop(fp, None)  # to the end: the newest stays longest
                     self._best_before[fp] = winner
                     _keep_last(self._best_before)
+
+            # Without the game the simulator checks every finished layout, also the ones that fell off the short list
+            if judge.alone() and sim.variants and not sim.stop_requested:
+                self._check_in_simulator(sim, whole, walls)
+                if not sim.is_part:
+                    self._more_machines(sim, whole)
+                    if req.modules == "repeat" and not sim.stop_requested:
+                        self._make_piece(sim, whole)
+                self._last_point(sim)
 
             # Optional automatic Factorio 2.1 Batch Oracle verification right after convergence!
             if req.auto_verify_oracle and sim.variants and oracle_available() and not sim.stop_requested:
@@ -352,6 +392,8 @@ class StudioSessionManager(ModuleSearch, Joining):
                     sim.step("test")
                     sim.phase = "🎮 Verifying top blueprints inside real Factorio 2.1..."
                 rep = verify_variants_in_factorio([v for v in sim.variants[:4] if v.real_items_per_sec is None], whole, measure_ticks=max(PROOF_TICKS, ticks_for_rate(whole.target_items_per_sec)), stop=lambda: sim.stop_requested)
+                for line in game_notes(rep):
+                    sim.log(line)
                 real = {r["variant_id"]: r["real_items_per_sec"] for r in rep["results"]}
                 goal = whole.target_items_per_sec
                 for v in sim.variants:
@@ -369,7 +411,7 @@ class StudioSessionManager(ModuleSearch, Joining):
                     sim.version += 1
                 if not sim.is_part:
                     self._more_machines(sim, whole)
-                    if req.modules == "repeat" and not sim.stop_requested:
+                    if req.modules == "repeat" and not rots and not sim.stop_requested:
                         self._make_piece(sim, whole)
                 self._last_point(sim)
 
@@ -407,6 +449,36 @@ class StudioSessionManager(ModuleSearch, Joining):
                 release_cores(sim.sim_id)  # the last search to end gives all cores back
                 with self._lock:
                     self._forget_old_sims()
+
+    @staticmethod
+    def _check_in_simulator(sim: ContinuousSimJob, whole: StudioConfig, walls: dict[str, BlueprintVariant]) -> None:
+        """Every finished layout through the simulator. Those that pass come first, then the ones it does not know (not
+        checked), and last the ones that make too little."""
+        with sim.lock:
+            sim.status = "verifying"
+            sim.step("test")
+            sim.phase = "Checking the best blueprints in the simulator..."
+            listed = {v.variant_id for v in sim.variants}
+            shown = [*sim.variants, *(v for v in walls.values() if v.variant_id not in listed)]
+        ticks = max(PROOF_TICKS, ticks_for_rate(whole.target_items_per_sec))
+        todo = [v for v in shown if v.simulated_items_per_sec is None]
+        rep = judge.simulated_report(todo, whole, ticks, stop=lambda: sim.stop_requested)
+        real = {r["variant_id"]: r["real_items_per_sec"] for r in rep["results"]}
+        for v in todo:
+            if v.variant_id in real:
+                v.simulated_items_per_sec = real[v.variant_id]
+                need = min(whole.target_items_per_sec, v.items_per_sec)
+                sim.note_test(v.area, real[v.variant_id], need, judge.reaches(real[v.variant_id], need))
+
+        def rank(v: BlueprintVariant) -> tuple[int, float]:
+            got = v.simulated_items_per_sec
+            return 1 if got is None else 0 if judge.reaches(got, min(whole.target_items_per_sec, v.items_per_sec)) else 2, v.score
+
+        with sim.lock:
+            sim.variants = sorted(shown, key=rank)[:8]
+            sim.version += 1
+        slow = sum(rank(v)[0] == 2 for v in shown)
+        sim.log(f"Simulator: {len(shown) - slow} of {len(shown)} finished layouts pass or are not known to it, {slow} make too little.")
 
     @staticmethod
     def _last_point(sim: ContinuousSimJob) -> None:

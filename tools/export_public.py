@@ -20,8 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 # Folders that go out whole (but not their caches), and single files
-TREES = ["src", "tests", "tools", "rust_vlsi/src", "benchmarks/suite", "examples", "web", "screenshots"]
-FILES = ["pyproject.toml", ".gitignore", "rust_vlsi/Cargo.toml", "rust_vlsi/Cargo.lock"]
+TREES = ["src", "tests", "tools", "rust_vlsi/src", "rust_sim/src", "benchmarks/sim", "benchmarks/suite", "examples", "web", "screenshots"]
+FILES = ["pyproject.toml", ".gitignore", "rust_vlsi/Cargo.toml", "rust_vlsi/Cargo.lock", "rust_sim/Cargo.toml", "rust_sim/Cargo.lock"]
 SKIP_FILES = {"tests/test_ranking.py"}  # needs the people's layouts, which stay here
 PUBLIC = ROOT / "public"  # README.md, LICENSE, CHANGELOG.md of the public repository
 SKIP_PARTS = {"__pycache__", ".pytest_cache", "target"}

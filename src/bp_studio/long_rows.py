@@ -20,7 +20,7 @@ import time
 from bp_studio.assemble import Assembler, CellLayout, Factory, Unbuildable, factory_variant, share_lanes
 from bp_studio.catalog import BELTS
 from bp_studio.cell_store import CellStore, layout_hash, store_folder, works_with_one_lane
-from bp_studio.cells import _measure_in_factorio, _space, _strip_layouts
+from bp_studio.cells import _measure, _space, _strip_layouts
 from bp_studio.models import BeaconStrategy, BlueprintVariant, CellInfo, StudioConfig
 from bp_studio.pieces import Piece, make_piece
 from bp_studio.planner import DagSolution, StagePlan, solve_production_dag
@@ -33,7 +33,7 @@ TRIES = 14  # rows measured per product
 COMBOS = 3  # ways to combine the rows that are wired for a moment; 16% smaller than only the first one (low density structure, 15/s)
 SPARE = 1.02  # a row makes a little more than its share, because rows do not wait for each other
 
-Measure = Callable[[BlueprintVariant, StudioConfig], float]
+Measure = Callable[[BlueprintVariant, StudioConfig], float | None]
 Stop = Callable[[], bool]
 
 
@@ -93,11 +93,11 @@ def _ideas(stage: StagePlan, cfg: StudioConfig, last: bool) -> list[Rows]:
 
 
 def proven_rows(
-    stage: StagePlan, cfg: StudioConfig, last: bool, measure: Measure = _measure_in_factorio, stop: Stop = lambda: False, tries: int = TRIES,
+    stage: StagePlan, cfg: StudioConfig, last: bool, measure: Measure = _measure, stop: Stop = lambda: False, tries: int = TRIES,
     folder: Path | None = None,
 ) -> list[Rows]:
-    """The smallest rows that make their share in Factorio, each with another number of copies."""
-    store = CellStore(folder or store_folder().parent / "rows") if measure is _measure_in_factorio else None
+    """The smallest rows that make their share, each with another number of copies."""
+    store = CellStore(folder or store_folder().parent / "rows") if measure is _measure else None
     good: list[Rows] = []
     for r in _ideas(stage, cfg, last)[:tries]:
         if stop() or len(good) >= KEEP:
@@ -109,10 +109,10 @@ def proven_rows(
         known = store.load(r.config, r.beacons, name) if store else None
         real = known[1] if known else None
         if real is None:
-            real = _measure_in_factorio(r.layout, r.config, stop) if measure is _measure_in_factorio else measure(r.layout, r.config)
-            if store and not stop():  # a game that was stopped says nothing
+            real = _measure(r.layout, r.config, stop, spare=SPARE) if measure is _measure else measure(r.layout, r.config)
+            if store and real is not None and not stop():  # a game that was stopped says nothing
                 store.save(r.config, r.beacons, [r.layout], real, name)
-        if real >= r.config.target_items_per_sec * SPARE:
+        if real is not None and real >= r.config.target_items_per_sec * SPARE:
             good.append(r)
     return good
 
@@ -120,7 +120,7 @@ def proven_rows(
 class LongRows:
     """Chooses the rows, then makes the factory smaller for as long as it is asked to."""
 
-    def __init__(self, cfg: StudioConfig, workers: int, measure: Measure = _measure_in_factorio, stop: Stop = lambda: False, tries: int = TRIES,
+    def __init__(self, cfg: StudioConfig, workers: int, measure: Measure = _measure, stop: Stop = lambda: False, tries: int = TRIES,
                  folder: Path | None = None) -> None:
         self.folder = folder  # where measured rows are kept; None: next to the shared cell folder
         strategy = BeaconStrategy.NONE if cfg.beacon_strategy == BeaconStrategy.NONE else BeaconStrategy.COMPACT

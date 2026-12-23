@@ -1,0 +1,585 @@
+{
+ "green-circuits-early": {
+  "simulator": {
+   "games": 3,
+   "game_sec": 27,
+   "status": "converged",
+   "error": "",
+   "area": 990,
+   "real": 30.0,
+   "reached": true,
+   "measured": true,
+   "machines": 50,
+   "seconds": 98.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:50",
+    "[  0.0s] Target: electronic-circuit @ 30.0/s (2 stages, 4 threads): 2 module(s) of 26 machines.",
+    "[  3.6s] One piece as people build it: 45x22.",
+    "[  3.6s] One piece as people build it: 24x44.",
+    "[ 16.4s] 1 ways to split the factory were assembled; number 1 is the smallest so far (660 tiles).",
+    "[ 19.7s] Cells: 1x electronic-circuit (26 machines)",
+    "[ 60.0s] Second stage: 660 -> 616 tiles and 221 -> 231 things per module.",
+    "[ 60.0s] Cells measured so far: 13 in the simulator, 0 in Factorio.",
+    "[ 87.0s] The modules share inputs and exits: 49x28, 30.0/s in Factorio (1276 -> 1372 tiles).",
+    "[ 87.0s] Factorio confirmed the puzzle: 30.0/s on 1372 tiles.",
+    "[ 87.0s] Cell puzzle took 83s.",
+    "[ 96.9s] Made inside, at most a second / what its users can take at most: copper-cable 90/90."
+   ]
+  },
+  "game": {
+   "games": 5,
+   "game_sec": 100,
+   "status": "converged",
+   "error": "",
+   "area": 990,
+   "real": 30.0,
+   "reached": true,
+   "measured": true,
+   "machines": 50,
+   "seconds": 100.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:50",
+    "[  0.0s] Target: electronic-circuit @ 30.0/s (2 stages, 4 threads): 2 module(s) of 26 machines.",
+    "[  3.6s] One piece as people build it: 45x22.",
+    "[  3.7s] One piece as people build it: 24x44.",
+    "[ 63.4s] No way to split this factory into cells was found.",
+    "[ 98.7s] Made inside, at most a second / what its users can take at most: copper-cable 90/90."
+   ]
+  }
+ },
+ "green-circuits-beacons": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 38,
+   "status": "converged",
+   "error": "",
+   "area": 795,
+   "real": 112.417,
+   "reached": true,
+   "measured": true,
+   "machines": 20,
+   "seconds": 112.2,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:51",
+    "[  0.0s] Target: electronic-circuit @ 90.0/s (2 stages, 4 threads): 1 module(s) of 24 machines.",
+    "[  0.2s] One piece as people build it: 15x53.",
+    "[  0.3s] One piece as people build it: 15x63.",
+    "[ 10.1s] 1 ways to split the factory were assembled; number 1 is the smallest so far (1360 tiles).",
+    "[ 12.6s] Cells: 6x electronic-circuit (4 machines)",
+    "[ 13.0s] One cell without wall lanes: 0 layout(s) ",
+    "[ 62.7s] Second stage: 1036 -> 962 tiles and 371 -> 378 things per module.",
+    "[ 62.7s] Cells measured so far: 3 in the simulator, 0 in Factorio.",
+    "[ 73.4s] The simulator left out 2 of 7 puzzles: too slow.",
+    "[105.2s] Factorio confirmed the puzzle: 88.383/s on 962 tiles.",
+    "[105.2s] Cell puzzle took 105s.",
+    "[111.4s] Made inside, at most a second / what its users can take at most: copper-cable 281.492/301.599."
+   ]
+  },
+  "game": {
+   "games": 4,
+   "game_sec": 79,
+   "status": "converged",
+   "error": "",
+   "area": 795,
+   "real": 112.417,
+   "reached": true,
+   "measured": true,
+   "machines": 20,
+   "seconds": 104.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:51",
+    "[  0.0s] Target: electronic-circuit @ 90.0/s (2 stages, 4 threads): 1 module(s) of 24 machines.",
+    "[  0.2s] One piece as people build it: 15x53.",
+    "[  0.2s] One piece as people build it: 15x63.",
+    "[ 25.0s] 1 ways to split the factory were assembled; number 1 is the smallest so far (1360 tiles).",
+    "[ 48.4s] Cells: 6x electronic-circuit (4 machines)",
+    "[ 48.7s] One cell without wall lanes: 0 layout(s) ",
+    "[ 61.3s] Cells measured so far: 0 in the simulator, 2 in Factorio.",
+    "[ 93.8s] Factorio confirmed the puzzle: 88.379/s on 1036 tiles.",
+    "[ 93.8s] Cell puzzle took 94s.",
+    "[103.6s] Made inside, at most a second / what its users can take at most: copper-cable 281.492/301.599."
+   ]
+  }
+ },
+ "red-circuits": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 14,
+   "status": "converged",
+   "error": "",
+   "area": 384,
+   "real": 5.404,
+   "reached": true,
+   "measured": true,
+   "machines": 8,
+   "seconds": 76.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:53",
+    "[  0.0s] Target: advanced-circuit @ 5.0/s (2 stages, 4 threads): 1 module(s) of 7 machines.",
+    "[ 35.4s] 1 ways to split the factory were assembled; number 1 is the smallest so far (384 tiles).",
+    "[ 40.9s] Cells: 1x copper-cable (1 machines), 1x advanced-circuit (7 machines)",
+    "[ 43.0s] One cell without wall lanes: 0 layout(s) ",
+    "[ 61.8s] Second stage: 384 -> 384 tiles and 129 -> 135 things per module.",
+    "[ 61.8s] Cells measured so far: 4 in the simulator, 0 in Factorio.",
+    "[ 69.9s] Factorio confirmed the puzzle: 5.404/s on 384 tiles.",
+    "[ 69.9s] Cell puzzle took 42s.",
+    "[ 76.1s] Made inside, at most a second / what its users can take at most: copper-cable 23.8/16.235."
+   ]
+  },
+  "game": {
+   "games": 5,
+   "game_sec": 43,
+   "status": "converged",
+   "error": "",
+   "area": 384,
+   "real": 5.404,
+   "reached": true,
+   "measured": true,
+   "machines": 8,
+   "seconds": 72.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:53",
+    "[  0.0s] Target: advanced-circuit @ 5.0/s (2 stages, 4 threads): 1 module(s) of 7 machines.",
+    "[ 23.9s] 1 ways to split the factory were assembled; number 1 is the smallest so far (384 tiles).",
+    "[ 28.0s] Cells: 1x copper-cable (1 machines), 1x advanced-circuit (7 machines)",
+    "[ 36.9s] One cell without wall lanes: 0 layout(s) ",
+    "[ 62.8s] Second stage: 384 -> 384 tiles and 129 -> 135 things per module.",
+    "[ 62.8s] Cells measured so far: 0 in the simulator, 4 in Factorio.",
+    "[ 70.6s] Factorio confirmed the puzzle: 5.404/s on 384 tiles.",
+    "[ 70.6s] Cell puzzle took 65s.",
+    "[ 70.6s] Made inside, at most a second / what its users can take at most: copper-cable 23.8/16.235."
+   ]
+  }
+ },
+ "blue-circuits": {
+  "simulator": {
+   "games": 1,
+   "game_sec": 10,
+   "status": "converged",
+   "error": "",
+   "area": 273,
+   "real": 2.071,
+   "reached": true,
+   "measured": true,
+   "machines": 5,
+   "seconds": 24.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:55",
+    "[  0.0s] Target: processing-unit @ 2.0/s (1 stages, 4 threads): 1 module(s) of 4 machines."
+   ]
+  },
+  "game": {
+   "games": 1,
+   "game_sec": 10,
+   "status": "converged",
+   "error": "",
+   "area": 273,
+   "real": 2.071,
+   "reached": true,
+   "measured": true,
+   "machines": 5,
+   "seconds": 24.0,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:55",
+    "[  0.0s] Target: processing-unit @ 2.0/s (1 stages, 4 threads): 1 module(s) of 4 machines."
+   ]
+  }
+ },
+ "plastic": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 20,
+   "status": "converged",
+   "error": "",
+   "area": 204,
+   "real": 20.0,
+   "reached": true,
+   "measured": true,
+   "machines": 10,
+   "seconds": 84.2,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:55",
+    "[  0.0s] Target: plastic-bar @ 20.0/s (1 stages, 4 threads): 1 module(s) of 10 machines.",
+    "[ 20.7s] One piece as people build it: 30x7.",
+    "[ 20.8s] One piece as people build it: 19x12.",
+    "[ 27.9s] 1 ways to split the factory were assembled; number 1 is the smallest so far (299 tiles).",
+    "[ 33.5s] Cells: 1x plastic-bar (10 machines)",
+    "[ 34.7s] One cell without wall lanes: 6 layout(s) 260, 228, 228, 210, 270, 280",
+    "[ 61.9s] Second stage: 299 -> 204 tiles and 123 -> 105 things per module.",
+    "[ 61.9s] Cells measured so far: 10 in the simulator, 0 in Factorio.",
+    "[ 70.6s] Factorio confirmed the puzzle: 20.0/s on 204 tiles.",
+    "[ 70.6s] Cell puzzle took 50s."
+   ]
+  },
+  "game": {
+   "games": 6,
+   "game_sec": 110,
+   "status": "converged",
+   "error": "",
+   "area": 204,
+   "real": 20.0,
+   "reached": true,
+   "measured": true,
+   "machines": 10,
+   "seconds": 136.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:55",
+    "[  0.0s] Target: plastic-bar @ 20.0/s (1 stages, 4 threads): 1 module(s) of 10 machines.",
+    "[ 20.9s] One piece as people build it: 30x7.",
+    "[ 20.9s] One piece as people build it: 19x12.",
+    "[ 64.1s] Cells: 1x plastic-bar (10 machines)",
+    "[ 64.6s] One cell without wall lanes: 6 layout(s) 260, 228, 228, 210, 270, 280",
+    "[ 64.6s] Cells measured so far: 0 in the simulator, 3 in Factorio.",
+    "[ 86.5s] Not at full speed yet ([15.0]). Measuring again after a longer run-up.",
+    "[128.5s] The puzzle is too slow in Factorio ([15.0]).",
+    "[128.5s] Cell puzzle took 108s."
+   ]
+  }
+ },
+ "batteries": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 17,
+   "status": "converged",
+   "error": "",
+   "area": 429,
+   "real": 15.162,
+   "reached": true,
+   "measured": true,
+   "machines": 12,
+   "seconds": 74.4,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:57",
+    "[  0.0s] Target: battery @ 15.0/s (1 stages, 4 threads): 1 module(s) of 16 machines.",
+    "[  4.8s] One piece as people build it: 13x33.",
+    "[  4.8s] One piece as people build it: 19x23.",
+    "[ 14.5s] 1 ways to split the factory were assembled; number 1 is the smallest so far (648 tiles).",
+    "[ 18.6s] Cells: 1x battery (18 machines)",
+    "[ 20.7s] One cell without wall lanes: 2 layout(s) 429, 437",
+    "[ 55.8s] Second stage: 594 -> 594 tiles and 202 -> 202 things per module.",
+    "[ 55.8s] Cells measured so far: 3 in the simulator, 0 in Factorio.",
+    "[ 65.4s] Factorio confirmed the puzzle: 15.162/s on 429 tiles.",
+    "[ 65.4s] Cell puzzle took 61s."
+   ]
+  },
+  "game": {
+   "games": 5,
+   "game_sec": 37,
+   "status": "converged",
+   "error": "",
+   "area": 429,
+   "real": 15.162,
+   "reached": true,
+   "measured": true,
+   "machines": 12,
+   "seconds": 80.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:57",
+    "[  0.0s] Target: battery @ 15.0/s (1 stages, 4 threads): 1 module(s) of 16 machines.",
+    "[  4.8s] One piece as people build it: 13x33.",
+    "[  4.8s] One piece as people build it: 19x23.",
+    "[ 20.4s] 1 ways to split the factory were assembled; number 1 is the smallest so far (648 tiles).",
+    "[ 33.3s] Cells: 1x battery (18 machines)",
+    "[ 35.9s] One cell without wall lanes: 2 layout(s) 429, 437",
+    "[ 62.9s] Second stage: 594 -> 594 tiles and 202 -> 202 things per module.",
+    "[ 62.9s] Cells measured so far: 0 in the simulator, 3 in Factorio.",
+    "[ 71.6s] Factorio confirmed the puzzle: 15.162/s on 429 tiles.",
+    "[ 71.6s] Cell puzzle took 67s."
+   ]
+  }
+ },
+ "low-density-structure": {
+  "simulator": {
+   "games": 1,
+   "game_sec": 11,
+   "status": "converged",
+   "error": "",
+   "area": 320,
+   "real": 3.171,
+   "reached": true,
+   "measured": true,
+   "machines": 10,
+   "seconds": 74.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:59",
+    "[  0.0s] Target: low-density-structure @ 3.0/s (1 stages, 4 threads): 1 module(s) of 9 machines.",
+    "[ 12.5s] 1 ways to split the factory were assembled; number 1 is the smallest so far (437 tiles).",
+    "[ 18.4s] Cells: 1x low-density-structure (12 machines)",
+    "[ 21.4s] One cell without wall lanes: 5 layout(s) 340, 320, 320, 320, 380",
+    "[ 60.4s] Second stage: 437 -> 320 tiles and 152 -> 118 things per module.",
+    "[ 60.4s] Cells measured so far: 4 in the simulator, 0 in Factorio.",
+    "[ 72.6s] Factorio confirmed the puzzle: 3.171/s on 320 tiles.",
+    "[ 72.6s] Cell puzzle took 68s."
+   ]
+  },
+  "game": {
+   "games": 5,
+   "game_sec": 49,
+   "status": "converged",
+   "error": "",
+   "area": 320,
+   "real": 3.171,
+   "reached": true,
+   "measured": true,
+   "machines": 10,
+   "seconds": 76.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 01:59",
+    "[  0.0s] Target: low-density-structure @ 3.0/s (1 stages, 4 threads): 1 module(s) of 9 machines.",
+    "[ 19.7s] 1 ways to split the factory were assembled; number 1 is the smallest so far (437 tiles).",
+    "[ 25.2s] Cells: 1x low-density-structure (12 machines)",
+    "[ 39.3s] One cell without wall lanes: 5 layout(s) 340, 320, 320, 320, 380",
+    "[ 64.8s] Second stage: 437 -> 320 tiles and 152 -> 118 things per module.",
+    "[ 64.8s] Cells measured so far: 0 in the simulator, 4 in Factorio.",
+    "[ 75.0s] Factorio confirmed the puzzle: 3.171/s on 320 tiles.",
+    "[ 75.0s] Cell puzzle took 70s."
+   ]
+  }
+ },
+ "engines": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 31,
+   "status": "converged",
+   "error": "",
+   "area": 294,
+   "real": 1.05,
+   "reached": true,
+   "measured": true,
+   "machines": 14,
+   "seconds": 84.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:00",
+    "[  0.0s] Target: engine-unit @ 1.0/s (1 stages, 4 threads): 1 module(s) of 14 machines.",
+    "[  4.9s] One piece as people build it: 22x14.",
+    "[  4.9s] One piece as people build it: 42x9.",
+    "[  7.9s] 1 ways to split the factory were assembled; number 1 is the smallest so far (416 tiles).",
+    "[ 10.2s] Cells: 1x engine-unit (14 machines)",
+    "[ 12.5s] One cell without wall lanes: 6 layout(s) 368, 308, 392, 378, 462, 504",
+    "[ 50.8s] Second stage: 416 -> 294 tiles and 197 -> 144 things per module.",
+    "[ 50.8s] Cells measured so far: 4 in the simulator, 0 in Factorio.",
+    "[ 70.7s] Factorio confirmed the puzzle: 1.05/s on 294 tiles.",
+    "[ 70.7s] Cell puzzle took 66s."
+   ]
+  },
+  "game": {
+   "games": 6,
+   "game_sec": 119,
+   "status": "converged",
+   "error": "",
+   "area": 308,
+   "real": 1.05,
+   "reached": true,
+   "measured": true,
+   "machines": 14,
+   "seconds": 86.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:00",
+    "[  0.0s] Target: engine-unit @ 1.0/s (1 stages, 4 threads): 1 module(s) of 14 machines.",
+    "[  4.8s] One piece as people build it: 22x14.",
+    "[  4.9s] One piece as people build it: 42x9.",
+    "[ 25.9s] 1 ways to split the factory were assembled; number 1 is the smallest so far (416 tiles).",
+    "[ 27.7s] Cells: 1x engine-unit (14 machines)",
+    "[ 54.5s] One cell without wall lanes: 6 layout(s) 368, 308, 392, 378, 462, 504",
+    "[ 60.7s] Cells measured so far: 0 in the simulator, 4 in Factorio.",
+    "[ 74.9s] Factorio confirmed the puzzle: 1.05/s on 308 tiles.",
+    "[ 74.9s] Cell puzzle took 70s."
+   ]
+  }
+ },
+ "logistic-science": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 24,
+   "status": "converged",
+   "error": "",
+   "area": 345,
+   "real": 1.0,
+   "reached": true,
+   "measured": true,
+   "machines": 13,
+   "seconds": 86.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:02",
+    "[  0.0s] Target: logistic-science-pack @ 1.0/s (4 stages, 4 threads): 1 module(s) of 13 machines.",
+    "[  5.5s] One piece as people build it: 25x11.",
+    "[  5.5s] One piece as people build it: 26x11.",
+    "[ 17.5s] 2 ways to split the factory were assembled; number 1 is the smallest so far (375 tiles).",
+    "[ 23.7s] Cells: 1x inserter (3 machines), 1x transport-belt (2 machines), 1x logistic-science-pack (8 machines)",
+    "[ 25.6s] One cell without wall lanes: 0 layout(s) ",
+    "[ 61.5s] Second stage: 375 -> 345 tiles and 165 -> 179 things per module.",
+    "[ 61.5s] Cells measured so far: 16 in the simulator, 0 in Factorio.",
+    "[ 74.7s] Factorio confirmed the puzzle: 1.0/s on 345 tiles.",
+    "[ 74.7s] Cell puzzle took 69s.",
+    "[ 86.1s] Made inside, at most a second / what its users can take at most: iron-gear-wheel 3/4.5; inserter 3/1; transport-belt 3/1."
+   ]
+  },
+  "game": {
+   "games": 7,
+   "game_sec": 158,
+   "status": "converged",
+   "error": "",
+   "area": 360,
+   "real": 1.0,
+   "reached": true,
+   "measured": true,
+   "machines": 13,
+   "seconds": 88.1,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:02",
+    "[  0.0s] Target: logistic-science-pack @ 1.0/s (4 stages, 4 threads): 1 module(s) of 13 machines.",
+    "[  5.5s] One piece as people build it: 25x11.",
+    "[  5.5s] One piece as people build it: 26x11.",
+    "[ 60.4s] 1 ways to split the factory were assembled; number 1 is the smallest so far (396 tiles).",
+    "[ 60.4s] Cells: 1x iron-gear-wheel (2 machines), 1x inserter (2 machines), 1x transport-belt (1 machines), 1x logistic-science-pack (8 machines)",
+    "[ 61.5s] One cell without wall lanes: 0 layout(s) ",
+    "[ 61.5s] Cells measured so far: 0 in the simulator, 5 in Factorio.",
+    "[ 77.1s] Factorio confirmed the puzzle: 1.0/s on 360 tiles.",
+    "[ 77.1s] Cell puzzle took 72s.",
+    "[ 87.0s] Made inside, at most a second / what its users can take at most: iron-gear-wheel 3/4.5; inserter 3/1; transport-belt 3/1."
+   ]
+  }
+ },
+ "chemical-science": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 22,
+   "status": "converged",
+   "error": "",
+   "area": 324,
+   "real": 1.008,
+   "reached": true,
+   "measured": true,
+   "machines": 7,
+   "seconds": 84.5,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:03",
+    "[  0.0s] Target: chemical-science-pack @ 1.0/s (4 stages, 4 threads): 1 module(s) of 7 machines.",
+    "[ 29.8s] 2 ways to split the factory were assembled; number 1 is the smallest so far (396 tiles).",
+    "[ 35.9s] Cells: 1x engine-unit (4 machines), 1x chemical-science-pack (3 machines)",
+    "[ 37.5s] One cell without wall lanes: 0 layout(s) ",
+    "[ 61.0s] Second stage: 378 -> 342 tiles and 124 -> 129 things per module.",
+    "[ 61.0s] Cells measured so far: 8 in the simulator, 0 in Factorio.",
+    "[ 73.2s] Factorio confirmed the puzzle: 1.075/s on 342 tiles.",
+    "[ 73.2s] Cell puzzle took 53s.",
+    "[ 83.1s] Made inside, at most a second / what its users can take at most: engine-unit 0.774/0.723; pipe 11.25/1.105; iron-gear-wheel 8.825/0.553."
+   ]
+  },
+  "game": {
+   "games": 6,
+   "game_sec": 119,
+   "status": "converged",
+   "error": "",
+   "area": 336,
+   "real": 1.017,
+   "reached": true,
+   "measured": true,
+   "machines": 7,
+   "seconds": 84.5,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:03",
+    "[  0.0s] Target: chemical-science-pack @ 1.0/s (4 stages, 4 threads): 1 module(s) of 7 machines.",
+    "[ 48.5s] 1 ways to split the factory were assembled; number 1 is the smallest so far (396 tiles).",
+    "[ 52.0s] Cells: 1x iron-gear-wheel (1 machines), 1x pipe (1 machines), 1x engine-unit (2 machines), 1x chemical-science-pack (3 machines)",
+    "[ 53.9s] One cell without wall lanes: 0 layout(s) ",
+    "[ 60.5s] Cells measured so far: 0 in the simulator, 4 in Factorio.",
+    "[ 72.0s] Factorio confirmed the puzzle: 1.0/s on 368 tiles.",
+    "[ 72.0s] Cell puzzle took 53s.",
+    "[ 83.0s] Made inside, at most a second / what its users can take at most: engine-unit 0.882/0.723; pipe 11.25/1.261; iron-gear-wheel 6.65/0.63."
+   ]
+  }
+ },
+ "utility-science": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 32,
+   "status": "converged",
+   "error": "",
+   "area": 448,
+   "real": 1.262,
+   "reached": true,
+   "measured": true,
+   "machines": 9,
+   "seconds": 100.7,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:05",
+    "[  0.0s] Target: utility-science-pack @ 1.0/s (6 stages, 4 threads): 1 module(s) of 8 machines.",
+    "[ 29.6s] 2 ways to split the factory were assembled; number 1 is the smallest so far (510 tiles).",
+    "[ 33.6s] Cells: 1x electric-engine-unit (5 machines), 1x flying-robot-frame (2 machines), 1x utility-science-pack (2 machines)",
+    "[ 34.0s] One cell without wall lanes: 0 layout(s) ",
+    "[ 65.8s] Second stage: 493 -> 448 tiles and 205 -> 204 things per module.",
+    "[ 65.8s] Cells measured so far: 13 in the simulator, 0 in Factorio.",
+    "[ 89.8s] Factorio confirmed the puzzle: 1.262/s on 448 tiles.",
+    "[ 89.8s] Cell puzzle took 72s.",
+    "[100.2s] Made inside, at most a second / what its users can take at most: electric-engine-unit 0.332/0.306; flying-robot-frame 0.429/0.3; engine-unit 0.402/0.237; iron-gear-wheel 1.4/0.287; pipe 11.25/0.575."
+   ]
+  },
+  "game": {
+   "games": 7,
+   "game_sec": 295,
+   "status": "converged",
+   "error": "",
+   "area": 504,
+   "real": 1.05,
+   "reached": true,
+   "measured": true,
+   "machines": 9,
+   "seconds": 100.7,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:05",
+    "[  0.0s] Target: utility-science-pack @ 1.0/s (6 stages, 4 threads): 1 module(s) of 8 machines.",
+    "[ 88.5s] No way to split this factory into cells was found.",
+    "[ 99.6s] Made inside, at most a second / what its users can take at most: engine-unit 0.14/0.237; flying-robot-frame 0.332/0.263; electric-engine-unit 0.332/0.237; iron-gear-wheel 1.4/0.1; pipe 7.5/0.2."
+   ]
+  }
+ },
+ "red-circuits-space-age": {
+  "simulator": {
+   "games": 2,
+   "game_sec": 17,
+   "status": "converged",
+   "error": "",
+   "area": 432,
+   "real": 10.708,
+   "reached": true,
+   "measured": true,
+   "machines": 7,
+   "seconds": 80.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:06",
+    "[  0.0s] Target: advanced-circuit @ 10.0/s (2 stages, 4 threads): 1 module(s) of 7 machines.",
+    "[ 21.7s] 1 ways to split the factory were assembled; number 1 is the smallest so far (476 tiles).",
+    "[ 30.1s] Cells: 1x copper-cable (1 machines), 1x advanced-circuit (7 machines)",
+    "[ 32.3s] One cell without wall lanes: 0 layout(s) ",
+    "[ 61.0s] Second stage: 476 -> 432 tiles and 148 -> 151 things per module.",
+    "[ 61.0s] Cells measured so far: 5 in the simulator, 0 in Factorio.",
+    "[ 69.9s] Factorio confirmed the puzzle: 10.708/s on 432 tiles.",
+    "[ 69.9s] Cell puzzle took 58s.",
+    "[ 78.6s] Made inside, at most a second / what its users can take at most: copper-cable 45.569/21.413."
+   ]
+  },
+  "game": {
+   "games": 7,
+   "game_sec": 65,
+   "status": "converged",
+   "error": "",
+   "area": 448,
+   "real": 10.717,
+   "reached": true,
+   "measured": true,
+   "machines": 7,
+   "seconds": 78.3,
+   "log": [
+    "[  0.0s] Blueprint Studio 1.1.0, 2026-12-23 02:06",
+    "[  0.0s] Target: advanced-circuit @ 10.0/s (2 stages, 4 threads): 1 module(s) of 7 machines.",
+    "[ 30.6s] 1 ways to split the factory were assembled; number 1 is the smallest so far (476 tiles).",
+    "[ 37.2s] Cells: 1x copper-cable (1 machines), 1x advanced-circuit (7 machines)",
+    "[ 51.6s] One cell without wall lanes: 0 layout(s) ",
+    "[ 60.3s] Cells measured so far: 0 in the simulator, 5 in Factorio.",
+    "[ 67.5s] Factorio confirmed the puzzle: 10.717/s on 448 tiles.",
+    "[ 67.5s] Cell puzzle took 53s.",
+    "[ 77.6s] Made inside, at most a second / what its users can take at most: copper-cable 45.569/21.413."
+   ]
+  }
+ }
+}
