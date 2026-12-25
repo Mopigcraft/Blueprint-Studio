@@ -24,21 +24,24 @@ import subprocess
 import time
 
 from bp_studio.beacons import thinned
-from bp_studio.catalog import BELTS
+from bp_studio.catalog import BELTS, STAYS, loop_items
+from bp_studio.loops import loop_pieces
 from bp_studio.cell_store import MAX_LAYOUTS, CellStore, works_with_one_lane
 from bp_studio.assemble import Assembler, CellLayout, NoPort, Unbuildable, _same_ports, factory_variant
 from bp_studio.compact import compact, resized
 from bp_studio.fold import unfolded
 from bp_studio.models import BeaconStrategy, BlueprintVariant, PlacedEntity, StudioConfig
 from bp_studio.procs import Stopped
-from bp_studio import judge
+from bp_studio import judge, two_results
 from bp_studio.judge import LIMIT, measure_cell
 from bp_studio.simulator import verdict as judge_verdict
 from bp_studio.oracle import _detect_io_ports, oracle_available, ticks_for_rate
 from bp_studio.feeders import feeder_pieces, feeder_shape
 from bp_studio.chains import chain_pieces
 from bp_studio.towers import tower_pieces
+from bp_studio.pair_beacons import beacon_pair_pieces
 from bp_studio.fluid_pieces import fluid_pieces
+from bp_studio.silo import is_silo, silo_pieces
 from bp_studio.fluid_rows import fluid_row_pieces
 from bp_studio.rows import row_pieces
 from bp_studio.sandwich import on_sides, sandwich_pieces, stack, stacked_pieces
@@ -57,6 +60,7 @@ MAX_SURPLUS = 1.15  # machine area compared with sharing every machine in the fa
 PORT_TILES = 15.0  # space a belt or pipe between cells is expected to take, per cell port
 MAX_EXHAUSTIVE_ITEMS = 10  # 2^n splits
 PARALLEL_CELLS = 5
+SECOND_TRY_SEC = 1.5  # when the engine found nothing in its first, short try: a cell of 5 machines got a layout in one of four tries of 0.4 s
 MEASURE_TICKS = 10_800  # machines in a row work in step, a single minute can be 5% off
 MIN_RATE_SHARE = 0.97
 NO_SPLIT_PATIENCE = 3
@@ -190,6 +194,7 @@ class CellSearch:
         self.least_patience = 0.0  # without any split the search goes on at least this long, also when it has to be quick
         self.seed = seed
         self.timeouts = 0
+        self._unlucky: set[str] = set()  # cells the engine gave nothing for in its short time, see `_keep`
         self._lay_out = lay_out or self._lay_out_with_rust
         self.store = None if lay_out else CellStore(folder)
         self._stop = stop
@@ -245,7 +250,9 @@ class CellSearch:
                 # Three or four recipes: also helpers at the head of the producers' belts (patterns.py, chemical science)
                 inside = (FEEDERS and feeder_shape(dag.stages)) or helper_shape(dag.stages)
                 most = MAX_CELL_MACHINES if len(dag.stages) > 2 and not inside else MAX_PATTERN_MACHINES
-                if fits and machines <= (longest_strip(dag.stages[0]) if len(dag.stages) == 1 else most):
+                # a silo takes nothing made next to it (silo.py): such a cell would never get a layout
+                alone = len(dag.stages) == 1 or not is_silo(dag.stages)
+                if alone and fits and machines <= (longest_strip(dag.stages[0]) if len(dag.stages) == 1 else most):
                     plan = CellPlan(spec, dag, machines, _machine_tiles(dag), config=cell_config(self.cfg, spec))
                     known = self.store.load(plan.config, spec.beacons) if self.store else None
                     if known and known[0]:
@@ -389,7 +396,9 @@ class CellSearch:
             self._keep(plan)
 
     def _keep(self, plan: CellPlan) -> None:
-        if self.store and plan.layouts:
+        """Kept for the next search, but not when the engine was stopped, broke down or ran out of time: the plain row that is
+        left then (742 tiles instead of 266) was read back every time after, and the engine never got another chance."""
+        if self.store and plan.layouts and _cell_key(plan.config, plan.spec.beacons) not in self._unlucky:
             self.store.save(plan.config, plan.spec.beacons, plan.layouts, plan.real_per_sec)
 
     def _learn(self) -> None:
@@ -449,7 +458,7 @@ class CellSearch:
             if _same_ports(c.piece, joined) is None or _space(joined) > _space(c.piece) * 1.06:
                 return None
             real = measure(v, c.config) if works_with_one_lane(v, c.config) else None
-            return v if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies) else None
+            return v if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies, c.config.target_recipe) else None
 
         with ThreadPoolExecutor(PARALLEL_CELLS) as pool:
             made = list(pool.map(proven, wanted))
@@ -482,7 +491,7 @@ class CellSearch:
             rates = list(pool.map(lambda w: measure(w[1], w[0].config), wanted))
         good: dict[int, list[BlueprintVariant]] = defaultdict(list)
         for (c, v), real in zip(wanted, rates):
-            if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies):
+            if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies, c.config.target_recipe):
                 good[id(c)].append(v)
         return good
 
@@ -503,7 +512,7 @@ class CellSearch:
             goal = c.spec.rate / c.spec.copies
             if real is None:
                 self._unknown.add(id(layouts[0]))
-            elif not judge.reaches(real, goal):
+            elif not judge.reaches(real, goal, c.config.target_recipe):
                 dropped = layouts.pop(0)
                 if judge.alone() and judge_verdict(real, goal) == "close":
                     best = self._close.get(c.spec)
@@ -528,17 +537,28 @@ class CellSearch:
     def _lay_out_with_rust(self, cfg: StudioConfig, beacons: BeaconStrategy, seconds: float = 0.0, seed: int = 0) -> list[BlueprintVariant]:
         strips = _strip_layouts(cfg, beacons)
         dag = solve_production_dag(cfg, beacon_strategy_override=beacons)
-        if careful(dag.stages) or sum(s.machine_count for s in dag.stages) > MAX_CELL_MACHINES:  # the engine knows nothing of spoilage
+        # the engine knows nothing of spoilage, of silos, nor of a splitter that parts two products
+        if careful(dag.stages) or two_results.fits(dag.stages) or is_silo(dag.stages) or sum(s.machine_count for s in dag.stages) > MAX_CELL_MACHINES:
             return [v for v in strips if works_with_one_lane(v, cfg)]
         workers = max(1, self.cfg.cpu_workers // PARALLEL_CELLS)
-        try:
-            variants, _ = run_rust_vlsi(
-                cfg, beacons, "optimize_space", int((seconds or self.seconds_per_cell) * 1000), workers, seed or self.seed, "Cell", self._stop
-            )
-        except subprocess.TimeoutExpired:
-            self.timeouts += 1  # the engine got stuck on this cell only, the others are fine
-            return [v for v in strips if works_with_one_lane(v, cfg)]
-        good = [v for v in variants if not v.flow_problems and v.items_per_sec >= cfg.target_items_per_sec * MIN_RATE_SHARE]
+        better_only = seconds > 0  # it has a layout already, from `refine`: finding no better one is no bad luck
+        seconds, seed, key = seconds or self.seconds_per_cell, seed or self.seed, _cell_key(cfg, beacons)
+        good: list[BlueprintVariant] = []
+        for sec, luck in ((seconds, seed), (max(SECOND_TRY_SEC, seconds), seed + 1)):
+            try:
+                variants, _ = run_rust_vlsi(cfg, beacons, "optimize_space", int(sec * 1000), workers, luck, "Cell", self._stop)
+            except subprocess.TimeoutExpired:
+                self.timeouts += 1  # the engine got stuck on this cell only, the others are fine
+                if not better_only:
+                    self._unlucky.add(key)
+                return [v for v in strips if works_with_one_lane(v, cfg)]
+            good = [v for v in variants if not v.flow_problems and v.items_per_sec >= cfg.target_items_per_sec * MIN_RATE_SHARE]
+            if good or better_only or self._stop():
+                break
+        if good:
+            self._unlucky.discard(key)
+        elif not better_only:
+            self._unlucky.add(key)
         for v in good:
             v.occupied_tiles = _space(make_piece(v, cfg))
         good.sort(key=lambda v: v.occupied_tiles)
@@ -552,6 +572,10 @@ class CellSearch:
         return sorted((v for v in strips + open_ones if works_with_one_lane(v, cfg) and enough_belts(v, cfg, dag)), key=lambda v: v.occupied_tiles)
 
 
+def _cell_key(cfg: StudioConfig, beacons: BeaconStrategy) -> str:
+    return f"{beacons.value} {cfg.model_dump_json()}"
+
+
 def enough_belts(v: BlueprintVariant, cfg: StudioConfig, dag: DagSolution) -> bool:
     """Does every raw item have as many entries as it needs belts? A cell may take more than one belt of an item."""
     belt = BELTS[cfg.belt_tier].items_per_sec * 1.005
@@ -562,7 +586,8 @@ def enough_belts(v: BlueprintVariant, cfg: StudioConfig, dag: DagSolution) -> bo
 def has_ports(v: BlueprintVariant, cfg: StudioConfig, dag: DagSolution) -> bool:
     """Is there an entry for everything the cell needs and an exit for everything it makes?"""
     piece = make_piece(v, cfg)
-    return set(dag.raw_inputs_per_sec) <= {q.item for q in piece.inputs} and {dag.stages[-1].item_name, *dag.byproducts_per_sec} <= {q.item for q in piece.outputs}
+    leaves = {dag.stages[-1].item_name, *dag.byproducts_per_sec} - STAYS
+    return set(dag.raw_inputs_per_sec) <= {q.item for q in piece.inputs} and leaves <= {q.item for q in piece.outputs}
 
 
 def _connectable(v: BlueprintVariant, cfg: StudioConfig, dag: DagSolution, workers: int) -> bool:
@@ -610,14 +635,18 @@ def _space(p: Piece) -> int:
 def _strip_layouts(cfg: StudioConfig, beacons: BeaconStrategy) -> list[BlueprintVariant]:
     """Cells in straight rows, with feed lines so they can be measured on their own."""
     dag = solve_production_dag(cfg, beacon_strategy_override=beacons)
+    if is_silo(dag.stages):
+        return [v for v in (_fed(piece, dag, cfg) for piece in silo_pieces(dag.stages, cfg, joined=True)) if v is not None]
     if careful(dag.stages):
         return [v for v in (_fed(piece, dag, cfg) for piece in row_pieces(dag.stages, cfg, joined=True)) if v is not None]
+    if two_results.fits(dag.stages):  # other shapes would leave both products on one belt
+        return [v for v in (_fed(piece, dag, cfg) for piece in pattern_pieces(dag.stages, cfg)[:6]) if v is not None]
     if len(dag.stages) > 2:
         pieces = [*(feeder_pieces(dag.stages, cfg) if FEEDERS else []), *pattern_pieces(dag.stages, cfg)[:4]]
         return [v for v in (_fed(piece, dag, cfg) for piece in pieces) if v is not None]
     out = []
     strips = strip_pieces(dag.stages[0], cfg, beacons)[:3] if len(dag.stages) == 1 else []
-    for piece in [*sandwich_pieces(dag.stages, cfg, joined=True)[:2], *pattern_pieces(dag.stages, cfg)[:4], *strips, *row_pieces(dag.stages, cfg, joined=True, most=2)]:
+    for piece in [*sandwich_pieces(dag.stages, cfg, joined=True)[:2], *beacon_pair_pieces(dag.stages, cfg), *pattern_pieces(dag.stages, cfg)[:4], *strips, *row_pieces(dag.stages, cfg, joined=True, most=2)]:
         v = _fed(piece, dag, cfg)
         if v is not None:
             out.append(v)
@@ -639,13 +668,19 @@ def stacked_patterns(cfg: StudioConfig) -> list[Piece]:
 def own_pieces(dag: DagSolution, cfg: StudioConfig) -> list[Piece]:
     """The pieces of the shapes people build, as they are made, before any feed lines: for a factory of one cell."""
     stages = dag.stages
+    if is_silo(stages):
+        return silo_pieces(stages, cfg)
     if careful(stages):
         return row_pieces(stages, cfg)
+    if any(loop_items(s.recipe) for s in stages):
+        return loop_pieces(stages, cfg)
+    if two_results.fits(stages):
+        return pattern_pieces(stages, cfg, tight=True)[:4]
     if len(stages) > 2:
         return [*tower_pieces(stages, cfg), *chain_pieces(stages, cfg)[:2], *(feeder_pieces(stages, cfg) if FEEDERS else []), *pattern_pieces(stages, cfg, tight=True)[:4]]
     if len(stages) == 1:
         return [*fluid_pieces(stages, cfg), *fluid_row_pieces(stages, cfg), *sandwich_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *strip_pieces(stages[0], cfg, cfg.beacon_strategy)[:3], *row_pieces(stages, cfg)]
-    return [*sandwich_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *stacked_patterns(cfg), *row_pieces(stages, cfg)]
+    return [*sandwich_pieces(stages, cfg), *beacon_pair_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *stacked_patterns(cfg), *row_pieces(stages, cfg)]
 
 
 def _fed(piece: Piece, dag: DagSolution, cfg: StudioConfig) -> BlueprintVariant | None:

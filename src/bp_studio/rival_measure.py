@@ -16,7 +16,7 @@ import time
 from typing import Any
 from collections.abc import Callable
 
-from bp_studio.catalog import RECIPES
+from bp_studio import own_machines
 from bp_studio.oracle import _to_lua_value, find_factorio_exe
 from bp_studio.procs import GAMES, remove_dir, run_stoppable
 from bp_studio.rivals import Rival, _is_fluid
@@ -39,8 +39,8 @@ def conditions(rival: Rival) -> list[dict[str, Any]]:
 
 def waste(rival: Rival) -> list[str]:
     """Products nobody inside uses, besides the main one: they are taken away so nothing clogs."""
-    used = {n for r in rival.recipes for n, _a, _k in RECIPES[r].ingredients}
-    made = {n for r in rival.recipes for n, _a, _k in RECIPES[r].results}
+    used = {n for r in rival.recipes for n, _a, _k in own_machines.ingredients(r)}
+    made = {n for r in rival.recipes for n, _a, _k in own_machines.results(r)}
     return sorted(made - used - {rival.product})
 
 
@@ -68,6 +68,15 @@ def _settled(f: Path) -> bool:
         return False
 
 
+def _lab_mod(folder: Path, labs: list[tuple[int, list[str]]]) -> None:
+    folder.mkdir(parents=True)
+    info = {"name": "bp-lab", "version": "1.0.0", "title": "bp-lab", "author": "bp", "factorio_version": "2.1", "dependencies": ["space-age"]}
+    (folder / "info.json").write_text(json.dumps(info), encoding="utf-8")
+    techs = [{"type": "technology", "name": f"bp-lab{k}", "icon": "__base__/graphics/icons/lab.png",
+              "unit": {"count": 1_000_000, "time": int(own_machines.UNIT_SECONDS), "ingredients": [[p, 1] for p in packs]}} for k, packs in labs]
+    (folder / "data.lua").write_text("data:extend(" + _to_lua_value(techs) + ")\n", encoding="utf-8")
+
+
 def measure(items: list[dict[str, Any]], warmup: int | None = None, measure_ticks: int = 7_200, timeout_sec: float = 900.0,
             fill_every: int = 60, stop_when_full: bool = False, stop: Callable[[], bool] | None = None) -> dict[str, Any]:
     """Run the payloads in one Factorio. Rate per second, the surface they stood on, and the guessed feeds."""
@@ -84,6 +93,10 @@ def measure(items: list[dict[str, Any]], warmup: int | None = None, measure_tick
         mods = sandbox / "mods"
         mods.mkdir(parents=True)
         mod_list = {"mods": [{"name": n, "enabled": True} for n in ("base", "elevated-rails", "quality", "space-age")]}
+        labs = [(k, i["packs"]) for k, i in enumerate(items, 1) if i.get("packs")]
+        if labs:  # a research for every layout with labs: a mod is the only place technologies come from
+            _lab_mod(mods / "bp-lab", labs)
+            mod_list["mods"].append({"name": "bp-lab", "enabled": True})
         (mods / "mod-list.json").write_text(json.dumps(mod_list), encoding="utf-8")
         scen = sandbox / "scenarios" / "bp_rivals"
         scen.mkdir(parents=True)

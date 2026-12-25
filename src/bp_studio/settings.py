@@ -11,6 +11,7 @@ import logging
 import os
 from pathlib import Path
 import threading
+import time
 from typing import Any
 
 from bp_studio.saves import folder
@@ -23,11 +24,23 @@ def path() -> Path:
     return Path(os.environ.get("BP_STUDIO_SETTINGS") or folder().parent / "settings.json")
 
 
+def _read(p: Path) -> str:
+    """A file that another program (a virus scanner) holds for a moment is read a little later, not put aside."""
+    for _ in range(4):
+        try:
+            return p.read_text(encoding="utf-8-sig")
+        except FileNotFoundError:
+            raise
+        except OSError:
+            time.sleep(0.1)
+    return p.read_text(encoding="utf-8-sig")
+
+
 def load() -> dict[str, Any]:
     p = path()
     with _lock:
         try:
-            data = json.loads(p.read_text(encoding="utf-8-sig"))
+            data = json.loads(_read(p))
             if isinstance(data, dict):
                 return data
             raise ValueError("not a set of settings")

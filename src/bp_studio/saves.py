@@ -27,6 +27,8 @@ EDITABLE = ("name", "note", "tags", "star")
 _ID = re.compile(r"[\w.-]{1,120}")
 _lock = threading.RLock()
 _seen: dict[Path, tuple[int, dict[str, Any]]] = {}  # file -> time of its last change, its facts
+# What a file changed by hand raises when it is no save any more
+BROKEN = (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError)
 
 
 def folder() -> Path:
@@ -45,6 +47,7 @@ def _path(save_id: str, trash: bool = False) -> Path:
 def _write(p: Path, data: dict[str, Any]) -> None:
     """One line for every fact, so that the beginning of the file can be read and edited in any editor."""
     lines = [f"  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False, separators=(', ', ': '))}" for k, v in data.items()]
+    "".join(lines).encode("utf-8")  # half of a two-part character cannot be written: said before anything is touched
     p.parent.mkdir(parents=True, exist_ok=True)
     new = p.with_suffix(".new")
     new.write_text("{\n" + ",\n".join(lines) + "\n}\n", encoding="utf-8")
@@ -63,7 +66,8 @@ def auto_tags(data: dict[str, Any]) -> dict[str, str]:
         "kind": recipe.group if recipe else "",
         "way": "parts" if name.startswith("Parts") else "rows" if name.startswith("Long rows") else "single" if copies == 1 else "bus" if " bus" in name else "modules",
         "size": next((word for limit, word in SIZES if area < limit), "huge"),
-        "belt": cfg.get("belt_tier"), "modules": cfg.get("module_preset"), "supply": (cfg.get("supply") or {}).get("planet_preset"),
+        "belt": cfg.get("belt_tier"), "modules": "none" if name.startswith("Furnace rows") else cfg.get("module_preset"),
+        "supply": (cfg.get("supply") or {}).get("planet_preset"),
         "extra": "byproduct" if data.get("byproducts") else "",
     }.items() if v}
 
@@ -80,9 +84,10 @@ def _facts(p: Path) -> dict[str, Any] | None:
             facts["auto_tags"] = auto_tags(data)
             for key, empty in (("name", p.stem), ("note", ""), ("star", False), ("created", ""), ("version", ""), ("recipe", ""), ("log", [])):
                 facts.setdefault(key, empty)
+            json.dumps(facts, ensure_ascii=False, allow_nan=False).encode("utf-8")  # else the page cannot be told
             _seen[p] = (changed, facts)
         return {**_seen[p][1], "id": p.stem}
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except BROKEN as exc:
         logging.getLogger(__name__).warning("Not a saved blueprint: %s (%s)", p.name, exc)
         return None
 
@@ -96,10 +101,18 @@ def all_saves(trash: bool = False) -> list[dict[str, Any]]:
 
 
 def load(save_id: str) -> tuple[dict[str, Any], BlueprintVariant, StudioConfig]:
+    """KeyError also for a file that is no save (any more)."""
     with _lock:
-        data = json.loads(_path(save_id).read_text(encoding="utf-8-sig"))
-    layout = BlueprintVariant.model_validate(data.pop("layout"))
-    return {**data, "id": save_id}, layout, StudioConfig.model_validate(data["settings"]["config"])
+        p = _path(save_id)
+        try:
+            data = json.loads(p.read_text(encoding="utf-8-sig"))
+            layout = BlueprintVariant.model_validate(data.pop("layout"))
+            for b in data.get("book_layouts") or []:
+                BlueprintVariant.model_validate(b["layout"]), StudioConfig.model_validate(b["config"]), b["blueprint"]
+            data["blueprint"]
+            return {**data, "id": save_id}, layout, StudioConfig.model_validate(data["settings"]["config"])
+        except BROKEN as exc:
+            raise KeyError(save_id) from exc
 
 
 def _print_of(v: BlueprintVariant) -> str:
@@ -153,6 +166,8 @@ def save(
 def edit(save_id: str, changes: dict[str, Any]) -> dict[str, Any]:
     with _lock:
         p = _path(save_id)
+        if _facts(p) is None:  # not a save: nothing is written over it
+            raise KeyError(save_id)
         data = json.loads(p.read_text(encoding="utf-8-sig"))
         data.update({k: v for k, v in changes.items() if k in EDITABLE})
         _write(p, data)

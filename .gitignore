@@ -20,3 +20,7 @@ benchmarks/ranking/community/books.txt
 /site/
 /dist/
 /build/
+
+# Locks and half-written files of the measuring suite
+benchmarks/suite/versions/*.lock
+benchmarks/suite/versions/*.part

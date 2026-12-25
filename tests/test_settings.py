@@ -57,6 +57,9 @@ def test_equipment_from_a_saved_game_counts_only_on_researched_bonuses() -> None
     late = equipment({"recipes": [*on, "beacon", "foundry"], "hand": 3, "bulk": 11, "belt": 3})
     assert (late["gear"]["selInserter"], late["gear"]["selBelt"], late["held_back"]) == ("stack-inserter", "express-transport-belt", None)
     assert (late["gear"]["selModulePreset"], late["gear"]["selMachMetal"]) == ("midgame_tier2", "foundry")
+    assert early["gear"]["selFurnace"] == "electric-furnace"
+    assert equipment({"recipes": ["steel-furnace"], "hand": 0, "bulk": 0, "belt": 0})["gear"]["selFurnace"] == "steel-furnace"
+    assert equipment({"recipes": [], "hand": 0, "bulk": 0, "belt": 0})["gear"]["selFurnace"] == "stone-furnace"
     assert equipment({"recipes": [], "hand": 0, "bulk": 0, "belt": 0})["gear"]["selInserter"] == "inserter"
 
 

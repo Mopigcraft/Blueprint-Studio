@@ -103,11 +103,12 @@ function drawSvg(v, autoFit = false) {
   const beacons = [];
   const ugs = [];
   for (const e of v.entities) {
-    if (e.role === "pipe") pipeMap.set(`${e.x},${e.y}`, e);
+    if (e.role === "pipe" && !IN_PIPES.has(e.name)) pipeMap.set(`${e.x},${e.y}`, e);
     if (e.role === "pole") poles.push(e);
     if (e.role === "beacon") beacons.push(e);
     if (e.name.includes("underground-belt") || e.name === "pipe-to-ground") ugs.push(e);
     for (const f of e.fluids || []) { const [dx, dy] = DIR_VEC[f.d] || [0, -1]; fluidSides.add(`${f.x},${f.y},${-dx},${-dy}`); }
+    for (const [x, y, d] of e.openings || []) { const [dx, dy] = DIR_VEC[d]; fluidSides.add(`${x + dx},${y + dy},${-dx},${-dy}`); }
     for (let tx = e.x; tx < e.x + e.width; tx++) {
       for (let ty = e.y; ty < e.y + e.height; ty++) {
         entityGrid.set(`${tx},${ty}`, e);
@@ -426,6 +427,16 @@ function spread(items) {
   }
   return out;
 }
+// ---- what leaves ----
+// Does it leave here? The plan says it: a block that feeds itself sends its product out on the left, and a row can take
+// something in on the right. Only where the plan does not know the thing, or has it both ways, the side tells
+function leavesHere(v, item, left) {
+  const names = item.split("|").filter(Boolean), comes = names.length > 0 && names.every(n => n in (v.raw_inputs_per_sec || {}));
+  const last = (v.stages || []).at(-1), goes = names.some(n => n in (v.byproducts_per_sec || {}) || last && n === last.item_name);
+  return comes === goes ? !left : goes;
+}
+// ---- end of what leaves ----
+const IN_PIPES = new Set(["storage-tank", "pump"]);  // things among the pipes with a picture of their own
 function portBadges(ctx, v, cols, px) {
   ctx.font = PORT_FONT;
   const narrow = el("bpCanvas").clientWidth < NARROW_PX;
@@ -435,9 +446,10 @@ function portBadges(ctx, v, cols, px) {
     if (!e.text) continue;
     const left = e.x < cols / 2, top = e.y === 0 && e.x > 0 && left && e.role === "signpost", side = top ? "top" : left ? "left" : "right";
     const item = e.icon_name || e.name, m = /^([\d.]+)\s*\/s/.exec(e.text);
-    const row = {e, out: !left, at: top ? (e.x + 1) * px : (e.y + 0.5) * px, rate: m ? parseFloat(m[1]) : null, text: e.text};
-    const key = `${side}|${item}`;
-    if (!groups.has(key)) groups.set(key, {side, item, out: !left, rows: []});
+    const out = leavesHere(v, item, left);
+    const row = {e, out, at: top ? (e.x + 1) * px : (e.y + 0.5) * px, rate: m ? parseFloat(m[1]) : null, text: e.text.replace(/ planned$/, "")};  // the card says that it is calculated
+    const key = `${side}|${item}|${out}`;
+    if (!groups.has(key)) groups.set(key, {side, item, out, rows: []});
     groups.get(key).rows.push(row);
   }
   // What leaves as the product: the measured amount, shared out over its exits as the plan shares it
@@ -702,7 +714,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     if (e.role === "in_belt" || e.role === "out_belt") {
       // The ribbon is already drawn; add direction arrows, splitter plates and tunnel mouths
       drawBeltTop(ctx, e, belts, belts.colorOf(e), look.arrows);
-    } else if (e.role === "pipe") {
+    } else if (e.role === "pipe" && !IN_PIPES.has(e.name)) {
       // Context-aware Factorio pipe & directional pipe-to-ground rendering!
       const isUgPipe = e.name === "pipe-to-ground";
       const half = cell / 2;
@@ -779,7 +791,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
       }
     } else if (e.role === "beacon") {
       ctx.drawImage(beaconPicture(e), rx, ry, rw, rh);
-    } else if (e.role === "pump") {
+    } else if (e.name === "pump") {
       // The pump lies along its flow: the picture on the first tile, an arrow on the last one
       const [dx, dy] = DIR_VEC[e.direction] || [1, 0], long = Math.max(rw, rh), side = Math.min(rw, rh);
       ctx.fillStyle = "#1d2a3a"; ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = Math.max(1.2, 1.4 / Math.sqrt(scale));

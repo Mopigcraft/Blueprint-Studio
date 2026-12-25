@@ -63,6 +63,8 @@ class MachinePreferences(BaseModel):
     metallurgy: Literal["foundry", "electric-furnace", "assembling-machine-3", "assembling-machine-2", "assembling-machine-1"] = "foundry"
     chemistry: Literal["chemical-plant", "cryogenic-plant"] = "chemical-plant"
     assembling: Literal["assembling-machine-3", "assembling-machine-2", "assembling-machine-1"] = "assembling-machine-3"
+    # Only for a product that comes straight out of a furnace (`smelting`); furnaces inside a bigger factory stay electric
+    furnace: Literal["electric-furnace", "steel-furnace", "stone-furnace"] = "electric-furnace"
 
 
 class SupplyChoices(BaseModel):
@@ -134,6 +136,12 @@ class PlacedEntity(BaseModel):
     icon_type: Literal["item", "fluid"] = "item"
     fluid_name: str | None = None
     filters: list[str] = Field(default_factory=list)  # arms that take these things only
+    # A splitter as it stands in a blueprint: "input_priority" and "output_priority" ("left" or "right", seen along the
+    # way it runs) and "filter": this item alone leaves on the side of the output priority, everything else on the other
+    splitter: dict[str, Any] | None = None
+    start: dict[str, int] = Field(default_factory=dict)  # what the player puts into this machine by hand before it can start; on a belt: the tests fill a loop here during the run-up
+    # A pump that runs only while the tank wired to it (`tank`: tiles from the pump) holds more than `above` of `fluid`
+    condition: dict[str, Any] | None = None
     flow_per_sec: float | None = None  # panels: what has to come in, or be taken away, here
 
     @property
@@ -276,6 +284,8 @@ class BlueprintVariant(BaseModel):
 
     @property
     def algorithm(self) -> Algorithm:
+        if self.variant_id.startswith("Furnace rows"):
+            return "rows"
         layout = self.strategy_tag.split("|")[1]
         # A shape people build in one piece ("bare") is a cell of the puzzle's kind
         return {"vlsi_2d": "block", "cells": "puzzle", "bare": "puzzle"}.get(layout, "rows")  # type: ignore[return-value]

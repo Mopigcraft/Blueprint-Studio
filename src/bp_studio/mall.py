@@ -887,8 +887,14 @@ def lay_out(p: Plan, state: _State, req: MallRequest) -> dict[str, Any]:
     first = {k: min(g for g, (_kind, b, b2) in enumerate(gaps) if k in (b, b2)) for k in used}
     curve = {k: not any(i and not m for i, m in zip(p.belts[k].lanes, p.belts[k].made)) for k in used}
     order = _row_order(sorted(used, key=lambda k: (curve[k], first[k], k)), [(k, k2) for kind, k, k2 in gaps if k2 >= 0])
-    row_of = {k: y for y, k in enumerate(order)}
-    B = len(order)
+    row_of: dict[int, int] = {}
+    close = {frozenset((k, k2)) for kind, k, k2 in gaps if k2 >= 0}
+    y = 0
+    for i, k in enumerate(order):
+        # no order kept such a pair apart (four pairs in a ring): an empty row between them, for the upper splitter
+        y += 1 if i and frozenset((order[i - 1], k)) in close else 0
+        row_of[k], y = y, y + 1
+    B = y
     top = B + 1
 
     def my(r: int) -> int:
@@ -1077,6 +1083,17 @@ def _tiles(e: Placed) -> list[tuple[int, int]]:
     if "splitter" in e.name:
         return [(int(math.floor(e.x)), int(math.floor(e.y - 0.5))), (int(math.floor(e.x)), int(math.floor(e.y + 0.5)))]
     return [(left + i, top + j) for i in range(size) for j in range(size)]
+
+
+def check_free(ents: list[Placed]) -> None:
+    """The last look at a whole layout: the game would leave out what stands on something else."""
+    taken: set[tuple[int, int]] = set()
+    for e in ents:
+        for x, y in _tiles(e):
+            if (x, y) in taken:
+                raise ValueError(f"The layout came out with two things on top of each other ({e.name} at {x},{y}), so it is not shown. "
+                                 "Please change the list a little.")
+            taken.add((x, y))
 
 
 def _poles(ents: list[Placed], pole: str, free: list[tuple[int, int]]) -> None:
@@ -1469,6 +1486,7 @@ def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
 
     t = TEXT[words.norm(req.lang)]
     whole = lay["entities"]
+    check_free(whole)
     text = bus_text(lay["bus"], req.lang)
     pieces, report = [], []
     for k, piece in enumerate(lay["pieces"]):
@@ -1584,6 +1602,7 @@ def build(req: MallRequest, watch: Any = None) -> dict[str, Any]:
     lay = lay_out(p, state, req)
     t = TEXT[words.norm(req.lang)]
     whole = lay["entities"]
+    check_free(whole)
     C = len(state.cols)
     text = bus_text(lay["bus"], req.lang)
     pieces, report = [], []

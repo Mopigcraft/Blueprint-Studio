@@ -14,7 +14,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Iterator
 
-from bp_studio.catalog import RECIPES
+from bp_studio import own_machines
+from bp_studio.catalog import MACHINES, RECIPES
 
 BELT_TIERS = ("transport-belt", "fast-transport-belt", "express-transport-belt", "turbo-transport-belt")
 INSERTER_TIERS = ("burner-inserter", "inserter", "long-handed-inserter", "fast-inserter", "bulk-inserter", "stack-inserter")
@@ -41,7 +42,7 @@ OLD_RECIPES = {
 # Items and recipes that got another name in 2.0 (the game's own list, data/base/migrations); it writes them over by itself
 _CHESTS = {f"logistic-chest-{k}": f"{k}-chest" for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}
 _MODULES = {f"effectivity-module{k}": f"efficiency-module{k}" for k in ("", "-2", "-3")}
-OLD_ITEMS = {**RENAMED, **_CHESTS, **_MODULES, "empty-barrel": "barrel"}
+OLD_ITEMS = {**RENAMED, **_CHESTS, **_MODULES, "empty-barrel": "barrel", "used-up-uranium-fuel-cell": "depleted-uranium-fuel-cell"}
 MOST_BYTES = 50_000_000  # unpacked; the biggest books people share are a few million
 
 
@@ -98,6 +99,11 @@ def bounds(bp: dict[str, Any]) -> tuple[float, float, float, float]:
     return x0, y0, x1, y1
 
 
+def slots_of(name: str) -> int | None:
+    """Module slots of a machine or beacon; None for what we do not know."""
+    return 2 if name == "beacon" else MACHINES[name].module_slots if name in MACHINES else None
+
+
 def _modules(e: dict[str, Any]) -> Counter[str]:
     """Modules in a machine: 1.1 wrote {name: count}, 2.0 writes a list of insert plans."""
     items = e.get("items")
@@ -109,6 +115,12 @@ def _modules(e: dict[str, Any]) -> Counter[str]:
             name = (plan.get("id") or {}).get("name", "")
             if "module" in name:
                 out[name] += sum(int(s.get("count", 1)) for s in (plan.get("items") or {}).get("in_inventory") or [{}])
+    left = slots_of(e.get("name", ""))
+    if left is not None:  # the game leaves out what does not fit
+        for name in out:
+            out[name] = min(max(out[name], 0), left)
+            left -= out[name]
+        out = +out
     return out
 
 
@@ -181,14 +193,13 @@ def analyse(bp: dict[str, Any], label: str = "") -> Rival:
         if not rec:
             continue
         mods.update(_modules(e))
-        spec = RECIPES.get(rec)
-        if spec is None:
+        if not own_machines.is_recipe(rec):
             r.problem = f"unknown recipe {rec}"
             return r
         r.recipes[rec] = r.recipes.get(rec, 0) + 1
         r.machines[rec] = e["name"]
-        produced.update(n for n, _a, _k in spec.results)
-        used.update(n for n, _a, _k in spec.ingredients)
+        produced.update(n for n, _a, _k in own_machines.results(rec))
+        used.update(n for n, _a, _k in own_machines.ingredients(rec))
     r.modules = dict(mods)
     blocked = sorted(n for n in names if n in NEEDS_MORE)
     if blocked:

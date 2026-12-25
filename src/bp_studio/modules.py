@@ -22,7 +22,7 @@ from bp_studio.layout import prune_redundant_poles, validate_factory_physical
 from bp_studio.models import BeaconStrategy, BlueprintVariant, Direction21, PlacedEntity, StudioConfig, TileMode
 from bp_studio.oracle import _detect_io_ports
 from bp_studio.pieces import is_pipe, make_piece, tiles_of
-from bp_studio.planner import solve_production_dag
+from bp_studio.planner import _short, solve_production_dag
 from bp_studio.trim import trimmed
 
 MAX_MODULE_MACHINES = 45
@@ -144,7 +144,7 @@ def stack(v: BlueprintVariant, copies: int, choice: str | None = None) -> Bluepr
     stages = [
         s.model_copy(
             update={
-                "required_per_sec": round(s.required_per_sec * copies, 2), "actual_per_sec": round(s.actual_per_sec * copies, 2),
+                "required_per_sec": _short(s.required_per_sec * copies), "actual_per_sec": _short(s.actual_per_sec * copies),
                 "exact_machines": s.exact_machines * copies, "machine_count": s.machine_count * copies, "power_mw": s.power_mw * copies,
                 "stage_height": height,
             }
@@ -211,7 +211,12 @@ def _as_good_as(v: BlueprintVariant, cfg: StudioConfig) -> Callable[[list[Placed
 
 
 def tidied(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant:
-    """The finished layout with plain belts instead of needless tunnels, and without the rows it can do without."""
+    """The finished layout with plain belts instead of needless tunnels, and without the rows it can do without.
+
+    A block with a loop stays as it is: the bend that brings the wave down to one lane looks needless to the check, and
+    without it the loop runs dry (`loops.py`)."""
+    if any(e.start for e in v.entities):
+        return v
     v = resized(v, surfaced(v.entities))
     return resized(v, unfolded(v.entities, _as_good_as(v, cfg), port_finder(v, cfg)))
 

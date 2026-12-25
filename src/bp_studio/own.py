@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import copy
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import math
 import time
@@ -18,14 +19,16 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
-from bp_studio import chests, compact, own_params, signals, simulator
-from bp_studio.catalog import ALL_POLES as POLES, BELTS, BURNERS, MACHINES, RECIPES, RESEARCH, get_fluidbox_ports, get_recipe, pipe_openings, pole_reach
+from bp_studio import chests, compact, own_machines, own_params, signals, simulator
+from bp_studio.catalog import ALL_POLES as POLES, BELTS, BURNERS, MACHINES, READ_ONLY, RECIPES, RESEARCH, get_fluidbox_ports, get_recipe, loop_items, pipe_openings, pole_reach
+from bp_studio.planner import WASTE
 from bp_studio.exporter import pole_wires
 from bp_studio.flow import UNDERGROUND_SPAN
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, QualityTier, StudioConfig
 from bp_studio.pieces import tiles_of
 from bp_studio.procs import Stopped
-from bp_studio.rivals import FURNACES, NEEDS_MORE, OLD_RECIPES, RENAMED, Rival, _is_fluid, _modules, _size, analyse, blueprints, bounds, decode, encode, today
+from bp_studio import rival_measure
+from bp_studio.rivals import FURNACES, NEEDS_MORE, OLD_RECIPES, RENAMED, Rival, _is_fluid, _modules, _size, analyse, blueprints, bounds, decode, encode, today, slots_of
 
 Tile = tuple[int, int]
 STEP = compact.STEP
@@ -111,13 +114,29 @@ class Own:
 
 
 # -- reading --
+# What a blueprint string that was changed by hand or cut apart raises somewhere in the reading
+BROKEN = (KeyError, TypeError, ValueError, AttributeError, IndexError, OverflowError, RecursionError)
+
+
+@contextmanager
+def _reading() -> Iterator[None]:
+    """A string the program cannot make sense of is refused in plain words, not with the error of Python."""
+    try:
+        yield
+    except Refused:
+        raise
+    except BROKEN as exc:
+        raise Refused("broken") from exc
+
+
 def choices(text: str) -> list[tuple[str, dict[str, Any]]]:
     """Every blueprint in the string with its name; a book has many."""
     try:
         data = decode(text)
     except Exception as exc:
         raise Refused("not_a_blueprint") from exc
-    found = [(name, bp) for name, bp in blueprints(data) if bp.get("entities")]
+    with _reading():
+        found = [(name, bp) for name, bp in blueprints(data) if bp.get("entities")]
     if not found:
         raise Refused("empty")
     return found
@@ -128,10 +147,12 @@ def read(text: str, number: int = 0, product: str = "", answers: dict[str, str] 
     found = choices(text)
     if not 0 <= number < len(found):
         raise Refused("empty")
-    own = read_one(found[number][1], found[number][0], product, answers)
-    own.chosen = bool(product)
-    if entries:
-        own.fixed = {(int(k.split(",")[0]), int(k.split(",")[1])): [*v, "", ""][:2] for k, v in entries.items()}
+    packs = [n for v in (entries or {}).values() for n in v if n in own_machines.PACKS]
+    with _reading():
+        own = read_one(found[number][1], found[number][0], product, answers, packs)
+        own.chosen = bool(product)
+        if entries:
+            own.fixed = {(int(k.split(",")[0]), int(k.split(",")[1])): [*v, "", ""][:2] for k, v in entries.items()}
         own.entries, own.exits = ports(own)
         _mark(own)
     return own
@@ -139,8 +160,9 @@ def read(text: str, number: int = 0, product: str = "", answers: dict[str, str] 
 
 def _products(rival: Rival) -> list[str]:
     """What is made and not used inside, the one with the most machines behind it first."""
-    made = {n for r in rival.recipes for n, _, _ in RECIPES[r].results}
-    used = {n for r in rival.recipes for n, _, _ in RECIPES[r].ingredients}
+    results, ingredients = own_machines.results, own_machines.ingredients
+    made = {n for r in rival.recipes for n, _, _ in results(r)}
+    used = {n for r in rival.recipes for n, _, _ in ingredients(r)}
     finals = [n for n in made - used if not _is_fluid(n)] or list(made - used)
 
     def work(name: str) -> int:
@@ -148,12 +170,12 @@ def _products(rival: Rival) -> list[str]:
         while need:
             item = need.pop()
             for r in rival.recipes:
-                if r not in done and any(n == item for n, _, _ in RECIPES[r].results):
+                if r not in done and any(n == item for n, _, _ in results(r)):
                     done.add(r)
-                    need += [n for n, _, _ in RECIPES[r].ingredients]
+                    need += [n for n, _, _ in ingredients(r)]
         return sum(rival.recipes[r] for r in done)
 
-    by_product = {n for n in finals if not any(RECIPES[r].results[0][0] == n for r in rival.recipes)}
+    by_product = {n for n in finals if not any(results(r)[:1] and results(r)[0][0] == n for r in rival.recipes)}
     return sorted(finals, key=lambda n: (n in by_product, -work(n), n))
 
 
@@ -164,12 +186,33 @@ def _refuse(bp: dict[str, Any], names: Counter[str]) -> None:
     # a pump that a condition or the robot network switches: what it lets through cannot be known
     if any(e["name"] == "pump" and e.get("control_behavior") for e in bp["entities"]):
         raise Refused("signals")
-    known = set(MACHINES) | set(BURNERS) | set(POLES) | set(SPEED) | KNOWN_ARMS | SIGNS | SCENERY | signals.STANDS | signals.SIGNALS | {"pipe", "pipe-to-ground", "pump", "storage-tank", "beacon", chests.ROBOPORT} | chests.ALL
-    if odd := sorted(n for n in names if n not in known or n in NEEDS_MORE - chests.LOGISTIC - {chests.ROBOPORT}):
+    known = (set(MACHINES) - {"rocket-silo"}) | set(BURNERS) | set(READ_ONLY) | set(POLES) | set(SPEED) | KNOWN_ARMS | SIGNS | SCENERY | signals.STANDS | signals.SIGNALS | {"pipe", "pipe-to-ground", "pump", "storage-tank", "beacon", chests.ROBOPORT} | chests.ALL
+    if odd := sorted(n for n in names if n not in known or n in NEEDS_MORE - chests.LOGISTIC - {chests.ROBOPORT} - own_machines.LABS):
         raise Refused("unknown_things", names=odd[:3])
 
 
 LEVELS = {"normal": 0, "uncommon": 1, "rare": 2, "epic": 3, "legendary": 5}
+
+
+def _unknown_items(entities: list[dict[str, Any]]) -> list[str]:
+    """Items that filters name and the game does not have (mods). The game leaves out the whole splitter, arm or chest
+    with such a filter (measured in 2.1), so nothing that is counted with it would be true."""
+    from draftsman.data import items
+
+    named = []
+    for e in entities:
+        if not str(e.get("name")).endswith(("inserter", "splitter", "chest")):  # a pump names a fluid
+            continue
+        asked = e.get("request_filters") or []
+        if isinstance(asked, dict):
+            asked = [f for section in asked.get("sections") or [] for f in section.get("filters") or []]
+        for f in [e.get("filter"), *(e.get("filters") or []), *asked]:
+            if isinstance(f, dict) and f.get("type", "item") != "item":
+                continue
+            name = f.get("name") if isinstance(f, dict) else f
+            if name and name not in items.raw:
+                named.append(name)
+    return sorted(set(named))
 
 
 def _module_list(e: dict[str, Any]) -> list[tuple[str, QualityTier, int]]:
@@ -177,12 +220,16 @@ def _module_list(e: dict[str, Any]) -> list[tuple[str, QualityTier, int]]:
     items = e.get("items")
     if not isinstance(items, list):
         return [(n, QualityTier.NORMAL, c) for n, c in _modules(e).items()]
-    out = []
+    out, left = [], slots_of(e.get("name", ""))
     for plan in items:
         which = plan.get("id") or {}
         if "module" in which.get("name", ""):
             count = sum(int(stack.get("count", 1)) for stack in (plan.get("items") or {}).get("in_inventory") or [{}])
-            out.append((which["name"], QualityTier(which.get("quality", "normal")), count))
+            if left is not None:
+                count = min(max(count, 0), left)
+                left -= count
+            if count:
+                out.append((which["name"], QualityTier(which.get("quality", "normal")), count))
     return out
 
 
@@ -190,7 +237,7 @@ def _quality(bp: dict[str, Any]) -> str:
     """The quality the recipes are set to. Several in one blueprint would need belts fed with several: refused. So are
     quality modules in a machine whose product another machine takes: the better pieces stay on the belt or in the
     machine for good, which the count does not see."""
-    machines = [e for e in bp["entities"] if e.get("recipe") in RECIPES]
+    machines = [e for e in bp["entities"] if own_machines.is_recipe(e.get("recipe"))]
     set_to = {e.get("recipe_quality", "normal") for e in machines}
     if len(set_to) > 1 or set_to - set(LEVELS):
         raise Refused("quality")
@@ -233,7 +280,7 @@ def _smelted(bp: dict[str, Any], old: bool) -> tuple[dict[int, str], str]:
         w, h = size(names[i], d)
         x, y = round(e["position"]["x"] - w / 2 - x0), round(e["position"]["y"] - h / 2 - y0)
         es.append(OwnEntity(name=names[i], x=x, y=y, width=int(w), height=int(h), direction=Direction21(d % 16),
-                            io_type=e.get("type") if names[i] in UNDERGROUND_SPAN else None))
+                            io_type=(e.get("type") or "input") if names[i] in UNDERGROUND_SPAN else None))
         at.update(dict.fromkeys(tiles_of(es[-1]), i))
     nxt, _ = _chain(es)
     root = {i: i for i in nxt}
@@ -340,7 +387,8 @@ def _smelted(bp: dict[str, Any], old: bool) -> tuple[dict[int, str], str]:
     return {i: got[i] for i in got}, "iron-ore" if open_ else ""
 
 
-def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: dict[str, str] | None = None) -> Own:
+def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: dict[str, str] | None = None, packs: list[str] | None = None) -> Own:
+    """`packs`: the science packs the labs use, when the player has said it."""
     if any(e.get("recipe") in OLD_RECIPES for e in bp["entities"]):
         # written back with today's names: the game drops a machine whose recipe it does not know
         bp = {**bp, "entities": [{**e, "recipe": OLD_RECIPES[e["recipe"]]} if e.get("recipe") in OLD_RECIPES else e for e in bp["entities"]]}
@@ -357,10 +405,16 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
     bp = own_params.fill(bp, answers or {})
     now = today(bp)
     smelted, guessed = _smelted(now, old)
+    assigned, scrap, mixed = _read_only(now, old, packs or own_machines.PACKS)
+    if mixed:
+        raise Refused(mixed)
+    smelted |= assigned
     whole = now
     if smelted:  # read as if the blueprint said it; what is written back stays the player's own
         whole = {**now, "entities": [{**e, "recipe": smelted[i]} if i in smelted else e for i, e in enumerate(now["entities"])]}
     raw = now["entities"]
+    if unknown := _unknown_items(raw):
+        raise Refused("unknown_things", names=unknown)
     rival = analyse(whole, label)
     if any(names[n] for n in BURNERS):
         rival.inputs = sorted({*rival.inputs, "coal"})
@@ -370,13 +424,16 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
         raise Refused("no_machines")
     feed_quality = _quality(whole)
     products = _products(rival)
+    # Kovarex is counted: the note "loop_start" says what goes in by hand. Other loops start with a fluid, not counted yet
+    if any(r != "kovarex-enrichment-process" and r in RECIPES and loop_items(RECIPES[r]) for r in rival.recipes):
+        raise Refused("feeds_itself")
     if not products:  # everything that is made is used again inside
         raise Refused("many_products")
     if product in products:
         products = [product, *(n for n in products if n != product)]
     rival.product = products[0]
     recipe = _main_recipe(rival)
-    wires, kept, switched, set_by_signal = signals.read(bp, [_name(e, old) for e in raw], old, KNOWN_ARMS, set(SPEED), set(MACHINES))
+    wires, kept, switched, set_by_signal = signals.read(bp, [_name(e, old) for e in raw], old, KNOWN_ARMS, set(SPEED), set(MACHINES) | set(READ_ONLY))
     if set_by_signal:
         raise Refused("signals")
     left, top, _, _ = bounds(bp)
@@ -395,11 +452,12 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
         if abs(x - round(x)) > 0.01 or abs(y - round(y)) > 0.01:
             raise Refused("off_grid")
         furnace = name in FURNACES
-        recipe_of = smelted.get(i) if furnace else e.get("recipe") if name in MACHINES else None
-        if (name in MACHINES and not furnace or furnace) and not recipe_of:
+        machine = name in MACHINES or name in READ_ONLY
+        recipe_of = smelted.get(i) if furnace or name in READ_ONLY and name != "crusher" else e.get("recipe") if machine else None
+        if (machine or furnace) and not recipe_of:
             notes.append({"code": "idle_machine", "args": {"x": round(x), "y": round(y)}})
         role = (
-            "primary" if name in MACHINES or name in BURNERS else "inserter" if name in KNOWN_ARMS else "in_belt" if name in SPEED else "pole" if name in POLES
+            "primary" if machine or name in BURNERS else "inserter" if name in KNOWN_ARMS else "in_belt" if name in SPEED else "pole" if name in POLES
             else "beacon" if name == "beacon" else "pipe" if name in ("pipe", "pipe-to-ground") else "tank" if name == "storage-tank" else "pump" if name == "pump" else "signpost" if name in SIGNS
             else "chest" if name in chests.ALL else "roboport" if name == chests.ROBOPORT else "scenery"
         )
@@ -412,16 +470,16 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
             filters = [only["name"] if isinstance(only, dict) else only]
         if name in KNOWN_ARMS and e.get("filter_mode") == "blacklist" and filters:  # everything else that is about; what is written back stays the player's own
             barred = {f["name"] for f in e["filters"] if isinstance(f, dict) and f.get("name") and f.get("quality", "normal") == feed_quality}
-            about = {n for r in rival.recipes for part in (RECIPES[r].ingredients, RECIPES[r].results) for n, _, k in part if k == "item"} | {"coal"}
+            about = {n for r in rival.recipes for part in (get_recipe(r).ingredients, get_recipe(r).results) for n, _, k in part if k == "item"} | {"coal"}
             filters = sorted(about - barred) if barred else []
         out.append(OwnEntity(
             name=name, x=round(x), y=round(y), width=int(w), height=int(h), direction=Direction21(d % 16), recipe=recipe_of,
-            modules=dict(_modules(e)) if name in MACHINES or name == "beacon" else {}, io_type=e.get("type") if name in UNDERGROUND_SPAN else None,
-            role=role, filters=filters, source=i, mirror=name in MACHINES and bool(e.get("mirror")),
+            modules=dict(_modules(e)) if machine or name == "beacon" else {}, io_type=(e.get("type") or "input") if name in UNDERGROUND_SPAN else None,  # the game leaves "input" out
+            role=role, filters=filters, source=i, mirror=machine and bool(e.get("mirror")),
             splitter={k: e[k] for k in ("input_priority", "output_priority", "filter") if k in e} if name in SPLITTERS else None,
             kept=i in kept, links=tuple(wires.get(i, ())), needs_power=role in ("scenery", "signpost", "stands") and signals.needs_power(name),
             quality=QualityTier(e.get("quality", "normal")), level=LEVELS[e.get("quality", "normal")] if name in POLES else 0,
-            module_list=_module_list(e) if name in MACHINES or name == "beacon" else None,
+            module_list=_module_list(e) if machine or name == "beacon" else None,
         ))
     if len({t for e in out for t in tiles_of(e)}) != sum(e.width * e.height for e in out):
         raise Refused("overlap")
@@ -431,11 +489,29 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
         notes.append({"code": "tiles", "args": {}})
     if switched:
         notes.append({"code": "signals_ignored", "args": {"count": switched}})
+    if scrap:
+        notes.append({"code": "recycler_guess", "args": {"name": "scrap"}})
     own = Own(bp, rival, out, max(e.x2 for e in out), max(e.y2 for e in out), _config(out, recipe), notes=notes, products=products,
               feed_quality=feed_quality)
     own.any_quality = feed_quality != "normal" or any(
         e.quality != QualityTier.NORMAL or any(q != QualityTier.NORMAL or n.startswith("quality-module") for n, q, _ in e.module_list or []) for e in out
     )
+    if packs is None or not packs:  # nothing says which packs the labs use: two on every belt that reaches them
+        if any(e.name in own_machines.LABS for e in out):
+            said = _said_packs(own)
+            if not said:
+                count = max(2, min(len(own_machines.PACKS), 2 * sum(bool(set(order) & set(own_machines.PACKS)) for _, order, _ in _starts(own))))
+                said, guess = list(own_machines.PACKS[:count]), True
+            else:
+                guess = False
+            found = read_one(bp, label, product, answers, said)
+            if guess:
+                found.notes.append({"code": "lab_packs_guess", "args": {"names": said}})
+            return found
+    for recipe_name in rival.recipes:
+        if stock := own_machines.start_stock(recipe_name):
+            for name, k in stock.items():
+                notes.append({"code": "loop_start", "args": {"name": name, "count": k * rival.recipes[recipe_name]}})
     nxt, at = _chain(out)
     own.chests, codes = chests.classify(raw, out, nxt, at, list(rival.recipes), rival.product)
     if feed_quality != "normal" and any(c.holds for c in own.chests.values()):  # what robots bring is counted as normal
@@ -459,6 +535,33 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
     if len(own.nets) > 1:
         notes.append({"code": "pole_groups", "args": {"count": len(own.nets)}})
     return own
+
+
+def _read_only(bp: dict[str, Any], old: bool, packs: Any) -> tuple[dict[int, str], bool, str]:
+    """`own_machines.assign` for a blueprint as it was written."""
+    names = [_name(e, old) for e in bp["entities"]]
+    if not any(n in own_machines.LABS or n == own_machines.RECYCLER for n in names):
+        return {}, False, ""
+    x0, y0, _, _ = bounds(bp)
+    es = []
+    for name, e in zip(names, bp["entities"]):
+        d = int(e.get("direction") or 0) * (2 if old else 1)
+        w, h = _size(name, d)
+        es.append(OwnEntity(name=name, x=round(e["position"]["x"] - w / 2 - x0), y=round(e["position"]["y"] - h / 2 - y0), width=int(w), height=int(h),
+                            direction=Direction21(d % 16), io_type=e.get("type") if name in UNDERGROUND_SPAN else None))
+    return own_machines.assign(bp["entities"], es, _chain(es)[0], packs)
+
+
+def _said_packs(own: Own) -> list[str]:
+    """The packs that signs, filters of arms, chests or machines inside name."""
+    said = {n for r in own.rival.recipes for n, _, _ in own_machines.results(r)}
+    said |= {n for names in _signs(own).values() for n in names}
+    said |= {n for e in own.entities if e.role == "inserter" for n in e.filters}
+    for e in own.bp["entities"]:
+        asked = e.get("request_filters")
+        for section in asked.get("sections") or [] if isinstance(asked, dict) else [{"filters": asked or []}]:
+            said |= {f.get("name") for f in section.get("filters") or []}
+    return [n for n in own_machines.PACKS if n in said]
 
 
 def _name(e: dict[str, Any], old: bool) -> str:
@@ -571,6 +674,7 @@ def _starts(own: Own, reach: dict[Tile, set[tuple[int, str]]] | None = None) -> 
                     onward[a].append(k)
         if b is not None and es[b].name in SPEED and a is not None and (es[a].recipe or es[a].name in chests.ALL):
             dropped.add(b)
+    dropped |= {j for _, t in own_machines.spouts(es) if (j := at.get(t)) is not None and es[j].name in SPEED}
     out = []
     for i in nxt:
         e = es[i]
@@ -632,6 +736,9 @@ def ports(own: Own) -> tuple[list[Port], list[Port]]:
         lanes = [said[0], said[-1]] if said else [order[0], order[1] if len(order) > 1 else order[0]]
         entries.append(Port(p.x, p.y, p.way, "item", lanes, "sign" if said else "auto", p.want))
     dropped: dict[int, set[str]] = defaultdict(set)
+    for i, tile in own_machines.spouts(es):
+        if (j := at.get(tile)) is not None and es[j].name in SPEED:
+            dropped[j] |= {n for n, _, k in own_machines.results(es[i].recipe) if k == "item"}
     for e in es:
         if e.role != "inserter":
             continue
@@ -643,9 +750,9 @@ def ports(own: Own) -> tuple[list[Port], list[Port]]:
                 c = own.chests[es[a].source]
                 dropped[b] |= set(c.gets) | set(c.holds) | set(c.wants) or {""}
             else:
-                dropped[b] |= {n for n, _, k in get_recipe(es[a].recipe).results if k == "item"} if a is not None and es[a].recipe else {""}
+                dropped[b] |= {n for n, _, k in own_machines.results(es[a].recipe) if k == "item"} if a is not None and es[a].recipe else {""}
     # Whatever is made and not used inside leaves where its belt ends
-    used = {n for r in own.rival.recipes for n, _, _ in RECIPES[r].ingredients}
+    used = {n for r in own.rival.recipes for n, _, _ in own_machines.ingredients(r)}
     leaving: dict[int, set[str]] = defaultdict(set)
     for i, made in dropped.items():
         out = {n for n in made if n and n not in used}
@@ -679,8 +786,8 @@ def _fluid_ports(own: Own) -> tuple[list[Port], list[Port]]:
     wide = [o for e in es if e.role in ("tank", "pump") for o in pipe_openings(e.name, e.x, e.y, e.direction.value)]
     if not pipes and not wide:
         return [], []
-    made = {n for r in own.rival.recipes for n, _, k in RECIPES[r].results if k == "fluid"}
-    used = {n for r in own.rival.recipes for n, _, k in RECIPES[r].ingredients if k == "fluid"}
+    made = {n for r in own.rival.recipes for n, _, k in own_machines.results(r) if k == "fluid"}
+    used = {n for r in own.rival.recipes for n, _, k in own_machines.ingredients(r) if k == "fluid"}
     ends = []
     for (x, y), e in pipes.items():
         for d in range(4) if e.name == "pipe" else [e.direction.value // 4]:
@@ -780,14 +887,14 @@ def most_possible(own: Own) -> dict[str, tuple[int, float]]:
     for m, (speed, prod) in zip((e for e in v.entities if e.recipe), simulator.machine_effects(v)):
         r = get_recipe(m.recipe or "")
         n, had = out.get(m.recipe or "", (0, 0.0))
-        out[m.recipe or ""] = n + 1, had + speed / r.energy_required * r.results[0][1] * (1 + prod)
+        out[m.recipe or ""] = n + 1, had + speed / r.energy_required * own_machines.results(m.recipe)[0][1] * (1 + prod)
     return out
 
 
 def _main_recipe(rival: Rival) -> str:
     """The recipe the simulator counts `made` for: one that has the main product first, when there is one."""
-    makes = [r for r in rival.recipes if any(n == rival.product for n, _, _ in get_recipe(r).results)]
-    return next((r for r in makes if get_recipe(r).results[0][0] == rival.product), makes[0])
+    makes = [r for r in rival.recipes if any(n == rival.product for n, _, _ in own_machines.results(r))]
+    return next((r for r in makes if own_machines.results(r)[0][0] == rival.product), makes[0])
 
 
 def variant(own: Own, entities: list[OwnEntity]) -> BlueprintVariant:
@@ -800,7 +907,7 @@ def variant(own: Own, entities: list[OwnEntity]) -> BlueprintVariant:
 
 def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[Port], window: int = 0, warmup: int = 0) -> dict[str, Any]:
     if not window:  # slow machines need a longer look: whole crafts are counted
-        slow = max(get_recipe(e.recipe).energy_required / (MACHINES.get(e.name) or BURNERS[e.name]).crafting_speed for e in entities if e.recipe)
+        slow = max(get_recipe(e.recipe).energy_required / own_machines.machine_spec(e.name).crafting_speed for e in entities if e.recipe)
         window = max(WINDOW, min(28_800, int(slow * 60 * 20)))
     wide = {(e.x, e.y): tiles_of(e) for e in entities if e.name in SPLITTERS}  # a splitter at the edge is two belts
     ins = [
@@ -808,13 +915,15 @@ def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[
         for p in entries for x, y in wide.get((p.x, p.y), [(p.x, p.y)])
         for k, n in (enumerate(p.lanes) if p.lanes[0] != p.lanes[-1] else [(0, p.lanes[0])]) if n
     ]
-    outs = [{"x": x, "y": y, "kind": p.kind, "name": n, "way": STEP[p.way]} for p in exits for n in p.lanes[:1] for x, y in wide.get((p.x, p.y), [(p.x, p.y)])]
+    # as in the game (`rival_measure.waste`): the product and what nothing inside uses are taken away, the rest stays on the belt
+    takes = sorted({*rival_measure.waste(own.rival), own.rival.product, WASTE})
+    outs = [{"x": x, "y": y, "kind": p.kind, "name": n, "way": STEP[p.way], "takes": takes} for p in exits for n in p.lanes[:1] for x, y in wide.get((p.x, p.y), [(p.x, p.y)])]
     lit = powered(own, entities)
     # a beacon without power gives nothing
     spec = simulator.spec_of(variant(own, [e for e in _piped(own, entities) if e.name != "beacon" or id(e) in lit]), own.cfg, RESEARCH["space"], warmup or own.warmup, window, ports=(ins, outs))
     limits = [own.bp["entities"][e.source].get("override_stack_size") for e in entities if e.role == "inserter"]
     for arm, most in zip(spec["arms"], limits):
-        if most:
+        if isinstance(most, (int, float)) and most >= 1:  # anything else is no limit
             arm["hand"] = min(arm["hand"], int(most))
     # Without power a machine stands and an arm hangs still
     spec["arms"] = [arm for arm, e in zip(spec["arms"], (e for e in entities if e.role == "inserter")) if id(e) in lit]
@@ -822,6 +931,7 @@ def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[
         if id(e) not in lit:
             if e.name not in BURNERS:
                 m["speed"] = 1e-6
+    own_machines.extend(spec, entities, lit, own.rival.product, 1 + RESEARCH["space"].belt_stack)
     spec["trace"] = True
     spec["recipes"] = [e.recipe for e in entities if e.recipe]
     docks = chests.docks(entities)
@@ -911,7 +1021,8 @@ def ask(own: Own, stop: Callable[[], bool] | None = None, threads: int = 8) -> A
     """What the blueprint makes a second. Also settles what lies on the entry belts when the first guess starves machines."""
     if not own.entries and not _starts(own) and not any(c.holds for c in own.chests.values()):
         raise Refused("no_entry")
-    if not own.exits and not any(c.away for c in own.chests.values()) and not chests.docks(own.entities):
+    labs = own_machines.SCIENCE in own.products  # what labs make stays in them
+    if not own.exits and not labs and not any(c.away for c in own.chests.values()) and not chests.docks(own.entities):
         raise Refused("no_exit")
     try:
         report = _tries([_spec(own, own.entities, own.entries, own.exits)], threads, stop)[0]
@@ -925,6 +1036,12 @@ def ask(own: Own, stop: Callable[[], bool] | None = None, threads: int = 8) -> A
         report = _keep_exits_clear(own, _settle(own, report, threads, stop), threads, stop)
     except simulator.Unsupported as exc:
         raise _cannot(exc) from exc
+    # When most Kovarex centrifuges wait for uranium-235, the count hangs on how big the first fill was, which a
+    # blueprint does not say (our own block needs twice the least and most of an hour): no rate is certain
+    loops = [working < 0.5 and "uranium-235" in lacks for e, working, lacks in zip([e for e in own.entities if e.recipe], report["working"], report.get("lacks") or [])
+             if e.recipe == "kovarex-enrichment-process"]
+    if 2 * sum(loops) > len(loops):
+        raise Refused("feeds_itself")
     answer = _answer(own, report)
     others = max(answer.products, key=lambda p: p["rate"], default={"name": "", "rate": 0.0})
     if answer.rate <= 0 < others["rate"] and not own.chosen:  # a mall that lacks something for one of its things
@@ -940,8 +1057,10 @@ def ask(own: Own, stop: Callable[[], bool] | None = None, threads: int = 8) -> A
 
 def _settle(own: Own, report: dict[str, Any], threads: int, stop: Callable[[], bool] | None) -> dict[str, Any]:
     """A factory of many steps may still be filling after the usual run-up. When a longer one says something else, the
-    blueprint keeps that for everything counted later, and the game gets as long too."""
-    if own.warmup != WARMUP or min(report["working"], default=1.0) > 0.98:
+    blueprint keeps that for everything counted later, and the game gets as long too. The same for a chest that gets
+    what robots carry off together with what stays: what stays piles up until nothing else gets in."""
+    piles = any(c.away and c.keep and set(c.gets) - set(c.keep) for c in own.chests.values())
+    if own.warmup != WARMUP or min(report["working"], default=1.0) > 0.98 and not piles:
         return report
     later = _tries([_spec(own, own.entities, own.entries, own.exits, warmup=LONG)], threads, stop)[0]
     if later.get("error") or all(abs(delivered(own, later, n) - delivered(own, report, n)) <= 0.02 * delivered(own, report, n) for n in own.products):
@@ -954,7 +1073,7 @@ def _most_of(own: Own) -> dict[str, float]:
     """Product -> how much of it the machines could make."""
     out = dict.fromkeys(own.products, 0.0)
     for r, (_, n) in most_possible(own).items():
-        results = get_recipe(r).results
+        results = own_machines.results(r)
         for name, amount, _ in results:
             if name in out:
                 out[name] += n * amount / results[0][1]
@@ -967,7 +1086,7 @@ def made_of(own: Own, report: dict[str, Any], name: str) -> float:
         return report["made"]
     machines = [e for e in own.entities if e.recipe]  # a changed layout keeps them, in their order or not
     crafts = report.get("crafts") or []
-    total = sum(c * sum(a for n, a, _ in get_recipe(r).results if n == name) for c, r in zip(crafts, report.get("recipes") or [m.recipe for m in machines]))
+    total = sum(c * sum(a for n, a, _ in own_machines.results(r) if n == name) for c, r in zip(crafts, report.get("recipes") or [m.recipe for m in machines]))
     return total / report.get("seconds", 1.0)
 
 
@@ -1023,6 +1142,8 @@ def ways_in(own: Own) -> list[dict[str, Any]]:
     """Every belt that something can come in on, what is taken to lie on its lanes, and what may lie there."""
     lanes = {(p.x, p.y): p.lanes for p in own.entries if p.kind == "item"}
     every = sorted(n for n in own.rival.inputs if not _is_fluid(n))
+    if any(e.name in own_machines.LABS for e in own.entities):
+        every += [n for n in own_machines.PACKS if n not in every]
     return [{"x": p.x, "y": p.y, "lanes": (now := lanes.get((p.x, p.y), ["", ""])) and [now[0], now[-1]], "want": [*order, *(n for n in every if n not in order)]} for p, order, _ in _starts(own)]
 
 
@@ -1087,6 +1208,17 @@ def _feed_them(own: Own, most: dict[str, float], threads: int, stop: Callable[[]
         working = reports([now])[0]["working"]
         if min(working, default=1.0) >= 0.8 or not any(p.how == "sign" for p in guess.values()):
             break
+    # Two changes at once: leave one belt empty and load another anew. One belt may bring what stops everything, and then
+    # neither change shows a gain alone
+    if len(starts) <= 6 and min(reports([now])[0]["working"], default=1.0) < 0.8:
+        options = [choices(p, False) for p in starts]
+        ways = [[None if k == i else c if k == j else now[k] for k in range(len(starts))]
+                for i in range(len(starts)) if now[i] is not None for j in range(len(starts)) if j != i for c in options[j] if c != now[j]]
+        if ways and not (stop and stop()):
+            got = [_value(own, r, most) for r in reports(ways)]
+            k = max(range(len(ways)), key=lambda k: got[k])
+            if got[k] > have + STEP_UP:
+                now, have = ways[k], got[k]
     # A belt that was fed only to have something to begin with, and adds nothing, is left empty
     for i, p in enumerate(starts):
         if now[i] is not None and (p.x, p.y) not in guess:
@@ -1098,9 +1230,9 @@ def _feed_them(own: Own, most: dict[str, float], threads: int, stop: Callable[[]
 
 
 def _keep_exits_clear(own: Own, report: dict[str, Any], threads: int, stop: Callable[[], bool] | None) -> dict[str, Any]:
-    """An entry belt that goes on to an exit can carry what nobody takes to the end. There it stands: the simulator
-    takes everything away at an exit, the game only the product. With both lanes loaded it then leaves no room for the
-    product, so one lane is fed (or the other one, when only one is): the one that leaves the lane of the product clean."""
+    """An entry belt that goes on to an exit can carry what nobody takes to the end. There it stands, as in the game.
+    With both lanes loaded it then leaves no room for the product, so one lane is fed (or the other one, when only one
+    is): the one that leaves the lane of the product clean. Which lane that is shows when the end takes everything."""
     nxt, at = _chain(own.entities)
     ends = {at[p.x, p.y] for p in own.exits if p.kind == "item"}
 
@@ -1110,8 +1242,16 @@ def _keep_exits_clear(own: Own, report: dict[str, Any], threads: int, stop: Call
         made = sum(made_of(own, r, n) for n in own.products if not _is_fluid(n))
         return bool(lanes) and sum(lanes) > made * 1.05 and not any(0 < v <= made * 1.05 for v in lanes)
 
+    def loose(entries: list[list[Port]]) -> list[dict[str, Any]]:
+        specs = [_spec(own, own.entities, w, own.exits) for w in entries]
+        for spec in specs:
+            for out in spec["exits"]:
+                out.pop("takes", None)
+        return _tries(specs, threads, stop)
+
+    free, changed = loose([own.entries])[0], False
     for i, p in enumerate(own.entries):
-        if p.kind != "item" or p.how == "player" or not blocked(report):
+        if p.kind != "item" or p.how == "player" or not blocked(free):
             continue
         seen, queue = {at[p.x, p.y]}, [at[p.x, p.y]]
         while queue:
@@ -1123,12 +1263,11 @@ def _keep_exits_clear(own: Own, report: dict[str, Any], threads: int, stop: Call
             continue
         ways = [[*own.entries[:i], Port(p.x, p.y, p.way, p.kind, lanes, p.how, p.want), *own.entries[i + 1:]]
                 for lanes in ([p.lanes[0], ""], ["", p.lanes[-1]], ["", p.lanes[0]], [p.lanes[-1], ""]) if any(lanes) and lanes != p.lanes]
-        got = _tries([_spec(own, own.entities, w, own.exits) for w in ways], threads, stop)
-        for way, r in zip(ways, got):
-            if all(made_of(own, r, n) >= made_of(own, report, n) * 0.99 for n in own.products) and not blocked(r):
-                own.entries, report = way, r
+        for way, r in zip(ways, loose(ways)):
+            if all(made_of(own, r, n) >= made_of(own, free, n) * 0.99 for n in own.products) and not blocked(r):
+                own.entries, free, changed = way, r, True
                 break
-    return report
+    return _tries([_spec(own, own.entities, own.entries, own.exits)], threads, stop)[0] if changed else report
 
 
 def _most_wanted(p: Port) -> list[str]:
@@ -1161,11 +1300,12 @@ def delivered(own: Own, report: dict[str, Any], name: str = "", entities: list[O
     game (`simulator.rate_of` judges our own layouts the same way)."""
     name = name or own.rival.product
     made = made_of(own, report, name)
-    if _is_fluid(name):
+    # ... and what a loop adds stays in it until the loop is full: what its machines add is what it gives in the long run
+    if _is_fluid(name) or name == own_machines.SCIENCE or any(name in own_machines.start_stock(r) for r in own.rival.recipes):
         return made
     out = report["outs"].get(name, 0.0)
     # with a machine nobody empties, what is made is not what arrives: in a short look its stack is not full yet
-    held = any(n == name for e in _not_emptied(entities or own.entities) for n, _, _ in get_recipe(e.recipe or "").results)
+    held = any(n == name for e in _not_emptied(entities or own.entities) for n, _, _ in own_machines.results(e.recipe))
     return out if out < made * simulator.ARRIVES or held else made
 
 
@@ -1182,8 +1322,8 @@ def _not_emptied(entities: list[OwnEntity]) -> list[OwnEntity]:
             reach = 2 if e.name == "long-handed-inserter" else 1
             dx, dy = STEP[e.direction.value // 4]
             taken.add((e.x + dx * reach, e.y + dy * reach))
-    return [e for e in entities if e.recipe and not taken & set(tiles_of(e))
-            and any(not _is_fluid(n) for n, _, _ in get_recipe(e.recipe).results)]
+    return [e for e in entities if e.recipe and not taken & set(tiles_of(e)) and e.name != own_machines.RECYCLER
+            and any(k == "item" for _, _, k in get_recipe(e.recipe).results)]
 
 
 def _answer(own: Own, report: dict[str, Any], entities: list[OwnEntity] | None = None) -> Answer:
@@ -1215,7 +1355,7 @@ def _answer(own: Own, report: dict[str, Any], entities: list[OwnEntity] | None =
                 took = sum(m for a, m in zip(arms, report.get("moved") or []) if chests.arm_ends(a)[0] == (e.x, e.y))
                 needs.append({"x": e.x, "y": e.y, "kind": "chest", "names": list(c.holds), "rate": round(took, 2), "full": 0.0})
     rate = delivered(own, report, "", entities)
-    final = [s for s in stages if any(n == own.rival.product for n, _, _ in get_recipe(s["recipe"]).results)]
+    final = [s for s in stages if any(n == own.rival.product for n, _, _ in own_machines.results(s["recipe"]))]
     best = max(stages, key=lambda s: s["working"])
     full = [n for n in needs if n["full"] >= 0.97]
     short = rate < sum(s["most"] for s in final) * 0.97
@@ -1566,6 +1706,8 @@ def write(own: Own, entities: list[OwnEntity], label: str = "") -> str:
         bp["wires"] += [[number[a], ca, number[b], cb] for a, ca, b, cb in own.bp.get("wires") or []
                         if a in number and b in number and (copper or ca < 5 and cb < 5)]
     bp["entities"] = raw
+    if (note := own_machines.fill_note(entities)) and note.strip() not in bp.get("description", ""):
+        bp["description"] = (bp.get("description", "") + note).strip()
     if label:
         bp["label"] = label
     return encode({"blueprint": bp})

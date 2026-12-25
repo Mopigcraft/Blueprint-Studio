@@ -43,3 +43,18 @@ def test_slow_rows_are_not_used() -> None:
 
 def test_stop_ends_it_at_once() -> None:
     assert not LongRows(CFG, 2, _works, stop=lambda: True).choose()
+
+
+def test_combinations_come_smallest_first_and_one_at_a_time() -> None:
+    from itertools import islice, product
+    from random import Random
+    from types import SimpleNamespace
+
+    from bp_studio.long_rows import _smallest_first
+
+    rnd = Random(1)
+    ways = [[SimpleNamespace(space=rnd.randint(1, 90)) for _ in range(rnd.randint(1, 4))] for _ in range(5)]
+    got = [sum(r.space for r in c) for c in _smallest_first(ways)]  # type: ignore[arg-type]
+    assert got == sorted(sum(r.space for r in c) for c in product(*ways))
+    many = [[SimpleNamespace(space=i * k) for i in range(1, 5)] for k in range(1, 15)]  # 268 million
+    assert len(list(islice(_smallest_first(many), 3))) == 3  # type: ignore[arg-type]

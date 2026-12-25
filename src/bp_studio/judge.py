@@ -21,9 +21,10 @@ import os
 import subprocess
 
 from bp_studio import simulator
-from bp_studio.catalog import POLES, research_of
+from bp_studio.catalog import BURNERS, POLES, research_of
 from bp_studio.models import BlueprintVariant, StudioConfig
-from bp_studio.oracle import oracle_available, reaches_rate, verify_variants_in_factorio
+from bp_studio.oracle import loop_times, oracle_available, reaches_rate, verify_variants_in_factorio
+from bp_studio.planner import _short
 from bp_studio.procs import Stopped
 
 LIMIT = 0.97  # of the plan, as `oracle.reaches_rate`
@@ -51,9 +52,9 @@ def place() -> str:
     return "the simulator" if alone() else "Factorio"
 
 
-def reaches(rate: float, needed: float) -> bool:
+def reaches(rate: float, needed: float, recipe: str = "") -> bool:
     """`oracle.reaches_rate`, or the stricter rule of the simulator alone."""
-    return rate > 0 and rate >= needed * STRICT if alone() else reaches_rate(rate, needed)
+    return rate > 0 and rate >= needed * STRICT if alone() else reaches_rate(rate, needed, recipe)
 
 
 def rate_of(v: BlueprintVariant) -> float | None:
@@ -78,7 +79,7 @@ def simulated_report(
         got = [rates([v], own.get(v.variant_id, cfg), measure_ticks, warmup, stop)[0] for v in variants]
     else:
         got = rates(variants, cfg, measure_ticks, warmup, stop, cfg.cpu_workers)
-    results = [{"variant_id": v.variant_id, "real_items_per_sec": round(r, 3)} for v, r in zip(variants, got) if r is not None]
+    results = [{"variant_id": v.variant_id, "real_items_per_sec": _short(r)} for v, r in zip(variants, got) if r is not None]
     return {"ok": True, "error": None, "stopped": False, "results": results}
 
 
@@ -93,7 +94,7 @@ def powered(v: BlueprintVariant) -> bool:
     if not poles:
         return False
     for e in v.entities:
-        if not (e.recipe or e.name.endswith("inserter") or e.name == "beacon"):
+        if e.name in BURNERS or not (e.recipe or e.name.endswith("inserter") or e.name == "beacon" or e.condition):
             continue
         x, y = e.x + e.width / 2, e.y + e.height / 2
         if not any(abs(x - px) < (p.supply_area_size + e.width) / 2 and abs(y - py) < (p.supply_area_size + e.height) / 2 for px, py, p in poles):
@@ -117,9 +118,10 @@ def rates(
     specs = {}
     for i, v in enumerate(variants):
         run_up = warmup or (SHORT_WARMUP if sum(1 for e in v.entities if e.recipe) <= MACHINES_FOR_LONG else WARMUP)
+        run_up, window = loop_times([v], run_up, measure)
         try:
             if powered(v):
-                specs[i] = simulator.spec_of(v, cfg, research_of(cfg), run_up, measure)
+                specs[i] = simulator.spec_of(v, cfg, research_of(cfg), run_up, window)
         except (ValueError, KeyError, IndexError):
             pass  # not known to the simulator (`Unsupported` is a ValueError): the game decides
     if not specs:

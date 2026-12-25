@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from bp_studio.catalog import MACHINES, get_fluidbox_ports, get_recipe, made_per_craft, port_fluids
+from bp_studio.catalog import MACHINES, get_fluidbox_ports, get_recipe, made_per_craft, pipe_openings, port_fluids
 from bp_studio.models import BlueprintVariant
 
 
@@ -26,6 +26,10 @@ def production_graph(v: BlueprintVariant) -> dict[str, list[dict[str, Any]]]:
         crafts = s.required_per_sec / max(1e-9, made_each)
         use += [(key, name, crafts * a) for name, a, _ in rec.ingredients]
         extra += [(key, name, crafts * made_per_craft(rec, name, s.effective_productivity)) for name, _, _ in rec.results if name != s.item_name]
+    # What furnaces burn is no ingredient of any recipe, and it comes in all the same
+    coal = v.raw_inputs_per_sec.get("coal")
+    if coal and not any(item == "coal" for _, item, _ in use):
+        use += [(f"stage:{s.item_name}:{s.machine_name}", "coal", coal) for s in v.stages if s.machine_name in ("stone-furnace", "steel-furnace")]
     edges = []
     for key, item, rate in use:
         if item not in made:
@@ -84,5 +88,7 @@ def drawing_extras(v: BlueprintVariant) -> list[dict[str, Any]]:
                             fluids.append({"x": x, "y": y, "d": d, "item": item, "out": kind == "output"})
             if fluids:
                 info["fluids"] = fluids
+        elif e.name in ("storage-tank", "pump"):
+            info["openings"] = pipe_openings(e.name, e.x, e.y, e.direction.value)
         out.append(info)
     return out

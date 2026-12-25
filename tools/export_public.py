@@ -17,13 +17,15 @@ import shutil
 import sys
 from pathlib import Path
 
+from safe_folder import refusal
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # Folders that go out whole (but not their caches), and single files
 TREES = ["src", "tests", "tools", "rust_vlsi/src", "rust_sim/src", "benchmarks/sim", "benchmarks/suite", "examples", "web", "screenshots"]
-FILES = ["pyproject.toml", ".gitignore", "rust_vlsi/Cargo.toml", "rust_vlsi/Cargo.lock", "rust_sim/Cargo.toml", "rust_sim/Cargo.lock"]
-# These need the layouts of other people, which stay here
-SKIP_FILES = {"tests/test_ranking.py", "tests/test_own.py", "tests/data/own-entries.json"}
+FILES = ["pyproject.toml", ".gitignore", "rust_vlsi/Cargo.toml", "rust_vlsi/Cargo.lock", "rust_sim/Cargo.toml", "rust_sim/Cargo.lock", "docs/mcp.md"]
+# These need the layouts of other people, or the live page of the tests (`watch/`), which stay here
+SKIP_FILES = {"tests/test_ranking.py", "tests/test_own.py", "tests/data/own-entries.json", "tests/test_watch.py"}
 PUBLIC = ROOT / "public"  # README.md, LICENSE, CHANGELOG.md of the public repository
 SKIP_PARTS = {"__pycache__", ".pytest_cache", "target"}
 SKIP_SUFFIXES = {".pyc", ".log"}
@@ -38,7 +40,17 @@ def _copy(src: Path, dst: Path) -> None:
     shutil.copy2(src, dst)
 
 
+def _made_before(dst: Path) -> bool:
+    """A repository or an earlier public copy, never a working copy of this project (it has notes that stay here)."""
+    if (dst / "HANDOFF_CLAUDE.md").exists() or (dst / ".git").is_file():
+        return False
+    return (dst / ".git").is_dir() or (dst / "src" / "bp_studio" / "__init__.py").is_file()
+
+
 def export(dst: Path) -> list[str]:
+    why = refusal(dst, ROOT, _made_before)
+    if why or ROOT in dst.resolve().parents:
+        sys.exit(why or "The public copy goes to a folder outside this repository.")
     dst.mkdir(parents=True, exist_ok=True)
     for child in dst.iterdir():  # a clean tree, the git repository stays
         if child.name == ".git":
@@ -60,8 +72,6 @@ def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     dst = Path(sys.argv[1]).resolve()
-    if dst == ROOT or ROOT in dst.parents:
-        sys.exit("The public copy goes to a folder outside this repository.")
     files = export(dst)
     print(f"{len(files)} files in {dst}")
 

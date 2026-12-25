@@ -20,6 +20,8 @@ from bp_studio.catalog import (
     compute_beacon_effects,
     FUEL_ITEM,
     fuel_per_sec,
+    left_per_craft,
+    loop_items,
     made_per_craft,
     get_recipe,
     resolve_module_preset,
@@ -27,6 +29,8 @@ from bp_studio.catalog import (
     select_machine,
     spoil_ticks,
     swapped_machine,
+    SILO,
+    silo_rate,
 )
 from bp_studio.models import (
     BeaconStrategy,
@@ -254,6 +258,8 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
             base.add(ext)
 
     base.discard(root_item)
+    if root_item in loop_items(get_recipe(target_recipe)) and any(i == "steam" for i, _, _ in get_recipe(target_recipe).ingredients):
+        base.add("steam")  # the block that feeds itself takes coal and steam from outside (`liquefaction.py`)
 
     eff_root = target_recipe
     if root_item in overrides and root_item in VULCANUS_OVERRIDES and VULCANUS_OVERRIDES[root_item] in RECIPES:
@@ -370,6 +376,8 @@ def _plan_inputs(recipe_name: str, supply: SupplyChoices) -> tuple[list[str], li
     outside: list[str] = []
     for _, rn in topo:
         for iname, _, _ in get_recipe(rn).ingredients:
+            if iname == get_recipe(rn).results[0][0] and loop_items(get_recipe(rn)):
+                continue  # it makes that itself
             if (iname in base or _resolve_recipe(iname, overrides) is None) and iname not in outside:
                 outside.append(iname)
     # What the machines burn comes in too, unless the factory makes it for them
@@ -606,8 +614,12 @@ def compute_stage_plan(
         eff_prod = min(4.0, 1.0 + base_p + m_prod)
         pwr_kw = mach.power_kw * max(0.20, 1.0 + m_cons + b_cons)
         crafts_s = eff_spd / rec.energy_required
-        out_each = crafts_s * made_per_craft(rec, rec.results[0][0], eff_prod)
+        out_each = crafts_s * left_per_craft(rec, rec.results[0][0], eff_prod)
         item_out_each = crafts_s * sum(made_per_craft(rec, n, eff_prod) for n, _, t in rec.results if t == "item")
+        if mach.name == SILO:
+            # its launches take time; the parts stay in the silo, so no arm takes them out
+            slow = silo_rate(out_each, config.quality) / out_each
+            crafts_s, out_each, item_out_each = crafts_s * slow, out_each * slow, 0.0
         return eff_spd, eff_prod, pwr_kw, crafts_s, out_each, item_out_each
 
     eff_spd, eff_prod, pwr_kw, crafts_s, out_each, item_out_each = _eval_with_beacons(est_beacons)
@@ -625,6 +637,10 @@ def compute_stage_plan(
     item_in_each: list[tuple[str, float]] = []
     fluid_in_each: list[tuple[str, float]] = []
     for iname, iamt, itype in rec.ingredients:
+        if iname in loop_items(rec):  # a part of it comes back: only the rest has to be brought
+            iamt = -left_per_craft(rec, iname, eff_prod)
+            if iamt <= 0:
+                continue
         r = crafts_s * iamt
         if itype == "fluid":
             fluid_in_each.append((iname, r))
@@ -763,7 +779,7 @@ def solve_production_dag(
         # Track secondary byproducts (e.g., stone from lava!); a stage with waste takes its seeds out with it
         if sp.waste:
             byproducts[WASTE] += WASTE_TRICKLE
-        for res_name, _, _ in () if sp.waste else sp.recipe.results[1:]:
+        for res_name, _, _ in () if sp.waste else [r for r in sp.recipe.results[1:] if r[0] not in loop_items(sp.recipe)]:
             byproducts[res_name] += sp.crafts_per_sec_each * made_per_craft(sp.recipe, res_name, sp.effective_productivity) * sp.exact_machines
 
         for iname, irate_one in (*sp.item_inputs_each, *sp.fluid_inputs_each):

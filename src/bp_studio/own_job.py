@@ -10,15 +10,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from bp_studio import own_machines
 from bp_studio import own, own_more, simulator
-from bp_studio.catalog import MACHINES
+from bp_studio.catalog import MACHINES, READ_ONLY
 from bp_studio.oracle import oracle_available
 from bp_studio.procs import Stopped
 from bp_studio.rival_measure import measure, payload
-from bp_studio.rivals import analyse, blueprints, decode, today
+from bp_studio.rivals import OLD_RECIPES, analyse, blueprints, decode, today
 
 # What a signal can switch off
-SWITCHED = own.KNOWN_ARMS | {"filter-inserter", "stack-filter-inserter"} | set(own.SPEED) | set(MACHINES)
+SWITCHED = own.KNOWN_ARMS | {"filter-inserter", "stack-filter-inserter"} | set(own.SPEED) | set(MACHINES) | set(READ_ONLY)
 
 
 class OwnRequest(BaseModel):
@@ -79,6 +80,9 @@ def in_game(o: own.Own, layouts: list[tuple[str, str, list[own.OwnEntity]]],
     items = []
     for name, text, entities in layouts:
         bp = next(blueprints(decode(text)))[1]
+        if any(e.get("recipe") in OLD_RECIPES for e in bp["entities"]):  # names the game no longer knows
+            bp = {**bp, "entities": [{**e, "recipe": OLD_RECIPES[e["recipe"]]} if e.get("recipe") in OLD_RECIPES else e for e in bp["entities"]]}
+            text = own.encode({"blueprint": bp})
         # exactly the entries that the count had: the game guesses nothing of its own, and fluids also go into pipes
         # that end inside the layout
         x0, y0 = min(e.x for e in entities), min(e.y for e in entities)
@@ -86,9 +90,12 @@ def in_game(o: own.Own, layouts: list[tuple[str, str, list[own.OwnEntity]]],
         poles = own.power_at(o, entities)
         rival = analyse(today(bp))
         rival.product = o.rival.product
+        # what the string does not say (furnaces, recyclers, labs) is taken from what was read: else nothing takes away
+        # the other products and they stop everything
+        rival.recipes, rival.machines, rival.inputs = o.rival.recipes, o.rival.machines, o.rival.inputs
         items.append(payload(name, _always_on(bp, text), rival, _feeds(o, entities)) | {"only_set": True, "fluid_ends": ends, "power_free": [{"x": e.x - x0, "y": e.y - y0} for e in entities if e.source in o.free and e.role in ("primary", "inserter", "beacon", "pump")], "power_at": [{"x": x - x0, "y": y - y0} for x, y in poles]}
                      | ({"products": o.products} if len(o.products) > 1 else {})
-                     | ({"any_quality": True, "feed_quality": o.feed_quality} if o.any_quality else {}) | _chests(o, entities))
+                     | ({"any_quality": True, "feed_quality": o.feed_quality} if o.any_quality else {}) | _chests(o, entities) | own_machines.for_game(entities))
     out = measure(items, warmup=o.warmup if o.warmup > own.WARMUP else None, measure_ticks=14_400, stop=stop)
     if every is not None:
         every.update({r["id"]: {n: round(float(x), 3) for n, x in r["rates"].items()} for r in out["results"] if not r.get("error") and r.get("rates")})

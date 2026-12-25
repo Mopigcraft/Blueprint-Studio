@@ -5,23 +5,28 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import subprocess
+import threading
 import time
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 import psutil
 import uvicorn
 
 from pydantic import BaseModel, Field
 
 from bp_studio import __version__, game_save, settings
-from bp_studio.catalog import ALL_POLES, BELTS, INSERTERS, MODULE_PRESET_INFO, POLES, RECIPES
+from bp_studio.catalog import ALL_POLES, BELTS, INSERTERS, MODULE_PRESET_INFO, POLES, RECIPES, loop_items
+from bp_studio.loops import self_feeding
 from bp_studio.book import block_text, book_text, bundle, test_copy
 from bp_studio.exporter import export_blueprint_string, export_book_string, panel_texts
 from bp_studio.icons import get_icon_png, icons_available
 from bp_studio import saves
-from bp_studio import judge
+from bp_studio import judge, smelting
 from bp_studio.oracle import game_check, oracle_available, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.vlsi_bridge import vlsi_engine_available
 from bp_studio.models import (
@@ -49,6 +54,14 @@ app = FastAPI(
     description="Pure Vanilla Factorio 2.1 + Space Age — Continuous Rust 2D VLSI + Real Factorio Batch Oracle",
     version=__version__,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def _bad_request(request: Request, exc: RequestValidationError) -> Response:
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:  # the answer repeats what was sent, and half of a two-part character cannot be written out
+        return JSONResponse(status_code=400, content={"detail": "The text holds a character that cannot be used."})
 
 
 # The app listens on this computer only. A web page elsewhere could still call it from the reader's browser: through a name
@@ -129,6 +142,7 @@ def _serialize_variant(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]
         "belt_loads": [b.model_dump() for b in v.belt_loads],
         "audit": v.audit.model_dump(),
         "ai_diagnosis": v.ai_diagnosis,
+        "self_feeding": self_feeding(v),
         "ai_diagnosis_say": [s.model_dump() if s else None for s in v.ai_diagnosis_say],
         "score_breakdown": v.score_breakdown.model_dump() if v.score_breakdown else None,
         "entities": [{**e.model_dump(), "text": texts.get(id(e)), **more} for e, more in zip(v.entities, drawing_extras(v))],
@@ -178,7 +192,7 @@ def api_read_game_save(req: GameSaveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": exc.code, "text": str(exc)}) from exc
 
 
-PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript"}
+PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
 
 
 @app.get("/static/{name}")
@@ -245,6 +259,7 @@ def api_catalog() -> dict[str, Any]:
             "product": r.results[0][0],
             "fluid": r.results[0][2] == "fluid",
             "problem": r.problem,
+            "self_feeding": loop_items(r)[0] if loop_items(r) else None,
             "allow_productivity": r.allow_productivity,
             "main": r.main,
             "energy_required": r.energy_required,
@@ -297,6 +312,11 @@ def api_catalog() -> dict[str, Any]:
                 {"id": "chemical-plant", "label": "Chemical Plant (3×3, 3 slots)"},
                 {"id": "cryogenic-plant", "label": "Cryogenic Plant (5×5, 8 slots)"},
             ],
+            "furnace": [
+                {"id": "stone-furnace", "label": "Stone Furnace (2×2, burns coal)"},
+                {"id": "steel-furnace", "label": "Steel Furnace (2×2, burns coal)"},
+                {"id": "electric-furnace", "label": "Electric Furnace (3×3, 2 slots)"},
+            ],
             "assembling": [
                 {"id": "assembling-machine-3", "label": "Assembling Machine 3 (3×3, 4 slots)"},
                 {"id": "assembling-machine-2", "label": "Assembling Machine 2 (3×3, 2 slots)"},
@@ -325,7 +345,7 @@ def api_supply_preview(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         supply = SupplyChoices.model_validate(supply_raw)
         machines = MachinePreferences.model_validate(payload.get("machines") or {})
-        return inspect_recipe_supply(recipe, supply, machines)
+        return inspect_recipe_supply(recipe, supply, machines) | smelting.preview(recipe, machines)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -380,12 +400,19 @@ def _mall_key(req: Any) -> str:
     return req.model_dump_json(exclude={"lang"})
 
 
-@app.post("/api/mall/build")
-def api_mall_build(payload: dict[str, Any]) -> dict[str, Any]:
+def _mall_built(req: Any) -> dict[str, Any]:
     from bp_studio.mall import build
 
+    try:
+        return build(req)
+    except ValueError as exc:  # nothing on the list can be made: said in words, not as a server error
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/mall/build")
+def api_mall_build(payload: dict[str, Any]) -> dict[str, Any]:
     req = _mall_request(payload)
-    built = build(req)
+    built = _mall_built(req)
     _LAST_MALL.clear()
     _LAST_MALL[_mall_key(req)] = built
     return built
@@ -403,11 +430,12 @@ def api_mall_start(payload: dict[str, Any]) -> dict[str, Any]:
     from bp_studio.mall import MallJob
 
     req = _mall_request(payload)
-    old = _MALL_JOB.get("job")
-    if old is not None:
-        old.ask_stop()
-    job = MallJob(req, uuid.uuid4().hex[:12])
-    _MALL_JOB["job"] = job
+    with _STARTING:
+        old = _MALL_JOB.get("job")
+        if old is not None:
+            old.ask_stop()
+        job = MallJob(req, uuid.uuid4().hex[:12])
+        _MALL_JOB["job"] = job
 
     def run() -> None:
         job.run()
@@ -439,12 +467,12 @@ def api_mall_job_stop(job_id: str) -> dict[str, Any]:
 @app.post("/api/mall/verify")
 def api_mall_verify(payload: dict[str, Any]) -> dict[str, Any]:
     global _MALL_CHECK
-    from bp_studio.mall import build, verify
+    from bp_studio.mall import verify
 
     req = _mall_request(payload)
     _MALL_CHECK["stop"] = True  # only one test at a time
     check = _MALL_CHECK = {"stop": False}  # before the mall is built: Stop pressed meanwhile counts too
-    built = _LAST_MALL.get(_mall_key(req)) or build(req)
+    built = _LAST_MALL.get(_mall_key(req)) or _mall_built(req)
     if not built.get("ok"):
         return {"ok": False, "error": built.get("error"), "machines": []}
     if check["stop"]:
@@ -466,6 +494,7 @@ def api_mall_verify_stop() -> dict[str, Any]:
 
 # The player's own blueprint: one run at a time, a new one stops the old
 _OWN_JOB: dict[str, Any] = {}
+_STARTING = threading.Lock()  # of two jobs started at once, the later one stops the earlier
 
 
 @app.post("/api/own/start")
@@ -479,11 +508,12 @@ def api_own_start(payload: dict[str, Any]) -> dict[str, Any]:
         req = OwnRequest.model_validate(payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    old = _OWN_JOB.get("job")
-    if old is not None:
-        old.ask_stop()
-    job = OwnJob(req, uuid.uuid4().hex[:12], _serialize_variant)
-    _OWN_JOB["job"] = job
+    with _STARTING:
+        old = _OWN_JOB.get("job")
+        if old is not None:
+            old.ask_stop()
+        job = OwnJob(req, uuid.uuid4().hex[:12], _serialize_variant)
+        _OWN_JOB["job"] = job
     threading.Thread(target=job.run, name="own-blueprint", daemon=True).start()
     return {"id": job.id}
 
@@ -671,7 +701,7 @@ def api_sim_milestone_verify(sim_id: str, name: str) -> dict[str, Any]:
     if not oracle_available():
         raise HTTPException(status_code=503, detail="Local Factorio 2.1 executable not found on this machine.")
     cfg = sim.req.config
-    report = verify_variants_in_factorio([v], cfg, measure_ticks=ticks_for_rate(cfg.target_items_per_sec))
+    report = _measured([v], cfg, measure_ticks=ticks_for_rate(cfg.target_items_per_sec))
     if report["ok"] and report["results"]:
         with sim.lock:
             v.real_items_per_sec = report["results"][0]["real_items_per_sec"]
@@ -743,6 +773,8 @@ def api_saved_edit(save_id: str, changes: SaveEdit) -> dict[str, Any]:
         return saves.edit(save_id, changes.model_dump(exclude_none=True))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Saved blueprint not found.") from exc
+    except UnicodeEncodeError as exc:  # pydantic lets it through in a list of tags
+        raise HTTPException(status_code=400, detail="The text holds a character that cannot be used.") from exc
 
 
 @app.delete("/api/saves/{save_id}")
@@ -841,15 +873,27 @@ def api_sim_verify_oracle(sim_id: str) -> dict[str, Any]:
     with sim.lock:
         variants = list(sim.variants)
         cfg = sim.req.config
+        own = dict(sim.block_cfgs) if sim.book else {}  # the blocks of a book: each makes its own product
     if not variants:
         raise HTTPException(status_code=400, detail="No blueprints available to verify yet.")
     if not oracle_available():
         raise HTTPException(status_code=503, detail="Local Factorio 2.1 executable not found on this machine.")
 
-    report = verify_variants_in_factorio(variants[:4], cfg, measure_ticks=ticks_for_rate(cfg.target_items_per_sec))
+    ticks = max(ticks_for_rate(own.get(v.variant_id, cfg).target_items_per_sec) for v in variants)
+    report = _measured(  # a book is tested whole, its many blocks need more time
+        variants if own else variants[:4], cfg, measure_ticks=ticks, timeout_sec=900.0 if own else 300.0, own=own or None
+    )
     with sim.lock:
         sim.oracle_report = report
     return report
+
+
+def _measured(variants: list[BlueprintVariant], cfg: StudioConfig, **kw: Any) -> dict[str, Any]:
+    """The test in Factorio; a game that was still running after the longest wait is said in words, not as a server error."""
+    try:
+        return verify_variants_in_factorio(variants, cfg, **kw)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "results": [], "error": "The test in Factorio took too long and was stopped."}
 
 
 def _yield_cpu_to_games() -> None:

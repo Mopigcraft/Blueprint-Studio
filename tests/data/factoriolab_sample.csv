@@ -1,0 +1,9 @@
+"https://factoriolab.github.io/spa/list?o=electronic-circuit*120&v=12"
+Item,Items,Surplus,Inputs,Outputs,Targets,Belts,Belt,Wagons,Wagon,Recipe,Machines,Machine,Modules,Beacons,Power,Pollution
+electronic-circuit,=120,,"iron-plate:1,copper-cable:1","electronic-circuit:1",,=2/15,turbo-transport-belt,=1/50,cargo-wagon,electronic-circuit,=8/5,electromagnetic-plant,"5 productivity-module-3","8 beacon (2 speed-module-3)",=3720,=1
+iron-plate,=120,,"iron-ore:1","iron-plate:1","electronic-circuit:1",=2/15,turbo-transport-belt,=3/100,cargo-wagon,iron-plate,=5/4,electric-furnace,"2 speed-module-2","0  ()",=250,
+copper-cable,=360,,"copper-plate:1","copper-cable:1","electronic-circuit:1",=2/5,express-transport-belt,,,copper-cable,=4/3,assembling-machine-3,"",,=375,
+iron-ore,=96,,,"iron-ore:1","iron-plate:1",=1/10,turbo-transport-belt,,,iron-ore-mining,=8/5,big-mining-drill,,,,
+copper-plate,=180,,,,"copper-cable:1",=1/5,turbo-transport-belt,,,,,,,,,
+stone,=12,=12,,,,,turbo-transport-belt,,,,,,,,,
+my-mod-gizmo,=3,,,"my-mod-gizmo:1",,,,,,my-mod-gizmo,=1,assembling-machine-3,,,,

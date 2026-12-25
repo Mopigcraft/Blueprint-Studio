@@ -104,6 +104,7 @@ class RecipeSpec:
     top_only: bool = False
     # How much of a product a craft gets back and gives out again (cold fluid returned hot): productivity adds nothing to it
     catalyst: tuple[tuple[str, float], ...] = ()
+    allow_quality: bool = True  # the game takes no quality modules for some recipes
 
 
 def made_per_craft(recipe: RecipeSpec, name: str, productivity: float) -> float:
@@ -111,6 +112,23 @@ def made_per_craft(recipe: RecipeSpec, name: str, productivity: float) -> float:
     amount = next(a for n, a, _ in recipe.results if n == name)
     back = min(amount, dict(recipe.catalyst).get(name, 0.0))
     return back + (amount - back) * productivity
+
+
+# Recipes that take back a part of what they give and have a block of their own for it (`loops.py`)
+LOOP_OK = frozenset({"kovarex-enrichment-process", "coal-liquefaction"})
+
+
+def loop_items(recipe: RecipeSpec) -> tuple[str, ...]:
+    """What a recipe both takes and gives. Its layouts turn that round inside; a cold fluid that comes back hot is not it."""
+    if recipe.name not in LOOP_OK:
+        return ()
+    return tuple(n for n, _, _ in recipe.results if any(i == n for i, _, _ in recipe.ingredients))
+
+
+def left_per_craft(recipe: RecipeSpec, name: str, productivity: float) -> float:
+    """What one craft gives beyond what it takes of the same thing: 1 uranium-235 of the 41 of Kovarex enrichment."""
+    taken = sum(a for n, a, _ in recipe.ingredients if n == name) if name in loop_items(recipe) else 0.0
+    return made_per_craft(recipe, name, productivity) - taken
 
 
 # Recipes with something that spoils whose layouts were measured in the game, also after a standstill (docs/psucie.md).
@@ -136,6 +154,9 @@ def spoil_ticks(item: str) -> int:
 # Furnaces that burn coal. Only the player's own blueprint has them (our layouts use electric ones), so they are not
 # among `MACHINES`, which the search chooses from. From the game's data: 90 kW, coal holds 4 MJ
 BURNERS: dict[str, "MachineSpec"] = {}
+# Machines and recipes that only a player's own blueprint is read with (own_machines.py): the search never sees them
+READ_ONLY: dict[str, "MachineSpec"] = {}
+READ_RECIPES: dict[str, "RecipeSpec"] = {}
 COAL_PER_SEC = 90.0 / 4000.0
 
 
@@ -157,9 +178,42 @@ def fuel_per_sec(machine: str, power_kw: float) -> float:
     return power_kw / joules
 
 
-# Off the product list (4.14.11): parts of a rocket are made in the silo, asteroids and what they are for live in space,
+# A rocket silo makes parts and nothing leaves it: it sends a rocket up when it has enough of them (docs/silos.md)
+SILO = "rocket-silo"
+STAYS = frozenset({"rocket-part"})  # made things that never leave their machine
+# Ticks from one rocket to the next when the parts are ready at once, by the silo's quality (measured in Factorio 2.1)
+SILO_CYCLE = {QualityTier.NORMAL: 1617, QualityTier.UNCOMMON: 1426, QualityTier.RARE: 1304, QualityTier.EPIC: 1217, QualityTier.LEGENDARY: 1097}
+SILO_CLOSED = 2260  # ticks from the start of a launch until a normal silo is shut again; better ones in proportion
+
+
+def silo_times(quality: QualityTier) -> tuple[int, int]:
+    """(ticks from rocket to rocket at the least, ticks until the silo is shut)."""
+    return SILO_CYCLE[quality], round(SILO_CLOSED * SILO_CYCLE[quality] / SILO_CYCLE[QualityTier.NORMAL])
+
+
+def rocket_parts_required() -> int:
+    from draftsman.data import entities
+
+    return int(entities.raw[SILO]["rocket_parts_required"])
+
+
+def silo_rate(parts_per_sec: float, quality: QualityTier) -> float:
+    """What a silo that could craft this many parts a second really makes in the long run, with its launches.
+
+    It goes on crafting while a rocket leaves, up to the parts of the next one, and then waits. A rocket that becomes full
+    while the doors are closing also loses a moment (up to 6%).
+    """
+    parts = rocket_parts_required()
+    shortest, shut = silo_times(quality)
+    ticks = parts / max(1e-9, parts_per_sec) * 60.0
+    if ticks >= shut:
+        return parts_per_sec
+    return parts * 60.0 / max(shortest, min(shut, ticks * 1.05))
+
+
+# Off the product list (4.14.11): asteroids and what they are for live in space,
 # and what a space platform is built from is not a production line on a planet
-SPACE_THINGS = {"rocket-part", "asteroid-collector", "crusher", "thruster", "cargo-bay", "space-platform-foundation",
+SPACE_THINGS = {"asteroid-collector", "crusher", "thruster", "cargo-bay", "space-platform-foundation",
                 "space-platform-starter-pack"}
 
 
@@ -212,6 +266,12 @@ MACHINES: dict[str, MachineSpec] = {
         "biochamber", "Biochamber (3×3, +50% Prod)", 3, 3, 2.0, 4,
         ("organic", "organic-or-assembling", "organic-or-chemistry"),
         base_productivity=0.50, supports_fluid=True, power_kw=500.0,
+    ),
+    "rocket-silo": MachineSpec(
+        "rocket-silo", "Rocket Silo", 9, 9, 1.0, 4, ("rocket-building",), power_kw=250.0,
+    ),
+    "centrifuge": MachineSpec(
+        "centrifuge", "Centrifuge", 3, 3, 1.0, 2, ("centrifuging",), power_kw=350.0,
     ),
 }
 
@@ -497,9 +557,9 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
             problem = "many"
         elif [m.name for m in machines] == ["biochamber"] and r_name not in BIO_OK:
             problem = "nutrients"
-        elif names_in & names_out:
+        elif names_in & names_out and r_name not in LOOP_OK:
             problem = "loop"
-        elif sum(t == "fluid" for _, _, t in res_list) > 1:
+        elif sum(t == "fluid" for _, _, t in res_list) > 1 and r_name not in LOOP_OK:
             problem = "outputs"
         elif r_name in UNTESTED:
             problem = "untested"
@@ -513,9 +573,10 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
             results=tuple(res_list),
             categories=cats,
             allow_productivity=bool(raw.get("allow_productivity", False)),
+            allow_quality=bool(raw.get("allow_quality", True)),
             problem=problem,
             spoils=perishable,
-            top_only=r_name in BIO_OK,
+            top_only=r_name in BIO_OK | LOOP_OK or "centrifuging" in cats,
             catalyst=tuple((str(x["name"]), float(x["ignored_by_productivity"])) for x in raw.get("results") or []
                            if isinstance(x, dict) and x.get("ignored_by_productivity")),
             # made only where there is no gravity (in space), from asteroids, or one of SPACE_THINGS
@@ -548,9 +609,10 @@ BURNERS.update({
 
 
 def get_recipe(recipe_name: str) -> RecipeSpec:
-    if recipe_name not in RECIPES:
+    found = RECIPES.get(recipe_name) or READ_RECIPES.get(recipe_name)
+    if found is None:
         raise ValueError(f"Unknown vanilla Factorio 2.1 + Space Age recipe '{recipe_name}'.")
-    return RECIPES[recipe_name]
+    return found
 
 
 def _machine_choice(recipe: RecipeSpec, prefs: MachinePreferences) -> tuple[str | None, str]:
@@ -564,6 +626,12 @@ def _machine_choice(recipe: RecipeSpec, prefs: MachinePreferences) -> tuple[str 
     # 2. Pure smelting uses electric-furnace (casting-* uses metallurgy -> Foundry!)
     if cats == {"smelting"}:
         return None, "electric-furnace"
+
+    if "centrifuging" in cats:
+        return None, "centrifuge"
+
+    if "rocket-building" in cats:
+        return None, SILO
 
     # 3. Electronics domain: user chooses EM Plant vs Assembler 3 vs Assembler 2 vs 1
     if cats & {"electromagnetics", "electronics", "electronics-with-fluid", "electronics-or-assembling"}:
@@ -629,7 +697,8 @@ def resolve_module_preset(
         # Quality only in the last stage (`fast` marks the others): a machine takes ingredients of one quality, so better
         # ones made inside stay on the belt and stop the factory (measured: 0/s). Not where the game refuses the module.
         # Speed in the earlier stages: the smallest layout for what the last one needs
-        if not fast and recipe.results[0][2] == "item" and takes_quality(machine.name):
+        # (not for uranium: the filter that parts its products knows the normal quality only, better U-235 would take the wrong exit)
+        if not fast and recipe.results[0][2] == "item" and takes_quality(machine.name) and recipe.allow_quality and recipe.name != "uranium-processing":
             return ("quality-module-3", "", False)
         return ("productivity-module-3" if productive else "speed-module-3", "", False)
     if preset == ModulePreset.NAUVIS_TIER1:  # beacons come later in the game
@@ -754,7 +823,7 @@ def port_fluids(recipe: str, side: str) -> dict[int, str]:
     """
     from draftsman.data import recipes as d_recipes
 
-    r = RECIPES[recipe]
+    r = get_recipe(recipe)
     fluids = [n for n, _, kind in (r.ingredients if side == "input" else r.results) if kind == "fluid"]
     parts = d_recipes.raw.get(recipe, {}).get("ingredients" if side == "input" else "results") or []
     named = {p["name"]: p["fluidbox_index"] - 1 for p in parts if isinstance(p, dict) and p.get("fluidbox_index")}

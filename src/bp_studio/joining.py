@@ -18,7 +18,7 @@ from bp_studio.modules import arrange, module_config, pull, tidied, uncrowded
 from bp_studio import judge
 from bp_studio.judge import too_slow, worth_testing
 from bp_studio.oracle import oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
-from bp_studio.planner import careful, solve_production_dag
+from bp_studio.planner import _short, careful, solve_production_dag
 from bp_studio.repeat import TESTED, repeatable, side_by_side
 from bp_studio.scoring import score_variant
 from bp_studio.search_state import LONG_WARMUP_TICKS, PROOF_TICKS, PULL_SEC, WARMUP_TICKS, ContinuousSimJob, SearchBase, _diagnose_variant
@@ -57,7 +57,7 @@ class Joining(SearchBase):
         apart = 1 if careful(solve_production_dag(whole).stages) else uncrowded(whole)
         for _ in range(2):
             real = max((judge.rate_of(v) or 0.0 for v in sim.variants), default=0.0)
-            if sim.stop_requested or judge.reaches(real, goal) or not sim.variants:
+            if sim.stop_requested or judge.reaches(real, goal, whole.target_recipe) or not sim.variants:
                 return
             own = {}
             if judge.alone():  # in the browser one search follows the other: the time limit holds for both
@@ -85,7 +85,7 @@ class Joining(SearchBase):
                     time.sleep(0.2)
                     child.stop_requested |= sim.stop_requested
                     sim.elapsed_sec = round(time.perf_counter() - sim.started_at, 2)
-            good = [v for v in child.variants if judge.reaches(judge.rate_of(v) or 0.0, goal)]
+            good = [v for v in child.variants if judge.reaches(judge.rate_of(v) or 0.0, goal, whole.target_recipe)]
             some = good or [v for v in child.variants if (judge.rate_of(v) or 0.0) > real]
             if some:
                 for v in some:
@@ -106,7 +106,7 @@ class Joining(SearchBase):
         found: dict[str, tuple[BlueprintVariant, BlueprintVariant]] = {}
         for v in sim.variants:
             one = sim.module_of.get(v.variant_id, v)
-            if len(found) < 4 and one.variant_id not in found and judge.reaches(judge.rate_of(v) or 0.0, whole.target_items_per_sec):
+            if len(found) < 4 and one.variant_id not in found and judge.reaches(judge.rate_of(v) or 0.0, whole.target_items_per_sec, whole.target_recipe):
                 piece = repeatable(one.model_copy(update={"copies": 1}), whole)
                 if piece:
                     found[one.variant_id] = piece, one
@@ -119,10 +119,10 @@ class Joining(SearchBase):
             rep = judge.checker(verify_variants_in_factorio)([row], cfg, measure_ticks=ticks_for_rate(cfg.target_items_per_sec), warmup=7200, stop=lambda: sim.stop_requested)
             real = rep["results"][0]["real_items_per_sec"] / count if rep["results"] else 0.0
             goal = min(whole.target_items_per_sec, piece.items_per_sec)
-            if not judge.reaches(real, goal):
+            if not judge.reaches(real, goal, cfg.target_recipe):
                 sim.log(f"{count} pieces side by side made only {real:.2f}/s each.")
                 continue
-            judge.note(piece, round(real, 3))
+            judge.note(piece, _short(real))
             score_variant(piece, sim.req.objective, whole.target_items_per_sec)
             piece.audit, piece.ai_diagnosis = audit_variant(piece, whole), _diagnose_variant(piece)
             sim.log(f"One piece: {piece.repeat.pitch}x{piece.tile_height}, {real:.2f}/s. {count} side by side were measured, {piece.repeat.most} fit on the belts.")
@@ -144,7 +144,7 @@ class Joining(SearchBase):
         goal = cfg.target_items_per_sec
         children = self._make_parts(sim, cfg, parts)
         for p, c in zip(parts, children):
-            whole = next((v for v in c.variants if reaches_rate(v.real_items_per_sec or 0.0, p.config.target_items_per_sec)), None)
+            whole = next((v for v in c.variants if reaches_rate(v.real_items_per_sec or 0.0, p.config.target_items_per_sec, p.config.target_recipe)), None)
             if whole is None:
                 sim.log(f"Part {p.item}: not found ({c.error or c.event_log[-1]})")
                 continue
@@ -211,11 +211,11 @@ class Joining(SearchBase):
                 sim.log(f"Block {p.item}: no layout was found ({c.error or c.event_log[-1]}).")
                 continue
             # A layout Factorio already confirmed, or else the smallest one, to be tested below with the others
-            whole = next((v for v in c.variants if judge.reaches(judge.rate_of(v) or 0.0, p.config.target_items_per_sec)), c.variants[0])
+            whole = next((v for v in c.variants if judge.reaches(judge.rate_of(v) or 0.0, p.config.target_items_per_sec, p.config.target_recipe)), c.variants[0])
             p.layout = c.module_of.get(whole.variant_id, whole)
             p.copies = whole.copies if p.layout is not whole else 1
             measured = whole.real_items_per_sec or 0.0
-            p.real = measured if reaches_rate(measured, p.config.target_items_per_sec) else 0.0
+            p.real = measured if reaches_rate(measured, p.config.target_items_per_sec, p.config.target_recipe) else 0.0
         if not all(p.layout for p in parts):
             with sim.lock:
                 sim.variants = []
@@ -240,7 +240,7 @@ class Joining(SearchBase):
                 if not judge.alone():  # a book counts as confirmed only from the game
                     p.real = got * p.copies
                 aim = own[p.layout.variant_id].target_items_per_sec
-                if not judge.reaches(got, aim):
+                if not judge.reaches(got, aim, p.config.target_recipe):
                     sim.log(f"Block {p.item}: {got}/s per copy in {judge.place()}, below the {aim:.2f}/s it should make.")
             sim.log(f"Blocks: {len(real)} of {len(test)} tested in {judge.place()}.")
             if not rep["ok"] and rep.get("error"):
@@ -251,7 +251,7 @@ class Joining(SearchBase):
             v = p.layout
             assert v is not None
             if p.real and v.real_items_per_sec is None:
-                v.real_items_per_sec = round(p.real / p.copies, 3)
+                v.real_items_per_sec = _short(p.real / p.copies)
             v.path_name = block_label(b)
             score_variant(v, sim.req.objective, own[v.variant_id].target_items_per_sec)
             v.audit = audit_variant(v, own[v.variant_id])
@@ -299,7 +299,7 @@ class Joining(SearchBase):
             for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
                 rep = verify_variants_in_factorio(tested, cfg, measure_ticks=max(PROOF_TICKS, ticks_for_rate(goal)), warmup=warmup, timeout_sec=400.0, stop=lambda: sim.stop_requested)
                 real = {r["variant_id"]: r["real_items_per_sec"] for r in rep["results"]}
-                ok = next((v for v in tested if reaches_rate(real.get(v.variant_id, 0.0), goal)), None)
+                ok = next((v for v in tested if reaches_rate(real.get(v.variant_id, 0.0), goal, cfg.target_recipe)), None)
                 if ok or sim.stop_requested:
                     break
             if ok or sim.stop_requested:
@@ -378,9 +378,9 @@ class Joining(SearchBase):
         for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
             rep = verify_variants_in_factorio(options, whole, measure_ticks=max(PROOF_TICKS, ticks_for_rate(goal)), warmup=warmup, timeout_sec=400.0, stop=lambda: sim.stop_requested)
             real = {r["variant_id"]: r["real_items_per_sec"] for r in rep["results"]}
-            if sim.stop_requested or any(reaches_rate(rate, goal) for rate in real.values()):
+            if sim.stop_requested or any(reaches_rate(rate, goal, whole.target_recipe) for rate in real.values()):
                 break
-        ok = next((v for v in options if reaches_rate(real.get(v.variant_id, 0.0), goal)), None)
+        ok = next((v for v in options if reaches_rate(real.get(v.variant_id, 0.0), goal, whole.target_recipe)), None)
         if ok is None:
             sim.log(f"The long rows are too slow in Factorio ({sorted(real.values())}).")
             return
@@ -448,9 +448,9 @@ class Joining(SearchBase):
         for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
             rep = judge.checker(verify_variants_in_factorio)([v], whole, measure_ticks=ticks_for_rate(whole.target_items_per_sec), warmup=warmup, timeout_sec=400.0, stop=lambda: sim.stop_requested)
             rate = rep["results"][0]["real_items_per_sec"] if rep["results"] else 0.0
-            if judge.reaches(rate, wanted) or sim.stop_requested:
+            if judge.reaches(rate, wanted, whole.target_recipe) or sim.stop_requested:
                 break
-        if not judge.reaches(rate, wanted):
+        if not judge.reaches(rate, wanted, whole.target_recipe):
             sim.log(f"Shared inputs make only {rate}/s in {judge.place()}.")
             return None
         score_variant(v, sim.req.objective, whole.target_items_per_sec)

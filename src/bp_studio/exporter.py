@@ -5,18 +5,29 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+import attrs
 from draftsman.blueprintable import Blueprint, BlueprintBook
+from draftsman.classes.mixins.circuit_enable import CircuitEnableMixin
 from draftsman.constants import Direction
 from draftsman.entity import new_entity
-from draftsman.signatures import Icon, ItemFilter, SignalID
+from draftsman.prototypes.pump import Pump
+from draftsman.signatures import Condition, Icon, ItemFilter, SignalID
 
 from bp_studio import __version__
 from bp_studio.catalog import ALL_POLES, BELTS, get_recipe, pole_reach
+from bp_studio.loops import self_feeding
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig, TileMode
 from bp_studio.scoring import measured_rate
 
 UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
 DIRECTIONAL_ROLES = {"in_belt", "out_belt", "inserter"}
+
+
+@attrs.define
+class GatedPump(CircuitEnableMixin, Pump):
+    """A pump with a condition: Draftsman's own leaves out that the condition is switched on."""
+
+    __hash__ = Pump.__hash__
 
 
 def pole_wires(entities: list[PlacedEntity]) -> list[tuple[int, int]]:
@@ -85,6 +96,18 @@ def panel_texts(v: BlueprintVariant) -> dict[int, str]:
     return texts
 
 
+def first_fill_note(v: BlueprintVariant) -> str:
+    """A loop stands still until it was filled once: whoever pastes the blueprint has to read that."""
+    f = self_feeding(v)
+    if not f:
+        return ""
+    if f.get("fluid"):
+        return (f"\nThis block feeds itself: no {f['item']} comes in from outside. To start it, pour {f['each']} {f['item']} into every storage tank "
+                f"(or the pipes on it), once ({f['total']} in all). The pump lets out only what the loop has over; the first of it leaves after about {f['minutes']} minutes.")
+    return (f"\nThis block feeds itself: no {f['item']} comes in from outside. To start it, put {f['each']} {f['item']} into every {f['machine']} by hand, "
+            f"once ({f['total']} in all). It fills its own loop first; the surplus usually starts to leave within about {f['minutes']} minutes.")
+
+
 def shared_belts(v: BlueprintVariant) -> str:
     """Entry belts with a thing of its own on each lane: the drawing in the game cannot show that both must be brought."""
     count = Counter(e.icon_name for e in v.entities if e.icon_name and "|" in e.icon_name and all(e.icon_name.split("|")) and e.role != "out_belt")
@@ -104,7 +127,7 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)\n"
         f"Path: {variant.path_name} | Area: {variant.area} ({variant.tile_width}x{variant.tile_height})\n"
         f"Output: {output} | Power: {variant.power_mw:.2f} MW | Fill: {variant.packing_density*100:.1f}%"
-        + shared_belts(variant)
+        + shared_belts(variant) + first_fill_note(variant)
     )
     if description is not None:  # a block of a book: how it joins the others
         bp.label = variant.path_name
@@ -132,6 +155,7 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         if (
             e.role in DIRECTIONAL_ROLES
             or e.name in UNDERGROUND_NAMES
+            or e.splitter
             or e.name in ("pipe-to-ground", "pump")
             or (e.role in ("primary", "sub_craft") and e.direction != Direction21.NORTH)
         ):
@@ -148,10 +172,12 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
                 kwargs["text"] = texts[id(e)]
                 kwargs["always_show_in_alt_mode"] = True
 
-        dent = new_entity(e.name, **kwargs)
+        dent = GatedPump(e.name, **kwargs) if e.condition else new_entity(e.name, **kwargs)
         if e.filters:
             dent.use_filters = True
             dent.filters = [ItemFilter(index=i, name=name) for i, name in enumerate(e.filters)]
+        for key, value in (e.splitter or {}).items():
+            setattr(dent, key, value)
         # In Draftsman 4.0.1 (attrs), `recipe` is an instance attribute (not class attribute),
         # and Furnace instances do not have `recipe` — set it directly on the instance!
         if e.recipe is not None and e.role in ("primary", "sub_craft") and "furnace" not in e.name and hasattr(dent, "recipe"):
@@ -163,10 +189,17 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
                     # Modules are quality of the config everywhere (planner, scoring), whatever the machine is
                     dent.request_modules(mn, range(slot_idx, slot_idx + cnt), quality=config.quality.value)
                     slot_idx += cnt
+        if e.condition:
+            dent.circuit_enabled = True
+            dent.circuit_condition = Condition(first_signal=SignalID(name=e.condition["fluid"], type="fluid"), comparator=">", constant=e.condition["above"])
         bp.entities.append(dent)
 
     for a, b in pole_wires(placed):
         bp.add_power_connection(bp.entities[a], bp.entities[b])
+    for i, e in enumerate(placed):
+        if e.condition:
+            tank = (e.x + e.condition["tank"][0], e.y + e.condition["tank"][1])
+            bp.add_circuit_connection("red", bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == tank and t.name == "storage-tank")], bp.entities[i])
     return bp
 
 

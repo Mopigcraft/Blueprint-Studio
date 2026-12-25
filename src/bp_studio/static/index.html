@@ -27,6 +27,7 @@
     </div>
     <div class="grow"></div>
     <button id="btnTips" class="btn icon tips-btn" type="button" onclick="openTips()" data-i18n-title="tips_title" data-i18n-label="tips_title"><svg class="bulb" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2V16h5v-.1c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg></button>
+    <button id="btnShare" class="btn icon" type="button" data-i18n-title="sh_copy" data-i18n-label="sh_copy"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
     <button id="btnOptions" class="btn icon" type="button" onclick="openDlg('dlgOptions')" data-i18n-title="b_options" data-i18n-label="b_options"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-2.88 1.2V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-2.9-1.2l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0-1.2-2.88H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.2-2.9l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 2.88-1.2V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 2.9 1.2l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0 1.2 2.88H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></button>
     <button id="btnStop" class="btn stop hidden" type="button" data-i18n="btn_stop">Stop</button>
     <button id="btnStart" class="btn primary" type="button" data-i18n="btn_start">Start</button>
@@ -43,10 +44,11 @@
       <b id="workingWhat"></b><span data-i18n="working_1"></span><span id="workingLive" class="live"></span>
     </div>
     <div id="gameWarn" class="game-warn" role="status" hidden><span id="gameWarnText"></span><button class="btn" type="button" onclick="el('gameWarn').hidden = true" data-i18n="b_close">Close</button></div>
-    <div id="emptyHint"><b data-i18n="empty_title"></b><span data-i18n="empty_1"></span></div>
+    <div id="emptyHint"><b data-i18n="empty_title"></b><span data-i18n="empty_1"></span><div id="loopFirst" class="planet-note quiet" role="status"><div><p id="loopFirstText"></p></div></div></div>
     <div id="noResult" class="hidden" role="alert"><b data-i18n="none_title"></b><span id="noResultWhy"></span>
       <ul><li data-i18n="none_try1"></li><li data-i18n="none_try2"></li><li data-i18n="none_try3"></li></ul>
-      <details><summary data-i18n="none_log"></summary><pre id="noResultLog"></pre></details></div>
+      <details><summary data-i18n="none_log"></summary><pre id="noResultLog"></pre></details>
+      <button id="btnReportNone" class="btn" type="button" data-i18n="rp_open"></button></div>
     <div id="findBar" class="find-bar" hidden role="search">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5"/></svg>
       <input id="findText" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="find_ph" data-i18n-label="find_ph"/>
@@ -82,6 +84,7 @@
     <div id="resultHead" class="result-head hidden"></div>
     <div id="pathCards"><div class="rail-empty" data-i18n="rail_empty"></div></div>
     <div id="notes" class="notes">
+      <div id="loopNote" class="planet-note quiet" role="status"><div><p id="loopNoteText"></p></div></div>
       <div id="aquiloNote" class="planet-note" role="status"><div><p id="aquiloNoteText"></p></div></div>
       <div id="copyNote" class="planet-note" role="status"><div><p id="copyNoteText"></p></div></div>
     </div>
@@ -114,10 +117,31 @@
   <dialog id="dlgProduct" style="--w:760px"><div class="dlg-head"><h2 data-i18n="sec1"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
       <input id="txtRecipeSearch" type="text" data-i18n-placeholder="search_ph"/>
+      <button id="labOpen" class="btn flab-open" type="button" data-i18n="lab_open"></button>
       <div id="catPills" class="chips"></div>
       <label id="wrapUnlocked" class="tick hidden"><input id="chkUnlocked" type="checkbox"/> <span data-i18n="gs_only"></span></label>
       <div id="recipeGrid" class="recipe-grid"></div>
       <label class="field"><span><span data-i18n="target_rate"></span>: <output id="outRate" class="rate-now"></output></span><input id="rngRate" type="range" min="0" max="1000" step="1" value="442"/></label>
+    </div></dialog>
+
+  <dialog id="dlgLab" style="--w:720px" aria-labelledby="labTitle"><div class="dlg-head"><h2 id="labTitle" data-i18n="lab_title"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
+    <div class="dlg-body">
+      <p class="score-note" data-i18n="lab_how"></p>
+      <textarea id="labText" class="flab-text" rows="5" spellcheck="false" autocomplete="off" data-i18n-placeholder="lab_paste" data-i18n-label="lab_paste"></textarea>
+      <div class="bar-row"><button id="labPickFile" class="btn" type="button" data-i18n="lab_file"></button><input id="labFile" type="file" accept=".csv,.txt,text/csv,text/plain" hidden/></div>
+      <p id="labSaid" class="score-note" role="status"></p>
+      <div id="labResult" class="flab-result" hidden>
+        <fieldset id="labAsk" class="flab-ask"><legend data-i18n="lab_unit"></legend>
+          <label class="tick"><input type="radio" name="labUnit" value="s"/> <span data-i18n="lab_per_s"></span></label>
+          <label class="tick"><input type="radio" name="labUnit" value="min"/> <span data-i18n="lab_per_min"></span></label>
+          <label class="tick"><input type="radio" name="labUnit" value="h"/> <span data-i18n="lab_per_h"></span></label>
+        </fieldset>
+        <div id="labList" class="flab-list" role="radiogroup" data-i18n-label="lab_products"></div>
+        <p id="labNone" class="score-note warn" data-i18n="lab_nothing"></p>
+        <details id="labOthersBox" open><summary id="labOthersHead"></summary><ul id="labOthers" class="flab-others"></ul></details>
+        <div id="labPlan" aria-live="polite"></div>
+        <button id="labUse" class="btn primary" type="button" data-i18n="lab_use"></button>
+      </div>
     </div></dialog>
 
   <dialog id="dlgInputs" style="--w:1080px"><div class="dlg-head"><h2 data-i18n="sec2"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
@@ -150,6 +174,12 @@
           <div class="bar-row nowrap"><select id="selGameSave"></select><button id="btnGameSave" class="btn" type="button"></button></div>
           <p id="gameNote" class="count" role="status"></p></div>
         <div class="field"><span data-i18n="set_lbl"></span><div id="gearSets" class="chips"></div><span id="gearNote" class="count"></span><span id="researchNote" class="count"></span></div>
+        <div id="wrapFurnace" class="planet-note"><div>
+          <div class="field furnace-field"><span id="lblFurnace" data-i18n="furnace_lbl"></span>
+            <div id="furnacePicks" class="chips" role="group" aria-labelledby="lblFurnace"></div>
+            <select id="selFurnace" hidden></select>
+            <div id="furnaceFuel" class="planet-note quiet"><div><p><span data-i18n="furnace_coal"></span> <span data-i18n="furnace_full"></span></p></div></div></div>
+        </div></div>
         <label class="field"><span data-i18n="mod_preset"></span><select id="selModulePreset"></select></label>
         <div id="qualityNote" class="planet-note quiet" role="status"><div><p data-i18n="quality_last"></p></div></div>
         <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="count" data-i18n="speed_note"></span></div>
@@ -254,8 +284,20 @@
       <div class="bar-row">
         <button id="btnResetPrefs" class="btn" type="button" data-i18n="op_reset"></button>
         <button id="btnAbout" class="btn" type="button" data-i18n="wl_about"></button>
+        <button id="btnReport" class="btn" type="button" data-i18n="rp_open"></button>
         <button id="btnResetWarm" class="btn hidden" type="button" onclick="resetWarmStart()" data-i18n="b_reset"></button>
       </div>
+    </div></dialog>
+
+  <!-- A new issue on GitHub: the whole text is shown first and can be changed; the player sends it there (report.js) -->
+  <dialog id="dlgReport" style="--w:760px" aria-labelledby="rpHead"><div class="dlg-head"><h2 id="rpHead" data-i18n="rp_open"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
+    <div class="dlg-body">
+      <p class="count rp-about" data-i18n="rp_about"></p>
+      <label class="field"><span data-i18n="rp_title"></span><input id="rpTitle" type="text" maxlength="120" autocomplete="off"/></label>
+      <label class="field"><span data-i18n="rp_text"></span><textarea id="rpText" spellcheck="false"></textarea></label>
+      <label id="rpBlueprintRow" class="tick"><input id="rpBlueprint" type="checkbox"/> <span data-i18n="rp_blueprint"></span></label>
+      <div id="rpCut" class="planet-note" role="status"><div><p><span data-i18n="rp_cut"></span><button id="rpRest" class="btn" type="button" data-i18n="rp_rest"></button></p></div></div>
+      <div class="welcome-act"><button id="rpCopy" class="btn" type="button" data-i18n="rp_copy"></button><a id="rpOpen" class="btn primary" target="_blank" rel="noopener noreferrer" data-i18n="rp_go"></a></div>
     </div></dialog>
 
   <dialog id="dlgDetails" style="--w:1280px"><div class="dlg-head"><h2 data-i18n="b_details"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
@@ -498,6 +540,7 @@
      even when they fail; the English words stand here too, in case the language files are missing. -->
 <div id="saveWarn" class="save-warn" role="alert"><span></span><button class="btn" type="button" onclick="closeSaveWarn()" data-i18n="b_close">Close</button></div>
 <div id="haveUndo" class="save-warn have-undo" role="status"><span></span><button class="btn soft" type="button" onclick="undoHave()" data-i18n="wl_undo">Undo</button><button class="btn" type="button" onclick="dropUndo()" data-i18n="b_close">Close</button></div>
+<div id="linkNote" class="save-warn link-note" role="status"><span></span><input id="linkField" type="text" readonly data-i18n-label="sh_copy" hidden/><button id="linkUndo" class="btn soft" type="button" data-i18n="wl_undo" hidden></button><button id="linkKeep" class="btn" type="button" data-i18n="sh_keep" hidden></button><button id="linkClose" class="btn" type="button" data-i18n="b_close"></button></div>
 <div id="offline" class="offline" role="alertdialog" aria-modal="true" aria-labelledby="offlineTitle" hidden>
   <div class="offline-box">
     <b id="offlineTitle" class="app-only" data-i18n="off_title">The Blueprint Studio server is not running</b>
@@ -583,12 +626,22 @@ if (API) {
 <script src="/static/lang/ja.js?v=__V__"></script>
 <script src="/static/lang/zh-CN.js?v=__V__"></script>
 <script src="/static/canvas.js?v=__V__"></script>
+<script src="/static/page.js?v=__V__"></script>
+<script src="/static/gear.js?v=__V__"></script>
+<script src="/static/supplies.js?v=__V__"></script>
+<script src="/static/search.js?v=__V__"></script>
+<script src="/static/results.js?v=__V__"></script>
+<script src="/static/settings.js?v=__V__"></script>
+<script src="/static/saves.js?v=__V__"></script>
 <script src="/static/app.js?v=__V__"></script>
 <script src="/static/mall.js?v=__V__"></script>
 <script src="/static/own.js?v=__V__"></script>
 <script src="/static/find.js?v=__V__"></script>
 <script src="/static/tips.js?v=__V__"></script>
 <script src="/static/flow.js?v=__V__"></script>
+<script src="/static/share.js?v=__V__"></script>
+<script src="/static/report.js?v=__V__"></script>
+<script src="/static/factoriolab.js?v=__V__"></script>
 <!-- /scripts -->
 </body>
 </html>

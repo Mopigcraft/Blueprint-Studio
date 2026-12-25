@@ -1,0 +1,94 @@
+"""A list from FactorioLab (static/factoriolab.js), read with node.
+
+The sample in tests/data was written after FactorioLab's exporter (src/exporter/exporter.ts), not exported by the site:
+not tested on a real file."""
+
+from __future__ import annotations
+
+import base64
+import json
+import zlib
+
+from bp_studio.catalog import BELTS, RECIPES
+from test_page import _node, _part, _read
+
+SAMPLE = (__import__("pathlib").Path(__file__).parent / "data" / "factoriolab_sample.csv").read_text(encoding="utf-8")
+
+
+def _catalog() -> dict:
+    return {"recipes": [{"name": r.name, "product": r.results[0][0], "fluid": r.results[0][2] == "fluid", "problem": r.problem,
+                         "allow_productivity": r.allow_productivity, "results": [{"name": n} for n, _, _ in r.results]}
+                        for r in RECIPES.values() if r.listed], "belts": [{"id": k} for k in BELTS]}
+
+
+def _read_lists(*texts: str) -> list[dict]:
+    code = _part("factoriolab.js", "factoriolab reading") + f"""
+const cat = {json.dumps(_catalog())};
+(async () => console.log(JSON.stringify(await Promise.all({json.dumps(texts)}.map(x => labRead(x, cat))))))();
+"""
+    return _node(code)
+
+
+def test_the_sample_list() -> None:
+    got = _read_lists(SAMPLE)[0]
+    assert got["unit"] == "min" and got["mod"] == "spa"  # the site leaves odr out when it is per minute
+    products = {p["recipe"]: p for p in got["products"]}
+    assert list(products) == ["electronic-circuit", "iron-plate", "copper-cable"]
+    circuit = products["electronic-circuit"]
+    assert circuit["rate"] == 120 and circuit["machines"] == 1.6 and circuit["machine"] == "electromagnetic-plant"
+    assert circuit["belt"] == "turbo-transport-belt"
+    assert circuit["modules"] == {"machine": ["productivity-module-3"], "beacon": ["speed-module-3"]}
+    assert products["iron-plate"]["modules"] == {"machine": ["speed-module-2"], "beacon": []}  # no beacons: their count is 0
+    assert products["copper-cable"]["modules"] == {"machine": [], "beacon": []}
+    # nothing is left out without a word
+    assert {o["id"]: o["why"] for o in got["others"]} == {"iron-ore-mining": "mining", "my-mod-gizmo": "unknown",
+                                                          "copper-plate": "outside", "stone": "outside"}
+
+
+def test_units_and_spreadsheet_forms() -> None:
+    head = "Item,Items,Surplus,Recipe,Machines,Machine\n"
+    row = "iron-gear-wheel,=45/2,=3/2,iron-gear-wheel,=1 + 1/2,assembling-machine-2\n"
+    packed = base64.b64encode(zlib.compress(b"o=iron-gear-wheel*1&odr=2")).decode().replace("+", "-").replace("/", ".").replace("=", "_")
+    address = '"https://factoriolab.github.io/spa/list?{}"\n'
+    got = _read_lists(
+        address.format("o=iron-gear-wheel*24&odr=0&v=12") + head + row,
+        address.format(f"z={packed}&v=12") + head + row,
+        head + row,  # no address: the player is asked
+        '"https://factoriolab.github.io/spa/list?z=rubbish!&v=12"\n' + head + row,
+        "Item;Items;Recipe;Machines\niron-gear-wheel;22,5;iron-gear-wheel;1,5\n",
+    )
+    assert [g["unit"] for g in got] == ["s", "h", None, None, None]
+    assert [g["products"][0]["rate"] for g in got] == [24, 24, 24, 24, 22.5]
+    assert got[4]["products"][0]["machines"] == 1.5
+
+
+def test_text_that_is_not_a_list() -> None:
+    got = _read_lists("", "hello, world\n1,2\n", "x" * 600000, "Item,Items,Recipe\n",
+                      "Item,Items,Recipe\niron-plate,=alert(1),iron-plate\n",
+                      "Item,Items,Recipe\n" + "iron-plate,1,iron-plate\n" * 3000)
+    assert [g.get("error") for g in got] == ["empty", "not", "big", "none", None, "big"]
+    assert got[4]["products"] == [] and got[4]["others"][0]["why"] == "norate"  # a formula is not a number
+
+
+def test_modules_become_a_set_of_the_page_or_nothing() -> None:
+    code = _part("factoriolab.js", "factoriolab reading") + """
+const m = (machine, beacon) => ({machine, beacon});
+console.log(JSON.stringify([
+  labPreset(m(["productivity-module-3"], ["speed-module-3"]), true), labPreset(m(["speed-module-2"], ["speed-module-2"]), false),
+  labPreset(m([], []), true), labPreset(m(["productivity-module-3"], []), true),
+  labPreset(m(["productivity-module-3", "speed-module-3"], ["speed-module-3"]), true), labPreset(null, true),
+]));
+"""
+    assert _node(code) == ["max_prod_speed_beacons", "midgame_tier2", "none", None, None, None]
+
+
+def test_the_page_has_it() -> None:
+    assert '/static/factoriolab.js?v=__V__' in _read("index.html")
+    from bp_studio.server import PAGE_FILES
+
+    assert "factoriolab.js" in PAGE_FILES
+    assert "innerHTML" not in _read("factoriolab.js") and "eval(" not in _read("factoriolab.js")
+    used = {k for k in __import__("re").findall(r'"(lab_\w+)"', _read("index.html") + _read("factoriolab.js"))}
+    for lang in ("en", "pl"):
+        for key in used:
+            assert f"  {key}:" in _read(f"lang/{lang}.js"), f"{lang} lacks {key}"

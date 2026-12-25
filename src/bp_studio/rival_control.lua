@@ -104,6 +104,12 @@ local function reachable(e, st)
   return false
 end
 
+-- A lab has no recipe
+local function recipe_of(e)
+  if e.type == "lab" then return nil end
+  return e.get_recipe()
+end
+
 -- Parts of crafts of the product that are under way: counted at both ends of the window, so a short window does not
 -- jump by whole crafts (12 machines of 32 s crafts measured 0.783/s in 2 minutes where 0.75/s is the most)
 local function progress(st, target)
@@ -111,10 +117,11 @@ local function progress(st, target)
   local made = 0
   for _, m in ipairs(st.machines) do
     if m.ent.valid then
-      local recipe = m.ent.get_recipe()
+      local recipe = recipe_of(m.ent)
       for _, p in pairs(recipe and recipe.products or {}) do
         if p.name == target then
-          local amount = (p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2) * (p.probability or 1)
+          -- what a recipe takes and gives again (Kovarex) is not in the statistics either
+          local amount = ((p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2) - (p.ignored_by_stats or 0)) * (p.probability or 1)
           made = made + ((m.ent.crafting_progress or 0) + (m.ent.bonus_progress or 0)) * amount
         end
       end
@@ -197,6 +204,7 @@ local function setup_one(idx, r, force)
               products = r.products,
               -- better quality in the blueprint of a player: what is fed, and every quality is counted and taken away
               any_quality = r.any_quality, feed_quality = r.feed_quality}
+  st.force, st.packs = force.name, r.packs
   storage.state[idx] = st
 
   local inv = game.create_inventory(1)
@@ -239,6 +247,8 @@ local function setup_one(idx, r, force)
     end
     p.destroy()
   end
+
+  if r.packs then force.add_research("bp-lab" .. idx) end  -- a research that takes these packs (rival_measure)
 
   -- Everything that stands, and the rectangle around it
   local all = surf.find_entities_filtered({force = force})
@@ -317,8 +327,8 @@ local function setup_one(idx, r, force)
   end
   local produced = {}
   for _, e in ipairs(all) do
-    if e.valid and (e.type == "assembling-machine" or e.type == "furnace") then
-      local recipe = e.get_recipe()
+    if e.valid and (e.type == "assembling-machine" or e.type == "furnace" or e.type == "lab") then
+      local recipe = recipe_of(e)
       st.machines[#st.machines + 1] = {ent = e, recipe = recipe and recipe.name or "", samples = {}, short = {}}
       if recipe then
         for _, p in pairs(recipe.products) do produced[p.name] = true end
@@ -419,7 +429,7 @@ local function setup_one(idx, r, force)
   end
   st.unfed = {}
   for _, m in ipairs(st.machines) do
-    local recipe = m.ent.get_recipe()
+    local recipe = recipe_of(m.ent)
     for _, ing in pairs(recipe and recipe.ingredients or {}) do
       if ing.type == "fluid" and not produced[ing.name] then
         if fed_from_edge(m.ent, ing.name) then
@@ -449,6 +459,12 @@ local function setup_one(idx, r, force)
         st.own[#st.own + 1] = at[i]
       end
     end
+  end
+
+  -- What a loop needs once to start (Kovarex)
+  for _, at in ipairs(r.stock or {}) do
+    local m = surf.find_entities_filtered({position = {st.x0 + at.x + 0.5, st.y0 + at.y + 0.5}, type = "assembling-machine"})[1]
+    if m then m.insert({name = at.name, count = at.count}) end
   end
 
   local overrides = r.overrides or {}
@@ -621,7 +637,12 @@ end
 local function count(st, target)
   local surf = game.surfaces[st.surface]
   if not surf then return 0 end
-  local force = game.forces["player"]
+  local force = game.forces[st.force or "player"]
+  if st.packs and (target or st.target) == "science" then  -- packs of each kind the labs have used
+    local used = 0
+    for _, name in ipairs(st.packs) do used = used + force.get_item_production_statistics(surf).get_output_count(name) end
+    return used / #st.packs
+  end
   local fluid = st.kind == "fluid"
   if target then fluid = not prototypes.item[target] end
   target = target or st.target
@@ -645,11 +666,20 @@ local function setup_all()
       break
     end
   end
-  force.inserter_stack_size_bonus = 2
-  force.bulk_inserter_capacity_bonus = 10
-  force.belt_stack_size_bonus = 3
+  local function bonuses(f)
+    f.inserter_stack_size_bonus = 2
+    f.bulk_inserter_capacity_bonus = 10
+    f.belt_stack_size_bonus = 3
+  end
+  bonuses(force)
   for idx, r in ipairs(rivals) do
-    local ok, err = pcall(setup_one, idx, r, force)
+    local own = force
+    if r.packs then  -- a force of its own: each has its own research
+      own = game.create_force("lab" .. idx)
+      own.enable_all_recipes()
+      bonuses(own)
+    end
+    local ok, err = pcall(setup_one, idx, r, own)
     if not ok then
       storage.state[idx] = storage.state[idx] or {id = r.id, feeds = {}, sinks = {}, chests = {}, requesters = {}, machines = {}, wet = {}, dry = {}}
       storage.state[idx].error = tostring(err)
@@ -694,7 +724,7 @@ script.on_event(defines.events.on_tick, function(event)
           if m.ent.valid then
             local sn = status_name(m.ent.status)
             m.samples[sn] = (m.samples[sn] or 0) + 1
-            local recipe = m.ent.get_recipe()
+            local recipe = recipe_of(m.ent)
             if recipe and (sn == "item_ingredient_shortage" or sn == "fluid_ingredient_shortage") then
               for _, ing in pairs(recipe.ingredients) do
                 local have = ing.type == "fluid" and m.ent.get_fluid_count(ing.name) or m.ent.get_item_count(ing.name)
@@ -731,7 +761,7 @@ script.on_event(defines.events.on_tick, function(event)
           machines[#machines + 1] = {
             x = math.floor(m.ent.position.x) - (st.x0 or 0), y = math.floor(m.ent.position.y) - (st.y0 or 0),
             recipe = m.recipe, working_pct = (m.samples["working"] or 0) / math.max(1, st.samples) * 100.0,
-            samples = m.samples, short = m.short, made = m.ent.products_finished,
+            samples = m.samples, short = m.short, made = m.ent.type ~= "lab" and m.ent.products_finished or nil,
           }
         end
       end

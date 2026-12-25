@@ -46,12 +46,16 @@ def main() -> None:
     a = ap.parse_args()
     if a.one:
         return one(a.tasks[0], a.seconds, a.workers)
-    from bp_studio import suite
+    from bp_studio import progress, suite
 
     rows = {}
-    for t in a.tasks or [t["id"] for t in suite.tasks()]:
+    ids = a.tasks or [t["id"] for t in suite.tasks()]
+    watched = progress.Run("check", "Search with the simulator and with the game alone",
+                           [{"id": f"{t} {way}", "name": t, "group": way, "guess": a.seconds + 60} for t in ids for way in ("simulator", "game")], 2)
+    for t in ids:
         runs = {}
         for way in ("simulator", "game"):
+            watched.begin(f"{t} {way}")
             env = {k: v for k, v in os.environ.items() if k != "BP_STUDIO_SIMULATOR"} | ({"BP_STUDIO_SIMULATOR": "0"} if way == "game" else {})
             runs[way] = subprocess.Popen([sys.executable, __file__, t, "--one", "--seconds", str(a.seconds), "--workers", str(a.workers)],
                                          env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -60,9 +64,11 @@ def main() -> None:
             out, err = p.communicate()
             got = next((json.loads(line[7:]) for line in out.splitlines() if line.startswith("RESULT ")), {"error": err[-1500:]})
             rows[t][way] = got
+            watched.end(f"{t} {way}", "passed" if got.get("reached") else "failed", error=got.get("error") or "", area=got.get("area"), real=got.get("real"))
             print(f"{t:24} {way:10}", {k: got.get(k) for k in ("area", "real", "reached", "seconds", "games", "game_sec")}, got.get("error") or "", flush=True)
         if a.out:
             a.out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    watched.finish()
 
 
 if __name__ == "__main__":

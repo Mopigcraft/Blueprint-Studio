@@ -86,3 +86,48 @@ def test_one_stuck_cell_does_not_stop_the_search(monkeypatch: pytest.MonkeyPatch
     search = cells.CellSearch(cfg)
     search._lay_out_with_rust(cfg, cells.BeaconStrategy.NONE)
     assert search.timeouts == 1
+
+
+@pytest.mark.parametrize("end", ["stopped", "stuck", "nothing", "found"])
+def test_only_a_cell_the_engine_finished_is_kept(monkeypatch: pytest.MonkeyPatch, tmp_path, end: str) -> None:
+    """After Stop the plain row was kept on disk, and every later search took it without asking the engine."""
+    import subprocess
+
+    from bp_studio import cells
+
+    tries = []
+
+    def engine(cfg, beacons, *_a, **_k):
+        tries.append(_a[3])
+        if end == "stuck":
+            raise subprocess.TimeoutExpired("vlsi", 1)
+        return ([v.model_copy() for v in _strip(cfg, beacons)] if end == "found" else []), {}
+
+    def _strip(cfg, beacons):
+        return cells._strip_layouts(cfg, beacons)
+
+    monkeypatch.setattr(cells, "run_rust_vlsi", engine)
+    cfg = StudioConfig(target_recipe="electronic-circuit", target_items_per_sec=2.0)
+    search = cells.CellSearch(cfg, stop=lambda: end == "stopped", folder=tmp_path)
+    layouts = search._lay_out_with_rust(cfg, cells.BeaconStrategy.NONE)
+    assert layouts and (cells._cell_key(cfg, cells.BeaconStrategy.NONE) in search._unlucky) == (end != "found")
+    assert len(tries) == (2 if end == "nothing" else 1) and len(set(tries)) == len(tries)  # once more, with other luck
+    spec = cells.CellSpec("electronic-circuit", "electronic-circuit", frozenset(), 2.0, 1, cells.BeaconStrategy.NONE)
+    search._keep(cells.CellPlan(spec, cells.solve_production_dag(cfg), 3, 27, config=cfg, layouts=layouts))
+    assert len(list(tmp_path.glob("*.json"))) == (1 if end == "found" else 0)
+
+
+def test_a_layout_does_not_come_back_under_other_settings() -> None:
+    from bp_studio.search_state import _config_fingerprint as mark
+
+    cfg = StudioConfig(target_recipe="electronic-circuit", target_items_per_sec=8.0)
+    same = cfg.model_copy(update={"cpu_workers": 3, "time_limit_sec": 7.0})
+    assert mark(cfg, "o") == mark(same, "o")
+    for change in ({"beacon_strategy": cells_none()}, {"allow_long_inserters": False}, {"allow_direct_insertion": False}, {"target_items_per_sec": 8.0004}):
+        assert mark(cfg, "o") != mark(cfg.model_copy(update=change), "o"), change
+
+
+def cells_none():
+    from bp_studio.models import BeaconStrategy
+
+    return BeaconStrategy.NONE

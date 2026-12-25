@@ -1,4 +1,6 @@
 tests/test_bus.py::test_the_bus_brings_everything_in_factorio
+tests/test_liquefaction.py::test_coal_liquefaction_in_the_game
+tests/test_loops.py::test_kovarex_in_the_game
 tests/test_mall.py::test_early_mall_works_in_the_game
 tests/test_mall_blocks.py::test_a_block_mall_works_in_the_game_and_the_estimate_holds
 tests/test_mall_blocks.py::test_an_ordinary_list_fills_every_chest_in_the_game
@@ -7,15 +9,16 @@ tests/test_mall_blocks.py::test_the_game_finds_logistic_chests_and_does_not_end_
 tests/test_own.py::test_a_machine_without_a_pipe_to_the_outside_gets_no_fluid_in_the_game
 tests/test_own.py::test_furnaces_as_the_game_measures_them[electric-furnace]
 tests/test_own.py::test_furnaces_as_the_game_measures_them[steel-furnace]
+tests/test_own.py::test_more_from_modules_and_machines_is_what_the_game_measures
 tests/test_own.py::test_quality_as_the_game_measures_it
 tests/test_own.py::test_several_products_as_the_game_measures_them
-tests/test_own.py::test_more_from_modules_and_machines_is_what_the_game_measures
 tests/test_own_chests.py::test_the_game_agrees_about_chests_and_robots
 tests/test_planets.py::test_recipe_of_vulcanus_runs_in_factorio
 tests/test_recipe_facts.py::test_quality_modules_work_in_factorio
 tests/test_review.py::test_a_product_that_cannot_leave_is_no_production
 tests/test_review.py::test_entries_in_the_corner
 tests/test_review.py::test_modules_that_use_one_lane_do_not_share_more_than_half_a_belt
+tests/test_silo.py::test_silos_make_the_planned_parts_in_factorio
 tests/test_spoil.py::test_a_spoiling_factory_runs_again_after_a_standstill[carbon-fiber-1.5]
 tests/test_spoil.py::test_a_spoiling_factory_runs_again_after_a_standstill[stack-inserter-0.5]
 tests/test_spoil.py::test_the_new_families_run_again_after_a_standstill[artificial-jellynut-soil-8.0]
@@ -35,3 +38,5 @@ tests/test_stop.py::test_oracle_ends_within_a_second_of_stop_and_removes_its_fol
 tests/test_studio.py::test_block_is_reported_as_too_big_when_its_own_beacon_plan_is
 tests/test_studio.py::test_factorio_oracle_real_simulation
 tests/test_studio.py::test_small_factory_reports_which_algorithm_worked
+tests/test_lab_chain.py::test_a_chain_of_labs_in_the_game
+tests/test_smelting.py::test_five_pasted_copies_work_in_the_game_and_come_back_after_a_cut

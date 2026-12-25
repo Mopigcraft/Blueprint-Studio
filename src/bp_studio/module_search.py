@@ -24,7 +24,7 @@ from bp_studio import judge
 from bp_studio.oracle import game_notes, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.balance import flows
 from bp_studio.pieces import Piece, make_piece
-from bp_studio.planner import DagSolution, solve_production_dag
+from bp_studio.planner import DagSolution, _short, solve_production_dag
 from bp_studio.rows_engine import _worker_explore_path
 from bp_studio.scoring import score_variant
 from bp_studio.search_state import (
@@ -577,8 +577,8 @@ class ModuleSearch(SearchBase):
             )
             for line in game_notes(rep):
                 sim.log(line)
-            real = {r["variant_id"]: round(r["real_items_per_sec"] * sim.copies / pair, 3) for r in rep["results"]}
-            if sim.stop_requested or any(judge.reaches(rate, cfg.target_items_per_sec) for rate in real.values()):
+            real = {r["variant_id"]: _short(r["real_items_per_sec"] * sim.copies / pair) for r in rep["results"]}
+            if sim.stop_requested or any(judge.reaches(rate, cfg.target_items_per_sec, cfg.target_recipe) for rate in real.values()):
                 break
             if rep["results"] and all("before_standstill_per_sec" in r for r in rep["results"]):
                 break  # all of them failed after a standstill: a longer run-up does not help with that
@@ -591,7 +591,7 @@ class ModuleSearch(SearchBase):
             if judge.alone() and v.variant_id not in real:
                 continue  # not known to the simulator: not a test
             rate = real.get(v.variant_id, 0.0)
-            sim.note_test(v.area, rate, min(target, v.items_per_sec), judge.reaches(rate, min(target, v.items_per_sec)))
+            sim.note_test(v.area, rate, min(target, v.items_per_sec), judge.reaches(rate, min(target, v.items_per_sec), cfg.target_recipe))
         options: list[tuple[int, BlueprintVariant, int]] = []  # area, puzzle, number of modules
         for v in tried:
             rate = real.get(v.variant_id, 0.0)
@@ -599,14 +599,14 @@ class ModuleSearch(SearchBase):
             if count > 1 and rate > 0:
                 # Every module works on its own: leave out the ones that are not needed, add some for a small shortfall
                 count = max(1, math.ceil(sim.copies * target / rate - 0.02 * sim.copies))
-            if judge.reaches(rate, min(target, v.items_per_sec)) or (sim.copies >= MIN_COPIES_TO_ADD and rate >= 0.75 * target):
+            if judge.reaches(rate, min(target, v.items_per_sec), cfg.target_recipe) or (sim.copies >= MIN_COPIES_TO_ADD and rate >= 0.75 * target):
                 module = sim.module_of[v.variant_id]
                 options.append((module.area * count, v, count))
         ok = None
         if options:
             _, ok, count = min(options, key=lambda o: o[0])
             if count != sim.copies:
-                rate = round(real[ok.variant_id] * count / sim.copies, 3)
+                rate = _short(real[ok.variant_id] * count / sim.copies)
                 sim.log(f"{count} modules instead of {sim.copies}: they make {rate}/s in {judge.place()}.")
                 module = sim.module_of[ok.variant_id]
                 if count < sim.copies:  # the plan was too careful; belts have to carry the real amount

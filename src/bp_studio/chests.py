@@ -11,6 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
+from bp_studio import own_machines
 from bp_studio.catalog import FUEL_ITEM, MACHINES, RECIPES, fuel_per_sec, get_recipe
 from bp_studio.pieces import tiles_of
 
@@ -108,6 +109,12 @@ def classify(raw: list[dict[str, Any]], es: list[Any], nxt: dict[int, list[int]]
         elif b in nxt:
             drops.append((a, b))
 
+    for i, tile in own_machines.spouts(es):  # a recycler puts things down by itself
+        if (j := at.get(tile)) in boxes:
+            fill[j].append(i)
+        elif j in nxt:
+            drops.append((i, j))
+
     def wanted(i: int, seen: set[int]) -> set[str]:
         """What is used of the things that get to this tile."""
         if i in seen:
@@ -144,7 +151,7 @@ def classify(raw: list[dict[str, Any]], es: list[Any], nxt: dict[int, list[int]]
     asked: dict[int, dict[str, int]] = {}
     for i, e in boxes.items():
         r = raw[e.source]
-        slots = min(int(r["bar"]) if r.get("bar") is not None else slots_of(e.name), slots_of(e.name))
+        slots = max(0, min(int(r["bar"]) if r.get("bar") is not None else slots_of(e.name), slots_of(e.name)))
         c = out[e.source] = Chest(e.name, slots)
         feeds, takers = fill.get(i), take.get(i)
         need: set[str] = set()

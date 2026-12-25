@@ -10,6 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from bp_studio import smelting
+from bp_studio.graph import production_graph
+from bp_studio.models import MachinePreferences, StudioConfig
+
 STATIC = Path(__file__).resolve().parents[1] / "src" / "bp_studio" / "static"
 LANGS = sorted(p.stem for p in (STATIC / "lang").glob("*.js"))
 
@@ -44,7 +48,7 @@ def _has(lang: str, *keys: str) -> None:
 
 
 def test_a_layout_below_its_goal_is_called_so() -> None:
-    code = _part("app.js", "what a layout makes") + """
+    code = _part("page.js", "what a layout makes") + """
 const rd = {target_items_per_sec: 5, variants: []};
 const v = (more) => ({variant_id: "a", items_per_sec: 5, ...more});
 const report = {...rd, oracle_report: {ok: true, results: [{variant_id: "a", real_items_per_sec: 3.15}]}};
@@ -78,7 +82,7 @@ def test_the_page_knows_what_is_made_on_aquilo() -> None:
     from bp_studio.catalog import RECIPES
     from bp_studio.planner import ONLY_FROM, planets_for
 
-    code = _part("app.js", "made on Aquilo") + """
+    code = _part("page.js", "made on Aquilo") + """
 const v = (recipe, ...inputs) => ({stages: [{recipe_name: recipe}], raw_inputs_per_sec: Object.fromEntries(inputs.map(x => [x, 1]))});
 console.log(JSON.stringify({recipes: AQUILO_RECIPES, fluids: AQUILO_FLUIDS, got: [
   onAquilo(v("cryogenic-science-pack")), onAquilo(v("lithium-plate", "lithium-brine")), onAquilo(v("electronic-circuit", "iron-plate"))]}));
@@ -134,10 +138,10 @@ console.log(JSON.stringify([desktop.slice(1), browser.slice(1)]));
 
 
 def test_a_rate_that_will_not_be_taken_is_noticed() -> None:
-    code = _part("app.js", "a rate that is not taken") + """
-console.log(JSON.stringify([["8", 1], ["2*3", 1], ["0", 1], ["abc", 1], ["100000", 1], ["3", 1 / 60], ["1", 1 / 60]].map(([x, u]) => rateRefused(x, u))));
+    code = _part("supplies.js", "a rate that is not taken") + """
+console.log(JSON.stringify([["8", 1], ["2*3", 1], ["0", 1], ["abc", 1], ["100000", 1], ["3", 1 / 60], ["1", 1 / 60], ["0.01", 1 / 60]].map(([x, u]) => rateRefused(x, u))));
 """
-    assert _node(code) == [False, False, True, True, True, False, True]
+    assert _node(code) == [False, False, True, True, True, False, False, True]
 
 
 TOUCH_WORDS = ["empty_1", "ml_legend", "tip_drawing_b"]
@@ -165,7 +169,7 @@ console.log(JSON.stringify([mouse, said()]));
 
 
 def test_a_phone_leaves_the_drawing_most_of_its_width() -> None:
-    code = _part("app.js", "the room beside a drawing") + """
+    code = _part("results.js", "the room beside a drawing") + """
 console.log(JSON.stringify([360 - 2 * sideRoom(360), sideRoom(1024), sideRoom(1440)]));
 """
     left, mid, wide = _node(code)
@@ -180,14 +184,15 @@ def test_on_a_phone_the_cards_scroll_and_the_copy_menu_is_not_cut() -> None:
 
 
 def test_the_four_answers_hold_only_what_they_say() -> None:
-    app = _read("app.js")
+    app = _read("gear.js")
     sets = re.search(r"const READY_SETS = (\{.*?\n\});", app, re.S)[1]
-    code = f"const READY_SETS = {sets};\n" + _part("app.js", "what the player has") + """
+    code = f"const READY_SETS = {sets};\n" + _part("gear.js", "what the player has") + """
 console.log(JSON.stringify(Object.fromEntries(Object.entries(HAVE).map(([k, h]) => [k, {gear: h.values || READY_SETS[h.set], rate: h.rate || null}]))));
 """
     have = _node(code)
     assert have["start"] == {"gear": ["none", "assembling-machine-1", "assembling-machine-1", "chemical-plant", "assembling-machine-1",
-                                      "transport-belt", "inserter", "small-electric-pole", "normal"], "rate": 1}
+                                      "transport-belt", "inserter", "small-electric-pole", "normal", "stone-furnace"], "rate": 1}
+    assert [have[k]["gear"][-1] for k in ("mid", "late", "space")] == ["steel-furnace", "electric-furnace", "electric-furnace"]
     space_age = {"foundry", "electromagnetic-plant", "cryogenic-plant", "turbo-transport-belt", "stack-inserter"}
     for key in ("start", "mid", "late"):
         assert not space_age & set(have[key]["gear"]), key
@@ -195,8 +200,30 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(HAVE).map(([k, h]) 
     assert {"foundry", "turbo-transport-belt", "stack-inserter"} <= set(have["space"]["gear"])
 
 
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_can_speak_of_furnaces(lang: str) -> None:
+    _has(lang, "furnace_lbl", "furnace_coal", "furnace_full", "furnace_more", "err_fuel")
+
+
+def test_the_page_translates_what_the_furnace_rows_say() -> None:
+    said = re.search(r"const fuel = /(.+?)/\.exec", _read("supplies.js"))[1]
+    cfg = StudioConfig(target_recipe="iron-plate", target_items_per_sec=240, belt_tier="transport-belt",
+                       machines=MachinePreferences(furnace="stone-furnace"))
+    with pytest.raises(ValueError) as refused:
+        smelting.rows_for(cfg)
+    assert re.match(said, str(refused.value))
+
+
+def test_the_diagram_shows_the_coal_of_the_furnaces() -> None:
+    cfg = StudioConfig(target_recipe="iron-plate", target_items_per_sec=10, machines=MachinePreferences(furnace="stone-furnace"))
+    v = smelting.rows_for(cfg)
+    assert v is not None
+    graph = production_graph(v)
+    assert {(e["item"], e["rate"]) for e in graph["edges"]} == {(k, round(r, 3)) for k, r in v.raw_inputs_per_sec.items()}
+
+
 def test_a_card_names_the_machine_and_belt_of_its_layout() -> None:
-    code = _part("app.js", "the gear of a layout") + """
+    code = _part("results.js", "the gear of a layout") + """
 const m = name => ({name, role: "primary", recipe: "x"});
 console.log(JSON.stringify(gearOf({entities: [m("assembling-machine-2"), m("assembling-machine-2"), m("foundry"),
   {name: "fast-underground-belt", role: "in_belt"}, {name: "fast-transport-belt", role: "in_belt"}]})));
@@ -210,7 +237,7 @@ def test_every_language_asks_what_the_player_has(lang: str) -> None:
 
 
 def test_a_result_is_held_to_the_goal_asked_for_not_to_a_rate_written_over_the_plan() -> None:
-    code = _part("app.js", "what a layout makes") + """
+    code = _part("page.js", "what a layout makes") + """
 const slow = {variant_id: "p", items_per_sec: 3.525, real_items_per_sec: 3.525};  // the engine writes the measured rate over the plan
 const rd = {target_items_per_sec: 5, variants: [slow]};
 const piece = {variant_id: "q", items_per_sec: 1, real_items_per_sec: 1, repeat: {most: 4}};
@@ -234,7 +261,7 @@ def test_the_note_names_the_column_and_the_block(lang: str) -> None:
 
 
 def test_a_tab_writes_only_the_settings_it_changed_itself() -> None:
-    code = _part("app.js", "settings of two tabs") + """
+    code = _part("settings.js", "settings of two tabs") + """
 const start = {rate: 8, gear_sets: {}, mall: {mode: "line", products: []}};
 const other = {rate: 8, gear_sets: {Vulcanus: ["a"]}, mall: {mode: "line", products: ["x"]}};  // another tab wrote this
 const mine = {rate: 12, gear_sets: {}, mall: {mode: "mall", products: []}};
@@ -253,7 +280,7 @@ console.log(JSON.stringify([
 
 
 def test_a_saved_book_opens_on_the_block_that_was_shown() -> None:
-    code = _part("app.js", "the layout on screen") + """
+    code = _part("results.js", "the layout on screen") + """
 let activeVariantIdx = 2, activeSnap = null, activeStep = null, stepLayouts = {};
 const openedSave = {variants: ["one", "two", "three"]};
 const shownSim = () => openedSave;
@@ -262,11 +289,11 @@ activeVariantIdx = 7;  // an old save, or a number that no longer fits
 console.log(JSON.stringify([picked, activeLayout()]));
 """
     assert _node(code) == ["three", "one"]
-    assert "savedBlocks[s.id] || 0" in _read("app.js") and "save_blocks: savedBlocks" in _read("app.js")
+    assert "savedBlocks[s.id] || 0" in _read("saves.js") and "save_blocks: savedBlocks" in _read("settings.js")
 
 
 def test_the_test_copy_is_of_the_shown_layout() -> None:
-    code = _part("app.js", "where the test copy is made") + """
+    code = _part("saves.js", "where the test copy is made") + """
 const a = {entities: [1]}, b = {entities: [2]}, sim = {sim_id: "s", version: 4, variants: [a, b]};
 const save = {save: {id: "kept 1"}};
 console.log(JSON.stringify([
@@ -285,7 +312,7 @@ def test_a_save_that_fails_is_said() -> None:
     for lang in LANGS:
         _has(lang, "nosave_work", "nosave_settings", "nosave_change")
     assert 'id="saveWarn"' in _read("index.html")
-    part = _part("app.js", "a save that failed")
+    part = _part("settings.js", "a save that failed")
     code = """
 const box = {dataset: {}, firstElementChild: {}, parentElement: null, classes: new Set(),
   classList: {add: c => box.classes.add(c), remove: c => box.classes.delete(c)}, offsetWidth: 1};
@@ -346,7 +373,7 @@ console.warn = () => {};
 
 def test_a_too_slow_block_of_a_book_is_not_green() -> None:
     # 8/s from two copies, the game measured 3/s a copy and the plan of the layout got that number written over it
-    code = _part("app.js", "what a layout makes") + """
+    code = _part("page.js", "what a layout makes") + """
 const rd = {target_items_per_sec: 5, variants: [{variant_id: "a"}], book: [{variant_id: "a", total: 8, copies: 2}]};
 const v = real => ({variant_id: "a", items_per_sec: real, real_items_per_sec: real});
 console.log(JSON.stringify([goalOf(rd, v(3)), shortOf(rd, v(3)), shortOf(rd, v(3.95)), goalOf({...rd, book: null}, v(3))]));
@@ -355,7 +382,7 @@ console.log(JSON.stringify([goalOf(rd, v(3)), shortOf(rd, v(3)), shortOf(rd, v(3
 
 
 def test_the_question_waits_until_answered_and_the_answer_is_kept() -> None:
-    code = _part("app.js", "what the player has") + """
+    code = _part("gear.js", "what the player has") + """
 console.log(JSON.stringify([
   rateForHave("start", 8, undefined),  // a beginner: 1/s, the old rate remembered
   rateForHave("mid", 1, 8),            // the answer changed: the rate comes back
@@ -365,7 +392,7 @@ console.log(JSON.stringify([
 ]));
 """
     assert _node(code) == [{"rate": 1, "kept": 8}, {"rate": 8}, {"rate": 3}, {"rate": 17}, [True, True, False, False]]
-    app = _read("app.js")
+    app = _read("settings.js")
     for kept in ("have: PREFS.have", "have_rate: PREFS.have_rate", "panels_taken:", "ask: PREFS.welcome ? undefined : PREFS.ask"):
         assert kept in app, kept
     for lang in LANGS:
@@ -381,7 +408,7 @@ def test_a_phone_lying_down_and_a_small_tablet() -> None:
     phone = css.split("/* ---- Phones:")[1]
     assert re.search(r"\.split > \.btn:first-child \{[^}]*white-space: normal", phone)  # "Copied" is not cut
     assert re.search(r"\.notes \.planet-note p \{[^}]*max-height", phone)  # notes fold
-    code = _part("app.js", "the room beside a drawing") + """
+    code = _part("results.js", "the room beside a drawing") + """
 console.log(JSON.stringify([414 < NARROW_PX, 528 < NARROW_PX]));
 """
     assert _node(code) == [True, False]  # at 768 px the drawing is 528 wide and keeps the belt shares
@@ -400,11 +427,11 @@ mlGearBack(was);
 console.log(JSON.stringify([MALL.gear, MALL.built]));
 """
     assert _node(code) == [{"machine": "assembling-machine-2", "belt": "fast-transport-belt", "chest": "steel-chest"}, None]
-    assert "mall: mlGearNow()" in _read("app.js") and "mlGearBack(was.mall)" in _read("app.js")
+    assert "mall: mlGearNow()" in _read("gear.js") and "mlGearBack(was.mall)" in _read("gear.js")
 
 
 def test_two_tabs_that_change_different_fields_of_gear_keep_both() -> None:
-    code = _part("app.js", "settings of two tabs") + """
+    code = _part("settings.js", "settings of two tabs") + """
 const start = {gear: {belt: "a", arm: "a"}, sources: {iron: "auto", oil: "auto"}};
 const theirs = {gear: {belt: "b", arm: "a"}, sources: {iron: "ore", oil: "auto"}};  // the other tab wrote this
 const mine = {gear: {belt: "a", arm: "c"}, sources: {iron: "auto", oil: "pipe"}};
@@ -418,7 +445,35 @@ console.log(JSON.stringify([mergePrefs(start, mine, theirs), mergeWhole(mergePre
 
 def test_a_set_of_gear_picked_by_hand_renews_the_notes_about_it():
     """The notes about machines and quality modules stayed as they were for the gear before the click."""
-    app = _read("app.js")
+    app = "".join(_read(n) for n in ("page.js", "gear.js", "supplies.js", "search.js", "results.js", "settings.js", "saves.js", "app.js"))
     picked = app[app.index("function gearPicked("):app.index("function gearChanged(")]
     assert "refreshSupplyPreview(false)" in picked and "renderQualityNote()" in picked
     assert "onclick = () => useGear(" not in app and "onclick = () => useReady(" not in app
+
+
+def test_the_arrow_of_an_exit_on_the_left_points_out() -> None:
+    """The surplus of a Kovarex block leaves on the left; it was drawn as something the player has to bring."""
+    from bp_studio.models import StudioConfig
+    from bp_studio.module_search import whole_patterns
+    from bp_studio.server import _serialize_variant
+
+    ends = []
+    for recipe, rate in (("kovarex-enrichment-process", 0.1), ("coal-liquefaction", 60)):
+        cfg = StudioConfig(target_recipe=recipe, target_items_per_sec=rate, beacon_strategy="none")
+        v = _serialize_variant(whole_patterns(cfg)[0], cfg)
+        ends.append({"v": {k: v[k] for k in ("stages", "raw_inputs_per_sec", "byproducts_per_sec")}, "items": [*v["raw_inputs_per_sec"], "|".join(v["raw_inputs_per_sec"]), v["stages"][-1]["item_name"], *v["byproducts_per_sec"]]})
+    code = _part("canvas.js", "what leaves") + f"""
+const plain = {{raw_inputs_per_sec: {{nutrients: 1}}, stages: [{{item_name: "nutrients"}}]}};
+console.log(JSON.stringify([...{json.dumps(ends)}.map(b => b.items.map(i => leavesHere(b.v, i, true))),
+  [leavesHere(plain, "nutrients", true), leavesHere(plain, "nutrients", false), leavesHere({{}}, "x", true), leavesHere({{}}, "x", false)]]));
+"""
+    assert _node(code) == [[False, False, True], [False, False, False, True, True, True], [False, True, False, True]]
+
+
+def test_who_types_kovarex_finds_it() -> None:
+    """It is one more way to uranium-235, hidden behind that card: the search for its name showed an empty list."""
+    code = 'const recName = r => ({"kovarex": "Wzbogacanie", "uranium": "Uran-235"})[r.name] || r.name;\n' + _part("supplies.js", "product search") + """
+const R = [{name: "uranium", product: "uranium-235", display_name: "Uranium 235"}, {name: "kovarex", product: "uranium-235", display_name: "Kovarex Enrichment", main: "uranium"}];
+console.log(JSON.stringify(["kovarex", "wzbog", "uran", "", "iron"].map(q => namedWay(R[1], q, R))));
+"""
+    assert _node(code) == [True, True, False, False, False]

@@ -180,6 +180,7 @@ def equipment(answer: dict[str, Any]) -> dict[str, Any]:
             "selBelt": belt,
             "selInserter": inserter,
             "selPole": "auto_substation" if "substation" in on else best("medium-electric-pole", "small-electric-pole"),
+            "selFurnace": best("electric-furnace", "steel-furnace", "stone-furnace"),
         },
         "recipes": sorted(n for n in RECIPES if n in on),
         "bonus": {"hand": hand, "bulk": bulk, "belt": belt_stack},

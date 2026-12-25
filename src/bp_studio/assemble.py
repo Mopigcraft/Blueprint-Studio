@@ -18,13 +18,13 @@ import time
 from typing import Any
 
 from bp_studio.beacons import reaches
-from bp_studio.catalog import BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, PoleSpec, fuel_per_sec, get_fluidbox_ports, get_recipe, scaled_module_effects
+from bp_studio.catalog import STAYS, BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, PoleSpec, fuel_per_sec, get_fluidbox_ports, get_recipe, scaled_module_effects
 from bp_studio.flow import check_flow, check_fluids, one_lane_entries
 from bp_studio.oracle import LANES
 from bp_studio.layout import _count_beacons_per_machine, poles_for
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StageReport, StudioConfig, TileMode
 from bp_studio.pieces import UNDERGROUND_SPAN, VEC, Piece, Port, Tile, _Network, is_belt, is_pipe, rotate, step, tiles_of
-from bp_studio.planner import WASTE, DagSolution, estimate_power_mw
+from bp_studio.planner import WASTE, DagSolution, _short, estimate_power_mw
 from bp_studio.procs import run_stoppable
 from bp_studio.vlsi_bridge import RUST_BIN
 
@@ -304,7 +304,7 @@ class Assembler:
         kinds: dict[str, str] = {}
         for i, c in enumerate(list(self.owner)):
             p = self.turns[id(c)][0]
-            for ports, rates, into in ((p.inputs, c.needs, sinks), (p.outputs, {**c.extra, c.item: c.rate}, sources)):
+            for ports, rates, into in ((p.inputs, c.needs, sinks), (p.outputs, {i: r for i, r in {**c.extra, c.item: c.rate}.items() if i not in STAYS}, sources)):
                 count = defaultdict(int)
                 for q in ports:
                     count[q.item] += 1
@@ -616,7 +616,7 @@ def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution]
             r.exact_machines += other.exact_machines
             r.machine_count += other.machine_count
         r.stage_index = i + 1
-        r.required_per_sec, r.actual_per_sec = round(r.required_per_sec, 2), round(r.actual_per_sec, 2)
+        r.required_per_sec, r.actual_per_sec = (round(x, 2) if x >= 0.1 else _short(x) for x in (r.required_per_sec, r.actual_per_sec))
         r.machine_count = built[r.recipe_name, r.machine_name] or r.machine_count  # patterns may do with fewer than planned
         r.utilization_pct = round(min(100.0, r.exact_machines / max(1, r.machine_count) * 100.0), 1)
         stages.append(r)
@@ -653,7 +653,7 @@ def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution]
     return BlueprintVariant(
         variant_id=name, path_name=name, path_tagline=f"{sum(c.copies for c in cells)} cells, inputs on the left wall",
         strategy_tag="auto|cells|med|s4", entities=entities, tile_width=f.width, tile_height=f.height,
-        occupied_tiles=sum(e.width * e.height for e in f.entities), items_per_sec=round(cells[-1].rate * cells[-1].copies * share, 3),
+        occupied_tiles=sum(e.width * e.height for e in f.entities), items_per_sec=_short(cells[-1].rate * cells[-1].copies * share),
         power_mw=estimate_power_mw(f.entities, per_machine, cfg), beacons_avg=round(sum(per_machine) / max(1, len(per_machine)), 2),
         max_belt_load_pct=max((s.max_belt_load_pct for s in stages), default=0.0), stages=stages,
         raw_inputs_per_sec={i: r for i, r in raw.items() if i not in spare or i in (FUEL_ITEM, WASTE) or not left.get(i, True)},

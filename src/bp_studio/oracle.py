@@ -17,9 +17,10 @@ import tempfile
 import time
 from typing import Any
 
-from bp_studio.catalog import BELTS, MODULES, Research, get_recipe, research_of, spoil_ticks
+from bp_studio.catalog import SILO, SILO_CYCLE, STAYS, rocket_parts_required, BELTS, MODULES, Research, get_recipe, research_of, spoil_ticks
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
-from bp_studio.planner import WASTE
+from bp_studio.chance import one_throw
+from bp_studio.planner import WASTE, _short
 from bp_studio.procs import GAMES, remove_dir, run_stoppable
 
 UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
@@ -33,6 +34,8 @@ DEFAULT_FACTORIO_PATHS = [
 
 
 def find_factorio_exe() -> Path | None:
+    if os.environ.get("BP_STUDIO_NO_GAME"):  # everything is then told by the simulator (`mcp_server --no-game`)
+        return None
     env_p = os.environ.get("FACTORIO_EXE")
     if env_p and Path(env_p).is_file():
         return Path(env_p)
@@ -164,7 +167,8 @@ def _detect_io_ports(
                 outputs.append(end)
 
     # 2. Fallback: if add_io_signposts was False, detect outputs on East edge (x == tile_width - 1)
-    if not outputs:
+    # A silo's parts stay inside: belts on that edge are the factory's own, and a loader there would take from them
+    if not outputs and target_item not in STAYS:
         max_x = max((e.x for e in variant.entities if e.role in ("out_belt", "pipe")), default=variant.tile_width - 1)
         for (bx, by), ent in belt_at.items():
             if bx == max_x and ent.role == "out_belt" and (bx, by) not in used_out_tiles:
@@ -175,7 +179,7 @@ def _detect_io_ports(
 
 
 def _lua_escape(s: str) -> str:
-    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
 
 
 def _to_lua_value(val: Any) -> str:
@@ -272,8 +276,26 @@ local function uncounted(st)
   return found and sum or nil
 end
 
+-- A product that comes by chance is too rare to count: all products of the throw are counted, times its chance
+local function thrown(st, force, surf)
+  if not st.throw then return nil end
+  local sum = 0
+  for _, name in ipairs(st.throw) do sum = sum + get_prod_count(force, surf, name, "item") end
+  return sum * st.chance
+end
+
+-- A rocket silo: what it made is the rockets it has started (`products_finished`) and the parts of the next one
+local function in_silos(st)
+  if st.target_item ~= "rocket-part" then return nil end
+  local sum = 0
+  for _, rec in ipairs(st.machines) do
+    if rec.ent.valid and rec.ent.type == "rocket-silo" then sum = sum + rec.ent.products_finished * {rocket_parts_required()} + rec.ent.rocket_parts end
+  end
+  return sum
+end
+
 local function counted(st, force, surf)
-  return uncounted(st) or get_prod_count(force, surf, st.target_item, st.target_kind)
+  return in_silos(st) or thrown(st, force, surf) or uncounted(st) or get_prod_count(force, surf, st.target_item, st.target_kind)
 end
 
 local function status_name(st)
@@ -328,6 +350,8 @@ local function setup_all()
     local failed_names = {{}}
     local machines = {{}}
     local first_pole = nil
+    local primes = {{}}
+    local gates = {{}}  -- pumps that wait for their tank
 
     for _, e in ipairs(v.entities) do
       local cx = e.x + (e.width or 1) * 0.5
@@ -367,12 +391,40 @@ local function setup_all()
           ent.use_filters = true
           for i, name in ipairs(e.filters) do ent.set_filter(i, name) end
         end
+        for name, count in pairs(e.recipe and e.start or {{}}) do  -- what the player puts in by hand
+          local inside = ent.get_inventory(defines.inventory.crafter_input)
+          if inside then inside.insert({{name = name, count = count}}) end
+        end
+        if e.condition then  -- wired up after everything stands
+          gates[#gates + 1] = {{ent = ent, c = e.condition, x = e.x + e.condition.tank[1], y = e.y + e.condition.tank[2]}}
+        end
+        if e.start and ent.type == "storage-tank" then  -- poured in once by hand
+          for name, count in pairs(e.start) do ent.insert_fluid({{name = name, amount = count}}) end
+        elseif e.start and not e.recipe then  -- a loop that takes hours to fill: filled here during the first half of the run-up
+          for name, _ in pairs(e.start) do
+            for lane = 1, 2 do primes[#primes + 1] = {{ent = ent, lane = lane, name = name, prime = true}} end
+          end
+        end
+        if e.splitter then
+          if e.splitter.input_priority then ent.splitter_input_priority = e.splitter.input_priority end
+          if e.splitter.output_priority then ent.splitter_output_priority = e.splitter.output_priority end
+          if e.splitter.filter then ent.splitter_filter = {{name = e.splitter.filter}} end
+        end
         if e.role == "primary" then
           machines[#machines + 1] = {{ent = ent, x = e.x, y = e.y, recipe = e.recipe, samples = {{}}, short = {{}}}}
         elseif e.role == "pole" and not first_pole then
           first_pole = ent
         end
       end
+    end
+
+    for _, g in ipairs(gates) do
+      local tank = surf.find_entities_filtered({{position = {{g.x + 0.5, g.y + 0.5}}, name = "storage-tank"}})[1]
+      local red = defines.wire_connector_id.circuit_red
+      tank.get_wire_connector(red, true).connect_to(g.ent.get_wire_connector(red, true), false)
+      local rule = g.ent.get_or_create_control_behavior()
+      rule.circuit_enable_disable = true
+      rule.circuit_condition = {{first_signal = {{type = "fluid", name = g.c.fluid}}, comparator = ">", constant = g.c.above}}
     end
 
     -- Power injection: connect ONLY ONE infinite power source to the blueprint's own power grid!
@@ -504,7 +556,9 @@ local function setup_all()
       end
     end
 
+    for _, f in ipairs(primes) do lane_feeds[#lane_feeds + 1] = f end
     storage.state[idx] = {{
+      not_before = #primes > 0 and WARMUP_TICKS or 0,
       lane_feeds = lane_feeds,
       variant_id = v.variant_id,
       surface_name = sname,
@@ -518,6 +572,7 @@ local function setup_all()
       wants = v.wants,
       plan = v.plan or 0,
       window = v.window,
+      throw = v.throw, chance = v.chance,
       last = 0, good = 0, start = nil, done = false,
       c0 = 0,
       c1 = 0,
@@ -540,10 +595,18 @@ script.on_event(defines.events.on_tick, function(event)
 
   for _, st in ipairs(storage.state) do
     for _, f in ipairs(st.lane_feeds or {{}}) do
-      if f.ent.valid then
+      if f.ent.valid and not (f.prime and tick > WARMUP_TICKS / 2) then
         local line = f.ent.get_transport_line(f.lane)
         if line.can_insert_at_back() then line.insert_at_back({{name = f.name, count = 1}}) end
       end
+    end
+  end
+
+  -- A silo with a rocket ready waits to be told (or for a space platform that wants cargo): it is told at once
+  for _, st in ipairs(storage.state) do
+    for _, rec in ipairs(st.machines) do
+      local m = rec.ent
+      if m.valid and m.type == "rocket-silo" and m.rocket_silo_status == defines.rocket_silo_status.rocket_ready then m.launch_rocket() end
     end
   end
 
@@ -603,10 +666,9 @@ script.on_event(defines.events.on_tick, function(event)
     end
   end
 
-  if BLOCK_TICKS > 0 then
-    for _, st in ipairs(storage.state) do
-      if st.start and tick == st.start + MEASURE_TICKS then st.c1_first = counted(st, force, game.surfaces[st.surface_name]) end
-    end
+  -- at the end of its own window: a factory that warmed early would else be counted until the last one is done
+  for _, st in ipairs(storage.state) do
+    if st.start and tick == st.start + MEASURE_TICKS then st.c1_first = counted(st, force, game.surfaces[st.surface_name]) end
   end
 
   if tick % 60 == 0 then
@@ -618,7 +680,7 @@ script.on_event(defines.events.on_tick, function(event)
           st.good = (st.plan > 0 and (now - st.last) / (st.window / 60.0) >= st.plan * 0.97) and st.good + 1 or 0
           st.last = now
         end
-        if st.good >= 2 or tick >= WARMUP_TICKS then
+        if st.good >= 2 and tick >= st.not_before or tick >= WARMUP_TICKS then
           st.start = tick
           st.c0 = now
         end
@@ -635,6 +697,10 @@ script.on_event(defines.events.on_tick, function(event)
         local m = rec.ent
         if m.valid then
           local sn = status_name(m.status)
+          -- a silo crafts on while its rocket leaves, as long as the next one has not all its parts
+          if m.type == "rocket-silo" and (sn == "preparing_rocket_for_launch" or sn == "launching_rocket" or sn == "waiting_to_launch_rocket") then
+            sn = m.rocket_parts < {rocket_parts_required()} and m.is_crafting() and "working" or sn
+          end
           st.status_samples[sn] = (st.status_samples[sn] or 0) + 1
           rec.samples[sn] = (rec.samples[sn] or 0) + 1
           -- Name the ingredient a stalled machine is waiting for
@@ -659,12 +725,7 @@ script.on_event(defines.events.on_tick, function(event)
     storage.written = true
     local out = {{}}
     for _, st in ipairs(storage.state) do
-      local surf = game.surfaces[st.surface_name]
-      local c1 = 0
-      if surf then
-        c1 = uncounted(st) or get_prod_count(force, surf, st.target_item, st.target_kind)
-      end
-      if BLOCK_TICKS > 0 then c1 = st.c1_first end
+      local c1 = st.c1_first
       local produced = c1 - st.c0
       local real_ips = produced / (MEASURE_TICKS / 60.0)
 
@@ -776,10 +837,26 @@ def ticks_for_rate(items_per_sec: float) -> int:
     return int(min(36_000, max(3_600, 6_000 / max(0.01, items_per_sec))))
 
 
-def reaches_rate(real: float, needed: float) -> bool:
-    """Is the measured rate good enough? One or two items more or less in the measured time are only chance."""
+# A block with a loop gives its things in waves, one a minute, and its belts take long to settle: with 4 minutes of run-up a
+# good block of 0.318/s measured 0.204/s, and the search made it 1.6 times as big
+LOOP_WARMUP, LOOP_WINDOW = 108_000, 72_000
+
+
+def loop_times(variants: list[BlueprintVariant], warmup: int, measure: int) -> tuple[int, int]:
+    """The run-up and the window, longer when one of these layouts feeds itself."""
+    if any(e.start and e.recipe for v in variants for e in v.entities):
+        return max(warmup, LOOP_WARMUP), max(measure, LOOP_WINDOW)
+    return warmup, measure
+
+
+def reaches_rate(real: float, needed: float, recipe: str = "") -> bool:
+    """Is the measured rate good enough? One or two items more or less in the measured time are only chance.
+
+    `recipe`: needed where the product comes by chance (`chance.one_throw`). Its rate is counted from all the products, so
+    what is only chance is that much smaller too: without this 0.003/s passed for 0.005/s."""
     seconds = ticks_for_rate(needed) / 60.0
-    return real > 0 and real >= needed * 0.97 - 1.5 / seconds
+    one = one_throw(recipe) if recipe else None
+    return real > 0 and real >= needed * 0.97 - 1.5 * (one[1] if one else 1.0) / seconds
 
 
 def _from_the_left(v: BlueprintVariant, port: dict[str, Any]) -> bool:
@@ -818,7 +895,7 @@ def _way(v: BlueprintVariant, port: dict[str, Any], out: bool) -> tuple[int, int
 def _item_products(v: BlueprintVariant, target: str, kind: str) -> list[str]:
     """The items that have to come out of a factory: its product and what else its machines make."""
     fluids = {name for e in v.entities if e.recipe for name, _, k in get_recipe(e.recipe).results if k == "fluid"}
-    return [name for name in dict.fromkeys((*([target] if kind == "item" else []), *v.byproducts_per_sec)) if name not in fluids]
+    return [name for name in dict.fromkeys((*([target] if kind == "item" else []), *v.byproducts_per_sec)) if name not in fluids and name not in STAYS]
 
 
 def _delivered_rate(result: dict[str, Any], v: BlueprintVariant | None, target: str, seconds: float) -> tuple[float, list[str]]:
@@ -826,11 +903,16 @@ def _delivered_rate(result: dict[str, Any], v: BlueprintVariant | None, target: 
 
     Machines can go on for many minutes while a belt without an exit fills up, so made is not enough: it has to arrive.
     """
-    made = round(float(result.get("real_items_per_sec", 0.0)), 3)
+    made = _short(float(result.get("real_items_per_sec", 0.0)))
     out = result.get("delivered") or {}
     out = {k: n / seconds for k, n in out.items()} if isinstance(out, dict) else {}
-    if made and target in out and out[target] < made * ARRIVES:
-        made = round(out[target], 3)
+    one = one_throw(v.stages[-1].recipe_name) if v and v.stages else None
+    if one and target in out:  # did the products arrive: all of them together, as they are counted
+        arrived = sum(out.get(n, 0.0) for n in one[0]) * one[1]
+        if made and arrived < made * ARRIVES:
+            made = _short(arrived)
+    elif made and target in out and out[target] < made * ARRIVES:
+        made = _short(out[target])
     share = made / v.items_per_sec if v and v.items_per_sec else 0.0
     # spoilage comes out only when something has spoiled, so its exit is not judged by its amount
     blocked = [k for k, rate in (v.byproducts_per_sec if v else {}).items() if k != "spoilage" and k in out and out[k] < rate * share * 0.5]
@@ -923,9 +1005,13 @@ def _verify_once(
     halfway and the rate is measured again afterwards (`after_standstill_per_sec`, what arrived, and `spoilage_in_product`).
     """
     t0 = time.perf_counter()
+    if any(e.name == SILO for v in variants for e in v.entities):
+        # rockets start in turns: ten of them, so that the moment the count begins does not decide the result
+        measure_ticks = max(measure_ticks, 10 * max(SILO_CYCLE.values()))
     # Belts, machine buffers and inserter hands must fill up first; a shorter run understates the output.
     # 4 in-game minutes settle a small factory, one with dozens of machines needs about 20.
     warmup_ticks = warmup or (14_400 if max((sum(1 for e in v.entities if e.recipe) for v in variants), default=0) <= 18 else 72_000)
+    warmup_ticks, measure_ticks = loop_times(variants, warmup_ticks, measure_ticks)
     exe = find_factorio_exe()
     if exe is None:
         return {
@@ -995,12 +1081,17 @@ def _verify_once(
                 "io_type": e.io_type,
                 "role": e.role,
                 "filters": e.filters,
+                "splitter": e.splitter,
+                "start": e.start or None,
+                "condition": e.condition,
             }
             for e in v.entities
             if e.name != "display-panel"
         ]
+        one = one_throw(c.target_recipe)
         payload.append(
             {
+                **({"throw": one[0], "chance": one[1]} if one else {}),
                 "variant_id": v.variant_id,
                 "tile_width": v.tile_width,
                 "tile_height": v.tile_height,
@@ -1012,7 +1103,7 @@ def _verify_once(
                 "outputs": outs,
                 "wants": _item_products(v, target_item, target_kind),
                 "plan": v.items_per_sec,
-                "window": _window(v.items_per_sec, fast),
+                "window": _window(v.items_per_sec / (one[1] if one else 1.0), fast),
                 "conditions": surface_for(v),
             }
         )
@@ -1109,6 +1200,7 @@ def _verify_once(
                     "status_breakdown": r.get("status_breakdown", {}),
                     "warm_ticks": r.get("warm_ticks"),
                     "blocked": blocked,
+                    "delivered": r.get("delivered") or {},  # items that came out in the measured time, by name
                     **({"better_quality_per_sec": round(r["better_quality"] / (measure_ticks / 60.0), 3)} if r.get("better_quality") else {}),
                     "failed_placements": int(r.get("failed_placements", 0)),
                     "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],

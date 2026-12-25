@@ -1,5 +1,44 @@
 # Changelog
 
+## [1.4.0]
+This version is for new players, and it goes all the way to the rocket.
+
+**Furnaces** (iron plates, copper plates, steel plates, stone bricks)
+- Pick stone, steel or electric furnaces. You get full rows that stand one under another: paste the same row below for more.
+- Coal comes in once, at the top left, and runs through every row. One yellow belt of coal feeds 27 rows of stone furnaces.
+- Every furnace and product was built in the game as 1 and as 5 pasted rows, and stopped and started again: 5 rows of stone furnaces make 37.57 iron plates/s, planned 37.5.
+- Rows are always full, so you can get more than you asked for. The page says how much.
+
+**Uranium**
+- **Kovarex enrichment that feeds itself.** Only uranium-238 comes in, uranium-235 goes round inside, and only the surplus leaves. You put 80 uranium-235 into every centrifuge by hand, once; the page and the blueprint say so. Asked for 1/s, the game made 0.992/s.
+- Uranium processing with both products on their own belts, nuclear fuel, and reprocessing of used fuel cells.
+- **Coal liquefaction** feeds itself with heavy oil in the same way: fill the tank once.
+
+**Rocket silo**
+- From ready ingredients, or a whole factory from plates. The rate is rocket parts; a rocket takes 50.
+- The plan knows that a launch takes time: one normal silo makes at most about 1.86 parts/s, whatever beacons you add.
+- With beacons, 1 part/s from plates came out at 1.03 to 1.04/s in the game, 3/s at 3.03/s. Rockets have to be launched, or the silo stops. Cargo is not handled.
+
+**The page**
+- **A link to your settings:** one button copies it, and whoever opens it gets the same settings. Nothing starts by itself.
+- **Report a problem:** opens a filled-in issue on GitHub. You read it and send it yourself, the page sends nothing.
+- **From FactorioLab:** paste its CSV and pick one product; rate, machine, belt and modules are filled in. This was made from FactorioLab's own code and not yet tried on many real files, so tell me if yours is not read.
+
+**Your own blueprint**
+- It also reads recyclers, labs, biolabs, crushers and Kovarex loops: 2029 of the same 3367 blueprints instead of 1880. Crushers were not checked in the game.
+- The count is **not** more exact than in 1.3: in a newly drawn sample 35 of 51 are within 5% of the game. Check the result before you build a lot of it.
+- A filter with a thing from a mod is refused now, because the game does not place that part.
+
+**Smaller things**
+- Utility science with beacons takes about 895 tiles on average instead of 1040.
+- Very small rates can be asked for (down to 0.0005/s), as uranium needs them.
+- For AI agents: an MCP server, so that Claude and others can plan, design and check blueprints on your computer (only from the code, see `docs/mcp.md`).
+
+**Not there yet**
+- Silos in your own blueprint, and cargo for rockets.
+- A big rocket factory without beacons varies a lot in size: the same 1 part/s gave 3355 to 5698 tiles. Let it search longer, or allow beacons.
+- Things that hatch (biolabs, productivity module 3), loops that raise quality, space platforms.
+
 ## [1.3.0]
 This version is about blueprints you already have.
 

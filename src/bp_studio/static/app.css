@@ -118,6 +118,7 @@
   @keyframes flow { to { stroke-dashoffset: -18; } }
   .calm .cogs .cog, .calm .cogs .flow { animation: none; }
   #emptyHint b { font-size: 20px; font-weight: 600; color: var(--text); }
+  #emptyHint .planet-note { max-width: 560px; justify-self: center; text-align: left; }
   #noResult { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(560px, calc(100% - 48px)); display: grid; gap: 8px; padding: 20px 22px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--danger) 55%, var(--line)); border-left: 4px solid var(--danger); border-radius: 8px; animation: rise var(--calm) var(--soft); }
   #noResult b { font-size: 18px; color: var(--text); }
   #noResult span { color: var(--muted); }
@@ -414,6 +415,7 @@
   .planet-note p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; padding: 8px 12px; font-size: 13px;
     background: color-mix(in srgb, var(--warn) 7%, var(--ground)); border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--line)); border-radius: 8px; }
   .planet-note.quiet p { background: var(--ground); border-color: var(--line); }  /* good to know, nothing to repair */
+  .furnace-field { padding-top: 2px; }
   .planet-note .btn { white-space: normal; text-align: left; padding: 6px 12px; }
   .btn.warn-mark { border-color: var(--warn); }
   .notes { padding: 0 12px; flex: none; }
@@ -1003,3 +1005,28 @@
 .ws-bar i { display: block; height: 100%; width: 3%; background: var(--accent); border-radius: 3px; transition: width .45s ease; }
 .ws-note { color: var(--muted) !important; font-size: 13px; }
 html.calm .ws-bar i { transition: none; }
+
+/* A link to the settings (share.js) and the window of a report (report.js) */
+  .link-note { bottom: 120px; border-color: var(--accent); flex-wrap: wrap; }
+  .link-note > span { flex: 1 1 260px; }
+  .link-note > [hidden], #rpBlueprintRow[hidden] { display: none; }
+  .link-note input { flex: 1 1 100%; min-width: 0; }
+  body.mode-mall #btnShare { display: none; }
+  #rpText { height: min(42dvh, 340px); resize: vertical; }
+  .rp-about { display: block; margin: 0; }
+  #btnReportNone { justify-self: center; }
+  /* A list from FactorioLab (factoriolab.js) */
+  .flab-open { justify-self: start; }
+  .flab-text { width: 100%; box-sizing: border-box; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .flab-result { display: grid; gap: 12px; animation: rise .24s ease-out; }
+  .flab-result[hidden], .flab-result [hidden], #labSaid:empty { display: none; }
+  .flab-ask { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 8px; }
+  .flab-list { display: grid; gap: 4px; max-height: 34vh; overflow-y: auto; }
+  .flab-row { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; animation: rise .24s ease-out backwards; transition: border-color .18s, background-color .18s; }
+  .flab-row:hover { border-color: var(--muted); }
+  .flab-row:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .flab-row small { margin-left: auto; color: var(--muted); text-align: right; }
+  .flab-others { margin: 6px 0 0; padding-left: 18px; max-height: 20vh; overflow-y: auto; color: var(--muted); font-size: 13px; }
+  .flab-others b { color: var(--text); font-weight: 600; }
+  html.calm .flab-result, html.calm .flab-row { animation: none; transition: none; }
+  @media (prefers-reduced-motion: reduce) { .flab-result, .flab-row { animation: none; transition: none; } }

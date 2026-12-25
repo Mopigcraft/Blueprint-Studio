@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from bp_studio.catalog import RECIPES
 from bp_studio import own, own_params, rivals
 
 RAW = {
@@ -34,7 +35,7 @@ def test_a_parameter_is_asked_for_with_what_the_machine_can_make() -> None:
 def test_answers_are_written_in_with_their_ingredients() -> None:
     o = own.read_one(RAW, answers={"parameter-0": "electronic-circuit"})
     assert o.rival.product == "electronic-circuit" and "parameter" not in json.dumps(o.bp)
-    first = rivals.RECIPES["electronic-circuit"].ingredients[0][0]
+    first = RECIPES["electronic-circuit"].ingredients[0][0]
     assert next(e for e in o.entities if e.role == "inserter").filters == [first]  # the filter nobody answered is gone
     assert RAW["entities"][0]["recipe"] == "parameter-0"
     assert own_params.options({"no-such-machine"}) == []

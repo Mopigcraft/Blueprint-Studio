@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from bp_studio import own as own_
-from bp_studio import simulator
+from bp_studio import own_machines, simulator
 from bp_studio.beacons import reaches
-from bp_studio.catalog import BEACON_POWER_KW, INSERTERS, MACHINES, ALL_POLES as POLES, fuel_per_sec, get_fluidbox_ports, get_recipe, pole_reach, BEACON_EFF
+from bp_studio.catalog import BEACON_POWER_KW, INSERTERS, MACHINES, READ_ONLY, ALL_POLES as POLES, fuel_per_sec, get_fluidbox_ports, get_recipe, pole_reach, BEACON_EFF
 from bp_studio.models import QualityTier
 from bp_studio.procs import Stopped
 from bp_studio.rivals import _size
@@ -633,8 +633,8 @@ def power_mw(entities: list[own_.OwnEntity]) -> float:
     beacons = [e for e in entities if e.name == "beacon"]
     total = 0.0
     for e in entities:
-        if e.recipe and e.name in MACHINES:
-            kw = MACHINES[e.name].power_kw
+        if e.recipe and (e.name in MACHINES or e.name in READ_ONLY):
+            kw = own_machines.machine_spec(e.name).power_kw
             if fuel_per_sec(e.name, kw):
                 continue  # it burns food, not electricity
             extra = sum(simulator.module_effects(m, q)[2] * c for m, q, c in simulator.modules_of(e))

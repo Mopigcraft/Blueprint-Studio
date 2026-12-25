@@ -103,23 +103,10 @@ def _config_fingerprint(cfg: StudioConfig, objective: str) -> str:
     import hashlib
     import json as _json
 
-    key = {
-        "recipe": cfg.target_recipe,
-        "rate": round(cfg.target_items_per_sec, 3),
-        "supply": cfg.supply.model_dump(),
-        "machines": cfg.machines.model_dump(),
-        "mod": cfg.module_preset.value,
-        "q": cfg.quality.value,
-        "belt": cfg.belt_tier,
-        "ins": cfg.inserter_tier,
-        "pole": cfg.pole_type,
-        "weave": cfg.allow_belt_weaving,
-        "obj": objective,
-    }
-    if cfg.headroom != 1.0:
-        key["headroom"] = cfg.headroom
-    if cfg.speed_recipes:
-        key["speed"] = sorted(cfg.speed_recipes)
+    # Everything the player can set, so a layout never comes back in a search that forbids it (beacons, long arms). Only
+    # what changes the time and not the layout is left out
+    key = {**cfg.model_dump(mode="json", exclude={"cpu_workers", "time_limit_sec"}), "obj": objective}
+    key["speed_recipes"] = sorted(key["speed_recipes"])
     return hashlib.sha1(_json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 

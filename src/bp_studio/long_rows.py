@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from itertools import product
+from heapq import heappop, heappush
 import math
 import time
 
@@ -117,6 +117,22 @@ def proven_rows(
     return good
 
 
+def _smallest_first(ways: list[list[Rows]]) -> Iterator[tuple[Rows, ...]]:
+    """One of each list, the combination that takes the least room first. One at a time: 12 products have up to nine
+    million combinations, and sorting them all took a minute and over a gigabyte."""
+    ways = [sorted(w, key=lambda r: r.space) for w in ways]
+    start = (0,) * len(ways)
+    heap, seen = [(sum(w[0].space for w in ways), start)], {start}
+    while heap:
+        space, at = heappop(heap)
+        yield tuple(w[i] for w, i in zip(ways, at))
+        for k, (w, i) in enumerate(zip(ways, at)):
+            after = (*at[:k], i + 1, *at[k + 1:])
+            if i + 1 < len(w) and after not in seen:
+                seen.add(after)
+                heappush(heap, (space - w[i].space + w[i + 1].space, after))
+
+
 class LongRows:
     """Chooses the rows, then makes the factory smaller for as long as it is asked to."""
 
@@ -146,7 +162,10 @@ class LongRows:
         if missing:
             self.why = f"no rows for {', '.join(missing)}"
             return False
-        for combo in sorted(product(*ways), key=lambda rows: sum(r.space for r in rows)):
+        for combo in _smallest_first(ways):
+            if self.stop():
+                self.why = "stopped"
+                return False
             if sum(r.copies for r in combo) > MAX_PIECES:
                 continue
             try:

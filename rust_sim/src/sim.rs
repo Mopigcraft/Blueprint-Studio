@@ -27,7 +27,17 @@ impl Default for Rules {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]  // a program older than the description must say so, not answer without it
 pub struct Spec {
+    /// read only by the Python side
+    #[serde(default, rename = "plan")] _plan: serde::de::IgnoredAny,
+    #[serde(default, rename = "kind")] _kind: serde::de::IgnoredAny,
+    #[serde(default, rename = "byproducts")] _byproducts: serde::de::IgnoredAny,
+    #[serde(default, rename = "throw")] _throw: serde::de::IgnoredAny,
+    #[serde(default, rename = "recipes")] _recipes: serde::de::IgnoredAny,
+    /// pumps that run only while the pipes behind them hold enough
+    #[serde(default)]
+    gates: Vec<GateIn>,
     machines: Vec<MachineIn>,
     arms: Vec<ArmIn>,
     belts: Vec<BeltIn>,
@@ -56,29 +66,53 @@ pub struct Spec {
     recovery: u32,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct FuelIn { item: String, each: f64 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct MachineIn { x: i32, y: i32, w: i32, h: i32, speed: f64, energy: f64, prod: f64, needs: Vec<(String, f64)>, makes: Vec<(String, f64)>, #[serde(default)] drinks: Vec<(Vec<usize>, f64)>, #[serde(default)] pours: Vec<(Vec<usize>, f64)>,
     /// how much of each of `pours` the bonus of productivity does not give: a fluid that only went through
-    #[serde(default)] back: Vec<f64>, gives: Option<f64>, #[serde(default)] fuel: Option<FuelIn> }
+    #[serde(default)] back: Vec<f64>, gives: Option<f64>,
+    /// how much of each of `makes` the bonus does not give: the uranium that only went round (as `back` for fluids)
+    #[serde(default)] kept: Vec<f64>,
+    /// how much of each of `needs` lies in the machine at the start
+    #[serde(default)] start: Vec<u32>, #[serde(default)] fuel: Option<FuelIn>,
+    /// a rocket silo: parts for one rocket, ticks from one rocket to the next, ticks until it is shut after a start
+    #[serde(default)] rocket: Option<(f64, f64, f64)>,
+    /// arms take what it has been given (a lab hands packs to the next one)
+    #[serde(default)] shares: bool }
 /// A chest. `holds` is always there (robots or the player fill it), `wants` comes from the chests that offer the thing,
 /// and with `away` robots carry off everything that is not in `keep`: an exit.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ChestIn { x: i32, y: i32, slots: u32, #[serde(default)] holds: Vec<(String, u32)>, #[serde(default)] wants: Vec<(String, u32)>,
     #[serde(default)] offers: Vec<String>, #[serde(default)] away: bool, #[serde(default)] keep: Vec<String> }
 #[derive(Deserialize)]
-struct NetIn { volume: f64, source: bool, sink: bool }
+#[serde(deny_unknown_fields)]
+struct NetIn { volume: f64, source: bool, sink: bool, /** poured in once by hand */ #[serde(default)] start: f64 }
+/// Moves up to `rate` a tick from one network to another while the first holds more than `above`.
 #[derive(Deserialize)]
-struct ArmIn { x: i32, y: i32, dir: usize, reach: i32, turn: f64, stretch: f64, hand: u32, stack: u32, full: bool, #[serde(default)] filters: Vec<String> }
+#[serde(deny_unknown_fields)]
+struct GateIn { from: usize, to: usize, above: f64, rate: f64 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArmIn { x: i32, y: i32, dir: usize, reach: i32, turn: f64, stretch: f64, hand: u32, stack: u32, full: bool, #[serde(default)] filters: Vec<String>,
+    /// a recycler puts things down by itself, on the near lane: which lane
+    #[serde(default)] lane: Option<usize> }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BeltIn { x: i32, y: i32, w: i32, h: i32, dir: usize, kind: String, enter: bool, speed: i32, span: i32, name: String,
     /// splitters: the side taken from first and the side given to first (0: the tile further north or west), and the thing
     /// that goes to that second side only, everything else to the other one
     #[serde(default)] prio_in: Option<usize>, #[serde(default)] prio_out: Option<usize>, #[serde(default)] filter: Option<String> }
 #[derive(Deserialize)]
-struct FeedIn { x: i32, y: i32, item: String, lane: usize }
+#[serde(deny_unknown_fields)]
+struct FeedIn { x: i32, y: i32, item: String, lane: usize, /** stops after so many ticks; 0: never */ #[serde(default)] until: u32 }
 #[derive(Deserialize)]
-struct ExitIn { x: i32, y: i32, way: (i32, i32), #[serde(default)] main: bool }
+#[serde(deny_unknown_fields)]
+struct ExitIn { x: i32, y: i32, way: (i32, i32), #[serde(default)] main: bool,
+    /// what is taken away here; anything else stays on the belt. Empty: everything
+    #[serde(default)] takes: Vec<String> }
 
 #[derive(Serialize)]
 pub struct Report {
@@ -115,7 +149,7 @@ type Item = u16;
 struct Thing { at: i32, item: Item, n: u32, id: u32, moved: i32, dies: f64 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Next { End, /** true: the product leaves here */ Out(bool), Lane(usize, i32), Split(usize) }
+enum Next { End, /** which of `doors` it leaves by */ Out(usize), Lane(usize, i32), Split(usize) }
 
 /// One lane of a splitter: where its two halves lead, and whose turn it is. `lanes`: that lane of both halves, which are
 /// served in turn, so that two full belts that share one way out each get half of it.
@@ -129,6 +163,13 @@ impl Lane {
     /// Is there room for a thing at `at`? A whole gap ahead; behind it `press` is enough, the next one then waits
     fn room(&self, at: i32, press: i32) -> bool {
         self.things.iter().all(|t| if t.at >= at { t.at - at >= GAP } else { at - t.at >= press })
+    }
+    /// Where a thing from the side goes: a whole gap from the one behind when the gap in front allows it. Else that one
+    /// would wait for it, and two half full lanes that join on one would not fill it (measured: they fill it in the game)
+    fn spaced(&self, at: i32) -> i32 {
+        let Some(behind) = self.things.iter().find(|t| t.at < at) else { return at };
+        let most = self.things.iter().rev().find(|t| t.at >= at).map_or(i32::MAX, |t| t.at - GAP);
+        (behind.at + GAP).min(most).max(at)
     }
     fn put(&mut self, t: Thing) {
         let i = self.things.iter().position(|o| o.at < t.at).unwrap_or(self.things.len());
@@ -150,7 +191,22 @@ struct Fuel { item: Item, each: f64, n: u32, dies: f64, left: f64 }
 #[derive(Default)]
 struct Rot { have: Vec<f64>, made: Vec<f64>, stuck: Vec<u32>, waste: u32, burnt: u32, held: bool, part: f64 }
 
-struct Machine { rot: Rot, fuel: Option<Fuel>, drinks: Vec<Tank>, pours: Vec<Tank>, ticks: f64, prod: f64, needs: Vec<(Item, u32)>, makes: Vec<(Item, f64)>, room: Vec<f64>, have: Vec<u32>, made: Vec<f64>, limit: u32, left: f64, busy: bool, bonus: f64, crafts: f64, worked: u32 }
+/// Parts stay in the silo and it works on while a rocket leaves, up to the parts of the next one. `ready`: when that one
+/// can start, known once it is full.
+struct Rocket { need: f64, cycle: f64, closed: f64, parts: f64, last: f64, ready: Option<f64> }
+
+impl Rocket {
+    fn launch(&mut self, now: f64) {
+        if self.parts < self.need { return }
+        let since = now - self.last;
+        // full while the doors are closing: a moment more is lost (see `catalog.silo_rate`)
+        let wait = if since <= self.cycle { self.cycle } else if since < self.closed { (since * 1.05).min(self.closed) } else { since };
+        let at = *self.ready.get_or_insert(self.last + wait);
+        if now >= at { self.parts -= self.need; self.last = now; self.ready = None }
+    }
+}
+
+struct Machine { shares: bool, rocket: Option<Rocket>, rot: Rot, fuel: Option<Fuel>, drinks: Vec<Tank>, pours: Vec<Tank>, ticks: f64, prod: f64, needs: Vec<(Item, u32)>, makes: Vec<(Item, f64)>, kept: Vec<f64>, room: Vec<f64>, have: Vec<u32>, made: Vec<f64>, limit: u32, left: f64, busy: bool, bonus: f64, crafts: f64, worked: u32 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum End { Nothing, Machine(usize), Belt([usize; 2]), Chest(usize) }
@@ -163,10 +219,11 @@ impl Chest {
     fn count(&self, item: Item) -> u32 { self.has.iter().find(|h| h.item == item).map_or(0, |h| h.n) }
     /// Does a robot carry this off?
     fn leaves(&self, item: Item) -> bool { self.away && !self.keep.contains(&item) }
-    /// How many more of this fit in its slots. What robots carry off takes no room.
+    /// How many more of this fit in its slots. What robots carry off takes no room, but it needs a slot to get in:
+    /// a chest filled up with what stays takes nothing more (measured in the game).
     fn room(&self, item: Item, stack: &[u32]) -> u32 {
-        if self.leaves(item) { return u32::MAX }
-        let used: u32 = self.has.iter().filter(|h| h.item != item).map(|h| h.n.div_ceil(stack[h.item as usize])).sum();
+        let used: u32 = self.has.iter().filter(|h| h.item != item && !self.leaves(h.item)).map(|h| h.n.div_ceil(stack[h.item as usize])).sum();
+        if self.leaves(item) { return if used < self.slots { u32::MAX } else { 0 } }
         (self.slots.saturating_sub(used) as u64 * stack[item as usize] as u64).min(u32::MAX as u64).saturating_sub(self.count(item) as u64) as u32
     }
     fn add(&mut self, item: Item, n: u32, dies: f64) {
@@ -203,10 +260,12 @@ impl Machine {
     /// A craft is over (`done`), or the bonus is full (`extra`), or both: its products, as far spoiled as the ingredients were on the whole.
     fn finish(&mut self, done: bool, extra: bool, now: f64, life: &[f64]) {
         let times = done as u32 as f64 + extra as u32 as f64;
+        if let Some(r) = &mut self.rocket { r.parts += times }
         for (k, (i, a)) in self.makes.iter().enumerate() {
+            if self.rocket.is_some() { break }
             let life = life[*i as usize];
             if life.is_finite() { self.rot.made[k] = mean(self.made[k], self.rot.made[k], a * times, now + life * (1.0 - self.rot.part)) }
-            self.made[k] += a * times;
+            self.made[k] += a * times - if extra { self.kept[k] } else { 0.0 };
         }
         for t in &mut self.pours { t.has += t.amount * times - if extra { t.back } else { 0.0 } }
     }
@@ -289,10 +348,10 @@ pub fn run(spec: &Spec, rules: &Rules) -> Report {
     World::new(spec, rules).go(spec)
 }
 
-struct World<'a> { turns: Vec<usize>, shares: Vec<bool>, chests: Vec<Chest>, stack: Vec<u32>, product: Item, lanes: Vec<Lane>, order: Vec<usize>, machines: Vec<Machine>, nets: Vec<Net>, names: Vec<String>, arms: Vec<Arm>, feeds: Vec<(usize, Item)>, splits: Vec<Split>, tally: HashMap<(usize, Item), u64>, trace: bool, out: HashMap<Item, u64>, counting: bool, now: f64, shut: bool, rots: bool, life: Vec<f64>, waste: Item, new_id: u32, rules: &'a Rules }
+struct World<'a> { doors: Vec<(bool, Vec<Item>)>, turns: Vec<usize>, shares: Vec<bool>, chests: Vec<Chest>, stack: Vec<u32>, product: Item, lanes: Vec<Lane>, order: Vec<usize>, machines: Vec<Machine>, nets: Vec<Net>, gates: &'a [GateIn], names: Vec<String>, arms: Vec<Arm>, feeds: Vec<(usize, Item, f64)>, splits: Vec<Split>, tally: HashMap<(usize, Item), u64>, trace: bool, out: HashMap<Item, u64>, counting: bool, now: f64, shut: bool, rots: bool, life: Vec<f64>, waste: Item, new_id: u32, rules: &'a Rules }
 
 impl<'a> World<'a> {
-    fn new(spec: &Spec, rules: &'a Rules) -> Self {
+    fn new(spec: &'a Spec, rules: &'a Rules) -> Self {
         let mut names: HashMap<String, Item> = HashMap::new();
         let mut id = |s: &str| { let n = names.len() as Item; *names.entry(s.to_string()).or_insert(n) };
         let waste = id("spoilage");
@@ -383,20 +442,23 @@ impl<'a> World<'a> {
                 beyond.entry(t).or_insert([half; 2])[lane] = half;
             }
         }
+        let mut doors: Vec<(bool, Vec<Item>)> = vec![];
         for x in &spec.exits {
+            let door = doors.len();
+            doors.push((x.main, x.takes.iter().map(|n| id(n)).collect()));
             if let Some(&t) = tile.get(&(x.x, x.y)) {
-                if DIRS[belt(t).dir] == x.way { for l in 0..2 { let l = beyond.get(&t).map_or(2 * t + l, |b| b[l]); lanes[l].next = Next::Out(x.main) } }
+                if DIRS[belt(t).dir] == x.way { for l in 0..2 { let l = beyond.get(&t).map_or(2 * t + l, |b| b[l]); lanes[l].next = Next::Out(door) } }
             }
         }
         let mut feeds = vec![];
         for f in &spec.feeds {
             if let Some(&t) = tile.get(&(f.x, f.y)) {
-                let item = id(&f.item);
-                if f.lane > 0 { feeds.push((2 * t + f.lane - 1, item)); continue }
+                let (item, until) = (id(&f.item), if f.until > 0 { f.until as f64 } else { f64::INFINITY });
+                if f.lane > 0 { feeds.push((2 * t + f.lane - 1, item, until)); continue }
                 // The loader stands behind the entry: things ride in from there, they do not appear under a hand at the first tile
                 for l in 2 * t..2 * t + 2 {
                     lanes.push(Lane { passed: 0, len: TILE, speed: lanes[l].speed, next: Next::Lane(l, 0), things: VecDeque::new() });
-                    feeds.push((lanes.len() - 1, item));
+                    feeds.push((lanes.len() - 1, item, until));
                 }
             }
         }
@@ -427,11 +489,14 @@ impl<'a> World<'a> {
             let limit = ((1.166 * 60.0 / ticks).ceil() as u32 + 1).clamp(2, 100);
             let tanks = |l: &Vec<(Vec<usize>, f64)>, back: &[f64]| l.iter().enumerate().map(|(k, (n, a))| Tank { nets: n.clone(), amount: *a, back: back.get(k).copied().unwrap_or(0.0), has: 0.0 }).collect();
             Machine {
+                rocket: m.rocket.map(|(need, cycle, closed)| Rocket { need, cycle, closed, parts: 0.0, last: -1e12, ready: None }),
                 rot: Rot { have: vec![f64::INFINITY; m.needs.len()], made: vec![f64::INFINITY; m.makes.len()], stuck: vec![0; m.needs.len()], ..Rot::default() },
                 fuel: m.fuel.as_ref().map(|f| Fuel { item: id(&f.item), each: f.each, n: 0, dies: f64::INFINITY, left: 0.0 }),
                 drinks: tanks(&m.drinks, &[]), pours: tanks(&m.pours, &m.back), ticks, prod: m.prod, needs: m.needs.iter().map(|(n, a)| (id(n), a.round() as u32)).collect(), makes: m.makes.iter().map(|(n, a)| (id(n), *a)).collect(),
                 room: m.makes.iter().map(|(n, a)| { let a = a.max(1.0); spec.stacks.get(n).map_or(a * limit as f64, |s| s.max(a) - a + 1e-9) }).collect(),
-                have: vec![0; m.needs.len()], made: vec![0.0; m.makes.len()], limit, left: 0.0, busy: false, bonus: 0.0, crafts: 0.0, worked: 0,
+                shares: m.shares,
+                kept: (0..m.makes.len()).map(|k| m.kept.get(k).copied().unwrap_or(0.0)).collect(),
+                have: (0..m.needs.len()).map(|k| m.start.get(k).copied().unwrap_or(0)).collect(), made: vec![0.0; m.makes.len()], limit, left: 0.0, busy: false, bonus: 0.0, crafts: 0.0, worked: 0,
             }
         }).collect();
         // ---- chests
@@ -460,6 +525,7 @@ impl<'a> World<'a> {
                 let turn = (belt(l[0] / 2).dir + 4 - (a.dir + 2) % 4) % 4;
                 lane = l[if turn == 1 { 0 } else { 1 }];
                 lay_at = match turn { 0 => 179, 2 => 77, _ => 128 };
+                if let Some(side) = a.lane { lane = l[side % 2]; lay_at = 128 }
                 if curve(l[0] / 2) { lay_at = lay_at * lanes[lane].len.min(295) / TILE }
             }
             let seen = |v: (i32, i32)| [(v.0 * dx + v.1 * dy) as f64, (v.1 * dx - v.0 * dy) as f64];
@@ -485,18 +551,18 @@ impl<'a> World<'a> {
         let stored: Vec<usize> = arms.iter().filter_map(|a| match (a.from, a.to) { (End::Machine(m), End::Chest(_)) => Some(m), _ => None }).collect();
         let shares = arms.iter().map(|a| match a.from { End::Machine(m) => stored.contains(&m), End::Chest(_) => true, _ => false }).collect();
         let turns = (0..arms.len()).collect();
-        let nets = spec.nets.iter().map(|n| Net { volume: n.volume, has: 0.0, source: n.source, sink: n.sink }).collect();
+        let nets = spec.nets.iter().map(|n| Net { volume: n.volume, has: n.start.min(n.volume), source: n.source, sink: n.sink }).collect();
         let mut list = vec![String::new(); names.len()];
         for (n, i) in names { list[i as usize] = n }
         let life: Vec<f64> = list.iter().map(|n| spec.life.get(n).copied().unwrap_or(f64::INFINITY)).collect();
         let stack = list.iter().map(|n| spec.stacks.get(n).map_or(50, |s| (*s as u32).max(1))).collect();
-        World { turns, shares, chests, stack, product, now: 0.0, shut: false, rots: !spec.life.is_empty(), life, waste, lanes, order, machines, nets, names: list, arms, feeds, splits, tally: HashMap::new(), trace: spec.trace, out: HashMap::new(), counting: false, new_id: 0, rules }
+        World { doors, turns, shares, chests, stack, product, now: 0.0, shut: false, rots: !spec.life.is_empty(), life, waste, lanes, order, machines, nets, gates: &spec.gates, names: list, arms, feeds, splits, tally: HashMap::new(), trace: spec.trace, out: HashMap::new(), counting: false, new_id: 0, rules }
     }
 
     fn enter(&mut self, to: Next, over: i32, t: Thing) -> bool {
         match to {
             Next::End | Next::Split(_) => false,
-            Next::Out(main) => { if main && self.shut { return false } if self.counting { *self.out.entry(t.item).or_insert(0) += t.n as u64 } true }
+            Next::Out(door) => { let (main, takes) = &self.doors[door]; if (*main && self.shut) || (!takes.is_empty() && !takes.contains(&t.item)) { return false } if self.counting { *self.out.entry(t.item).or_insert(0) += t.n as u64 } true }
             Next::Lane(n, at) => {
                 // from behind it closes up to the last thing; from the side it needs its own place
                 let (at, ok) = if at == 0 {
@@ -508,7 +574,8 @@ impl<'a> World<'a> {
                         Next::Lane(m, 0) => self.lanes[m].things.back().map_or(true, |t| self.lanes[n].len + t.at - at >= GAP),
                         _ => true,
                     };
-                    (at, clear && self.lanes[n].room(at, self.rules.press))
+                    let ok = clear && self.lanes[n].room(at, self.rules.press);
+                    (if ok { self.lanes[n].spaced(at) } else { at }, ok)
                 };
                 let moved = self.lanes[n].speed;
                 if ok { self.lanes[n].put(Thing { at, moved, ..t }) }
@@ -529,7 +596,8 @@ impl<'a> World<'a> {
             if first { self.splits[s].into = 1 - turn } else if second { self.splits[s].into = turn }
         }
         for k in 0..self.feeds.len() {
-            let (l, item) = self.feeds[k];
+            let (l, item, until) = self.feeds[k];
+            if self.now >= until { continue }
             let at = self.lanes[l].things.back().map_or(self.lanes[l].speed - 1, |t| (t.at - GAP).min(self.lanes[l].speed - 1));
             self.new_id += 1;
             if at >= 0 { self.lanes[l].things.push_back(Thing { at, item, n: 1, id: self.new_id, moved: 0, dies: self.now + self.life[item as usize] }) }
@@ -590,6 +658,7 @@ impl<'a> World<'a> {
     fn craft(&mut self) {
         for m in &mut self.machines {
             if self.rots { m.spoil(self.now) }
+            if let Some(r) = &mut m.rocket { r.launch(self.now) }
             let mut time = 1.0f64;
             let mut worked = false;
             while time > 1e-9 {
@@ -602,6 +671,7 @@ impl<'a> World<'a> {
                 }
                 if !m.busy {
                     let full = m.room.iter().zip(&m.made).any(|(room, have)| have.floor() >= *room);
+                    let full = full || m.rocket.as_ref().is_some_and(|r| r.parts >= r.need);
                     let full = full || m.pours.iter().any(|t| t.has >= t.amount * m.limit as f64);
                     if full || m.drinks.iter().any(|t| t.has < t.amount - 1e-6) || m.needs.iter().zip(&m.have).any(|((_, a), h)| h < a) { break }
                     if self.rots { m.rot.part = m.age(self.now, &self.life) }
@@ -660,6 +730,15 @@ impl<'a> World<'a> {
                     t.has -= go;
                 }
             }
+        }
+        for g in self.gates {
+            if self.nets[g.from].has <= g.above { continue }
+            let to = &self.nets[g.to];
+            let drains = to.sink && !shut;
+            let go = if drains { g.rate } else { g.rate.min(to.volume - to.has) };
+            let go = go.min(self.nets[g.from].has - g.above).max(0.0);
+            self.nets[g.from].has -= go;
+            if !drains { self.nets[g.to].has += go }
         }
         let mut lack = vec![0.0; self.nets.len()];
         let missing = |t: &Tank, limit: u32| (t.amount * limit as f64 - t.has).max(0.0) / t.nets.len().max(1) as f64;
@@ -742,6 +821,20 @@ impl<'a> World<'a> {
             a.n += take;
             if a.n >= most || !a.full { a.phase = Phase::Give }
             return;
+        }
+        if self.machines[m].shares {
+            for i in 0..self.machines[m].needs.len() {
+                let (item, have) = (self.machines[m].needs[i].0, self.machines[m].have[i]);
+                let a = &self.arms[k];
+                if have == 0 || !a.may(item) || (a.n > 0 && item != a.item) || !self.wanted(to, item) { continue }
+                let take = have.min(a.hand - a.n);
+                self.machines[m].have[i] -= take;
+                let a = &mut self.arms[k];
+                a.item = item;
+                a.n += take;
+                if a.n >= a.hand || !a.full { a.phase = Phase::Give }
+                return;
+            }
         }
         // the product comes first, then what spoiled
         let (a, waste) = (&self.arms[k], self.waste);
@@ -831,7 +924,8 @@ impl<'a> World<'a> {
         let hand = a.hand_at();
         let above = (hand[0] - reach).abs() <= rules.tile && hand[1].abs() <= rules.tile;
         let mut seen: Vec<(usize, usize, f64, f64, [f64; 2], u32)> = Vec::new();
-        for l in ls.into_iter().chain(a.beyond.into_iter().flatten()) {
+        // from a splitter an arm takes only what has crossed to the outputs of its side, never from the inputs (measured)
+        for l in a.beyond.unwrap_or(ls) {
             for (i, t) in self.lanes[l].things.iter().enumerate() {
                 let Some(at) = self.spot(k, l, t) else { continue };
                 if (a.n > 0 && t.item != a.item) || !a.may(t.item) || !self.wanted(to, t.item) { continue }

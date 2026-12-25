@@ -4,35 +4,67 @@ Blueprint Studio designs compact blueprints for **Factorio 2.1 with Space Age** 
 
 **Open it in your browser: [mopigcraft.github.io/Blueprint-Studio](https://mopigcraft.github.io/Blueprint-Studio/)**. Nothing to install: the whole program runs in the page, on your own processor (half of its threads at first, all of them if you like), and nothing is sent anywhere.
 
+## Where the project is
+
+| Works | Works partly | Not yet |
+|---|---|---|
+| Production lines and whole factories from ores or plates | Gleba: 21 recipes with things that spoil, not all of the planet | Things that hatch (biolabs, productivity module 3) |
+| Rows of furnaces that stack one under another | Your own blueprint: reads 2029 of 3367 tried (60%) | Quality loops, space platforms, trains |
+| Uranium: centrifuges, and Kovarex that feeds itself | Aquilo: layouts come without heat pipes, so they would freeze there | Cargo for rockets, silos in your own blueprint |
+| Rocket silo, from ready ingredients or from plates | Big rocket factories without beacons: the size varies a lot | |
+| Malls | | |
+| The simulator, and the whole program in the browser | | |
+
+The way so far and ahead: **1.0** lines and malls, **1.1** the whole program in the browser, **1.3** your own blueprints, **1.4** what a new player needs first (furnaces, uranium, the rocket silo), **2.0** an AI (Claude) plays the game to the end with these tools. 2.0 is a goal, with no date.
+
 It also **improves blueprints you already have**: paste one, see what it makes and what holds it back, then get the same rate on fewer tiles or more production in the same place. And it builds **malls**: rows of machines that keep chests of buildings full, from one list of products.
 
-![Blueprint Studio in the browser: green circuits at 45/s, 644 tiles, two belts in with iron on one lane and copper on the other, one belt out](screenshots/app.jpg)
+![Blueprint Studio: iron plates at 15/s in two rows of stone furnaces, measured in Factorio](screenshots/app.jpg)
 
-Green circuits at 45/s on 644 tiles: two belts in (iron on one lane, copper on the other), one out. The simulator in the browser says 46.63/s, and so does Factorio.
+## Examples
+Every one was run in Factorio; plan, measured rate and the blueprint to paste are in [examples/](examples/README.md).
 
-![Bioflux at 8/s on Gleba: 180 tiles, spoilage leaves on its own belt](screenshots/bioflux.jpg)
+| Example | Plan | Measured in Factorio |
+|---|---|---|
+| Furnace rows: 5 rows of stone furnaces, iron plates | 37.5/s | 37.57/s |
+| Kovarex enrichment that feeds itself | 0.1/s | 0.1/s |
+| Rocket silo with ready ingredients, rocket parts | 1/s | 1.852/s |
+| Rocket parts from plates, all in one factory | 1/s | 1.043/s |
+| Bioflux on Gleba | 10/s | 10/s |
+| Low density structure in foundries on Vulcanus | 5/s | 5.129/s |
+| Mall with 25 products | 25 chests full in 16 min | 25 chests full in 19.2 min |
+| Chemical science from plates, 135 machines | 2/s | 2.2/s |
+| Your own blueprint: green circuits with better parts | 45/s | 30/s before, 44.5/s after |
+| Green circuits | 30/s | 30/s |
 
-Bioflux at 8/s on 180 tiles: 8.33/s in the simulator and in Factorio, and 8.27/s after everything stood still until things rotted.
+![Five rows of stone furnaces one under another, coal comes in once at the top](screenshots/example-furnace-rows.jpg)
 
-<details><summary>The same layout as a full-size picture (Copy blueprint → Save picture)</summary>
+![Kovarex enrichment that feeds itself: only uranium-238 comes in](screenshots/example-kovarex.jpg)
 
-![Green circuits at 45/s with beacons: 28×23 tiles](screenshots/electronic-circuit-45s.png)
+![Rocket parts from plates, 39×24 tiles](screenshots/example-rocket-from-plates.jpg)
 
-</details>
+![Chemical science from plates, 133×38 tiles](screenshots/example-big-factory.jpg)
+
+![A mall with 25 products](screenshots/example-mall.jpg)
 
 > A weekend project that grew. AI helped write the code; the idea and hundreds of fixes and checks in the game are human work. Everything is open source.
 
 ## What it does
+- **Furnace rows**: iron plates, copper plates, steel plates and stone bricks in stone, steel or electric furnaces, as full rows that stand one under another; coal comes in once, at the top.
+- **Uranium**: ore into both kinds, nuclear fuel, reprocessing, and Kovarex enrichment that feeds itself after one fill by hand. Coal liquefaction works the same way.
+- **Rocket silo**: rocket parts from ready ingredients or from plates, with the time of the launches in the plan.
 - **Plans the whole production**: recipes, machines, modules, beacons, belt and inserter throughput, straight from the game data (`factorio-draftsman`).
 - **Searches for the smallest layout** at the rate you ask for, on many threads at once, with a live chart of the search. Stop it whenever you like.
 - **Checks every layout**: collisions, power, mixed fluids and the flow of each ingredient on both lanes of every belt. Then a simulator of the game works it through tick by tick and says what it makes per second. The desktop version (below) also runs the finished layouts in your own Factorio and measures them there.
-- **Your own blueprint**: reads more than half of the blueprints people share (1880 of 3367 tried), with roboports, chests, circuits, furnaces and several products. In a drawn sample its count was within 5% of the game for 36 of 47 working ones.
+- **Your own blueprint**: reads more than half of the blueprints people share (2029 of 3367 tried), with roboports, chests, circuits, furnaces, recyclers, labs and several products. In a newly drawn sample its count was within 5% of the game for 35 of 51, so check the result in your game.
 - **Gleba**: 21 recipes with things that spoil, among them bioflux and carbon fiber. Spoilage leaves on its own belt, and the factory comes back to its rate after a standstill.
 - **Knows the planets**: when a product cannot be made where your sources are, the page says so and offers sources that fit.
 - **Malls**: blocks that work on their own, one machine per product, chests with a slot limit, a bus of plates, and a time until every chest is full, measured in the game.
 - **Saved layouts** with notes, settings and the log of the search, kept on your computer.
 - **Tests**: a fixed set of tasks (`benchmarks/suite/tasks.json`), each measured in the game with every version: area against the floor (the machines alone), rate measured against the plan, power. Run it with `python -m bp_studio.suite run`.
-- **Example blueprints**: 10 layouts, each measured in the game, ready to paste: [examples/](examples/README.md) (also as one blueprint book).
+- **For AI agents**: an MCP server lets Claude and others plan, design, check and improve blueprints on your computer; set it up as [docs/mcp.md](docs/mcp.md) says (needs the code, see below).
+- **Links and reports**: copy a link to your settings, report a problem with one button, or take a product from a FactorioLab list.
+- **Example blueprints**: measured in the game, ready to paste: [examples/](examples/README.md) (also as one blueprint book).
 
 ## How to use it
 **In the browser** (Chrome, Edge, Firefox or Safari, current versions, not in a private window): open [the page](https://mopigcraft.github.io/Blueprint-Studio/). The first visit downloads about 30 MB (Python, the program, the engine); later visits start from the browser's memory. Saved layouts and settings stay in your browser.
@@ -75,6 +107,7 @@ bp-studio --host 127.0.0.1 --port 8765
 | `src/bp_studio/sessions.py`, `module_search.py`, `joining.py` | the search, from cells to the whole factory |
 | `rust_sim/`, `src/bp_studio/simulator.py`, `judge.py` | the simulator of the game, and when it decides |
 | `src/bp_studio/patterns.py`, `rows.py`, `sandwich.py`, `chains.py`, `towers.py` | shapes people build |
+| `src/bp_studio/smelting.py`, `loops.py`, `liquefaction.py`, `silo.py` | furnace rows, Kovarex, coal liquefaction, rocket silos |
 | `src/bp_studio/flow.py` | the flow check, lane by lane |
 | `src/bp_studio/oracle.py`, `rival_measure.py` | runs and measures layouts in Factorio |
 | `src/bp_studio/mall.py`, `mall_blocks.py` | malls |

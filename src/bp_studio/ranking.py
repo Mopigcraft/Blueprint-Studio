@@ -26,7 +26,7 @@ import time
 from typing import Any
 import urllib.request
 
-from bp_studio import __version__
+from bp_studio import __version__, progress
 from bp_studio.catalog import RECIPES
 from bp_studio.procs import remove_dir
 from bp_studio.rivals import INSERTER_TIERS, Rival, analyse, blueprints, decode, single
@@ -351,7 +351,7 @@ def solve(task: dict[str, Any], seed: int, max_time_sec: float, **search: Any) -
         status, error = sim.status, sim.error
         log = [str(line) for line in list(sim.event_log)[-40:]]
     measured = [v for v in variants if v.real_items_per_sec is not None]
-    good = [v for v in measured if reaches_rate(v.real_items_per_sec or 0.0, cfg.target_items_per_sec)]
+    good = [v for v in measured if reaches_rate(v.real_items_per_sec or 0.0, cfg.target_items_per_sec, cfg.target_recipe)]
     top = min(good, key=lambda v: v.area, default=None) or max(measured, key=lambda v: v.real_items_per_sec or 0.0, default=None)
     top = top or min(variants, key=lambda v: v.area, default=None)  # not measured: shown, but it does not win
     out: dict[str, Any] = {"status": status, "error": error or "", "seconds": round(time.perf_counter() - t0, 1), "log": log,
@@ -384,9 +384,12 @@ def ours(products: list[str] | None = None, max_time_sec: float = 300.0) -> dict
     path = version_file()
     run = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"version": __version__, "cases": []}
     cases = {c["product"]: c for c in run.get("cases") or []}
+    watched = progress.Run("ranking", f"Ranking {__version__}", [{"id": p, "name": p, "group": p, "guess": max_time_sec + 60} for p in products or PRODUCTS], version=__version__)
     for i, product in enumerate(products or PRODUCTS):
         person = best_person(product, people_list)
+        watched.begin(product)
         if person is None:
+            watched.end(product, "skipped")
             print(product, "no person's layout measured", flush=True)
             continue
         task = task_for(person)
@@ -398,6 +401,8 @@ def ours(products: list[str] | None = None, max_time_sec: float = 300.0) -> dict
             RUN["error"] = f"{product}: stopped by another search, so the ranking stopped too; the earlier result stays."
             print(product, "stopped by another search", flush=True)
             break
+        watched.end(product, "passed" if result.get("reached") else "failed", error=result.get("error") or "", planned=task.get("target_items_per_sec"),
+                    **{k: result.get(k) for k in ("area", "width", "height", "real", "unit", "bp")})
         cases[product] = {"product": product, "person": person["id"], "task": task, "seed": seed, **result}
         print(product, {k: result.get(k) for k in ("area", "real", "reached", "seconds")}, "person:",
               person["measured"]["area"], person["measured"]["rate"], flush=True)
@@ -406,6 +411,9 @@ def ours(products: list[str] | None = None, max_time_sec: float = 300.0) -> dict
                    cases=[cases[p] for p in PRODUCTS if p in cases])
         path.parent.mkdir(parents=True, exist_ok=True)
         _write(path, json.dumps(run, ensure_ascii=False, indent=1))
+    else:
+        watched.finish()
+    watched.finish("stopped")
     return run
 
 

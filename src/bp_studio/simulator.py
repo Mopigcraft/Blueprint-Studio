@@ -16,14 +16,17 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any
 
+from bp_studio import own_machines
 from bp_studio.beacons import reaches
-from bp_studio.catalog import BEACON_EFF, BELTS, BURNERS, COAL_PER_SEC, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, QUALITY_MULT, Research, fuel_per_sec, get_fluidbox_ports, get_recipe, port_fluids, scaled_module_effects, spoil_ticks, PUMP_PER_SEC, pipe_openings
+from bp_studio.catalog import SILO, STAYS, rocket_parts_required, silo_times, BEACON_EFF, BELTS, BURNERS, COAL_PER_SEC, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, QUALITY_MULT, Research, fuel_per_sec, get_fluidbox_ports, get_recipe, left_per_craft, loop_items, port_fluids, scaled_module_effects, spoil_ticks, PUMP_PER_SEC, pipe_openings
 from bp_studio.models import BlueprintVariant, PlacedEntity, QualityTier, StudioConfig
 from bp_studio.flow import VEC
 from bp_studio.oracle import ARRIVES, RECOVERY_TICKS, STANDSTILL_TICKS, _detect_io_ports, _from_the_left, _item_products, _way, reaches_rate
+from bp_studio.chance import one_throw
 from bp_studio.planner import WASTE
 from bp_studio.paths import SIMULATOR
 from bp_studio.procs import Stopped, run_stoppable
+from bp_studio.sim_gates import Gates, gates_of
 
 _other = os.environ.get("BP_STUDIO_SIMULATOR")
 SIM_BIN = Path(_other) if _other and _other != "0" else SIMULATOR  # "0": see `judge`
@@ -102,7 +105,7 @@ def machine_effects(v: BlueprintVariant) -> list[tuple[float, float]]:
     beacons = [e for e in v.entities if e.name == "beacon"]
     out = []
     for m in (e for e in v.entities if e.recipe):
-        spec = MACHINES.get(m.name) or BURNERS[m.name]
+        spec = own_machines.machine_spec(m.name)
         speed, prod = 0.0, spec.base_productivity
         for name, quality, n in modules_of(m):
             s, p, _ = module_effects(name, quality)
@@ -111,6 +114,8 @@ def machine_effects(v: BlueprintVariant) -> list[tuple[float, float]]:
         if near:
             total = sum(module_effects(name, quality)[0] * n * BEACON_EFF[b.quality] for b in near for name, quality, n in modules_of(b))
             speed += total / math.sqrt(len(near))
+        if m.name in own_machines.LABS:  # no bonus of a lab changes how many packs it uses
+            prod = 0.0
         out.append((spec.crafting_speed * QUALITY_MULT[m.quality] * max(0.2, 1.0 + speed), min(3.0, prod)))
     return out
 
@@ -123,7 +128,7 @@ def burns(v: BlueprintVariant) -> list[float]:
         if m.name in BURNERS:  # a furnace that burns coal; it has no modules and no beacon reaches its speed
             out.append(COAL_PER_SEC / 60.0)
             continue
-        kw = MACHINES[m.name].power_kw
+        kw = own_machines.machine_spec(m.name).power_kw
         if fuel_per_sec(m.name, kw):
             power = 1.0 + sum(module_effects(name, quality)[2] * n for name, quality, n in modules_of(m))
             near = [b for b in beacons if reaches(b, m)]
@@ -153,8 +158,10 @@ def lives(names: set[str]) -> dict[str, int]:
 LONGEST_PIPELINE = 320  # tiles, utility-constants.lua: a longer one carries nothing
 
 
-def pipe_nets(v: BlueprintVariant, ins: list[dict[str, Any]], outs: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[tuple[int, str, str], list[int]]]:
-    """The pipe networks, and which of them every machine drinks from and pours into: (its number, side, fluid) -> networks."""
+def pipe_nets(v: BlueprintVariant, ins: list[dict[str, Any]], outs: list[dict[str, Any]],
+              gates: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[tuple[int, str, str], list[int]]]:
+    """The pipe networks, and which of them every machine drinks from and pours into: (its number, side, fluid) -> networks.
+    `gates`: filled with the pumps that wait for a wire (`sim_gates.py`); without the list they are refused."""
     pipes = {(e.x, e.y): e for e in v.entities if e.name in ("pipe", "pipe-to-ground")}
     parent: dict[tuple[int, ...], tuple[int, ...]] = {}
 
@@ -246,6 +253,9 @@ def pipe_nets(v: BlueprintVariant, ins: list[dict[str, Any]], outs: list[dict[st
     if not pumps:
         return nets, uses
     edges = []  # pump: the pipes behind it, the pipes in front of it, the pump
+    wired = [e for e in pumps if e.condition]
+    if wired and (gates is None or len(wired) < len(pumps)):
+        raise Unsupported("a pump that waits for a wire")
     for e in pumps:
         ends = []
         for side in (-3, -2):
@@ -255,7 +265,16 @@ def pipe_nets(v: BlueprintVariant, ins: list[dict[str, Any]], outs: list[dict[st
                 nets.append({"volume": 100, "source": False, "sink": False})
             ends.append(number[mine])
         edges.append((*ends, e))
-    return _pumped(v, nets, uses, edges)
+    if not wired:
+        return _pumped(v, nets, uses, edges)
+    front = {b for _, b, _ in edges}
+    if any(k in front for ks in uses.values() for k in ks):  # measured only with the exit behind the pump
+        raise Unsupported("a pump that waits for a wire")
+    try:
+        gates.extend(gates_of(v.entities, nets, [(e, a, b) for a, b, e in edges], lambda t: number[root((t.x, t.y, -1))]))
+    except Gates as no:
+        raise Unsupported(str(no)) from None
+    return nets, uses
 
 
 def _pumped(v: BlueprintVariant, nets: list[dict[str, Any]], uses: dict[tuple[int, str, str], list[int]],
@@ -325,7 +344,8 @@ def spec_of(v: BlueprintVariant, cfg: StudioConfig, research: Research, warmup: 
     ins, outs = ports or ports_of(v, cfg)
     machines, arms, belts = [], [], []
     effects, fuel = iter(machine_effects(v)), iter(burns(v))
-    nets, uses = pipe_nets(v, ins, outs)
+    gates: list[dict[str, Any]] = []
+    nets, uses = pipe_nets(v, ins, outs, gates)
     target, _, kind = get_recipe(cfg.target_recipe).results[0]
     for e in v.entities:
         if e.recipe:
@@ -336,9 +356,13 @@ def spec_of(v: BlueprintVariant, cfg: StudioConfig, research: Research, warmup: 
                 "x": e.x, "y": e.y, "w": e.width, "h": e.height, "speed": speed, "energy": r.energy_required, "prod": prod,
                 "needs": [[n, a] for n, a, k in r.ingredients if k == "item"], "makes": [[n, a] for n, a, k in r.results if k == "item"],
                 "drinks": [[uses.get((i, "input", n), []), a] for n, a, k in r.ingredients if k == "fluid"], "pours": [[uses.get((i, "output", n), []), a] for n, a, k in r.results if k == "fluid"],
-                "gives": sum(a for n, a, _ in r.results if n == target),
+                "gives": left_per_craft(r, target, 1.0) if any(n == target for n, _, _ in r.results) else 0,
+                **({"start": [e.start.get(n, 0) for n, _, k in r.ingredients if k == "item"]} if e.start else {}),
+                **({"kept": [dict(r.catalyst).get(n, 0.0) for n, _, k in r.results if k == "item"]} if loop_items(r) else {}),
                 **({"back": [dict(r.catalyst).get(n, 0.0) for n, _, k in r.results if k == "fluid"]} if r.catalyst else {}),
             })
+            if e.name == SILO:
+                machines[-1]["rocket"] = [rocket_parts_required(), *silo_times(e.quality)]
             if each := next(fuel):
                 machines[-1]["fuel"] = {"item": "coal" if e.name in BURNERS else FUEL_ITEM, "each": each}
         elif e.name.endswith("inserter"):
@@ -359,13 +383,15 @@ def spec_of(v: BlueprintVariant, cfg: StudioConfig, research: Research, warmup: 
                 **splitter_rules(getattr(e, "splitter", None) or {}, e.direction.value // 4),
             })
     bare = "bare" in v.strategy_tag.split("|")
+    one = one_throw(cfg.target_recipe)
     life = lives({n for m in machines for n, _ in m["needs"] + m["makes"]} | {p["name"] for p in ins if p["kind"] == "item"})
     # the same test for things that spoil as in the game: does it work again after a standstill?
     still = {"life": life, "standstill": STANDSTILL_TICKS, "recovery": RECOVERY_TICKS} if life else {}
-    return {**still,
+    return {**still, **({"throw": one} if one else {}), **({"gates": gates} if gates else {}),
         "machines": machines, "stacks": stacks_of(machines), "arms": arms, "belts": belts, "nets": nets,
-        "feeds": [{"x": p["x"], "y": p["y"], "item": p["name"], "lane": p.get("lane", 0)} for p in ins if p["kind"] == "item"],
-        "exits": [{"x": p["x"], "y": p["y"], "way": p["way"] if "way" in p else _way(v, p, True) if bare else (1, 0), **({"main": p["name"] == target} if life else {})} for p in outs if p["kind"] == "item"],
+        "feeds": [{"x": p["x"], "y": p["y"], "item": p["name"], "lane": p.get("lane", 0)} for p in ins if p["kind"] == "item"]
+        + [{"x": e.x, "y": e.y, "item": n, "lane": lane, "until": warmup // 2} for e in v.entities if e.start and not e.recipe and e.name != "storage-tank" for n in e.start for lane in (1, 2)],
+        "exits": [{"x": p["x"], "y": p["y"], "way": p["way"] if "way" in p else _way(v, p, True) if bare else (1, 0), **({"main": p["name"] == target} if life else {}), **({"takes": p["takes"]} if p.get("takes") else {})} for p in outs if p["kind"] == "item"],
         "product": target, "kind": kind, "plan": v.items_per_sec,
         "byproducts": {n: x for n, x in v.byproducts_per_sec.items() if n in _item_products(v, target, kind) and n not in (target, WASTE)}, "warmup": warmup, "measure": measure,
     }
@@ -384,12 +410,16 @@ def after_of(spec: dict[str, Any], out: dict[str, Any]) -> float | None:
     a = out.get("after")
     if a is None or spec.get("kind", "item") == "fluid":
         return None if a is None else a["made"]
-    return min(a["made"], a["outs"].get(spec["product"], 0.0) / ARRIVES)
+    return a["made"] if spec["product"] in STAYS else min(a["made"], a["outs"].get(spec["product"], 0.0) / ARRIVES)
 
 
 def _arrived(spec: dict[str, Any], out: dict[str, Any]) -> float:
     made = out["made"]
-    if spec.get("kind", "item") == "item" and out["outs"].get(spec["product"], 0.0) < made * ARRIVES:
+    if one := spec.get("throw"):  # rare product: what arrived is judged by all products of the throw (`chance.py`)
+        arrived = sum(out["outs"].get(n, 0.0) for n in one[0]) * one[1]
+        if arrived < made * ARRIVES:
+            made = arrived
+    elif spec.get("kind", "item") == "item" and spec.get("product") not in STAYS and out["outs"].get(spec["product"], 0.0) < made * ARRIVES:
         made = out["outs"].get(spec["product"], 0.0)
     share = made / spec["plan"] if spec.get("plan") else 0.0
     blocked = any(out["outs"].get(n, 0.0) < x * share * 0.5 for n, x in spec.get("byproducts", {}).items())

@@ -29,7 +29,8 @@ def store_folder() -> Path:
     return Path(os.environ.get("BP_STUDIO_CELLS") or STORE)
 SHAPING = (  # the sources that shape cells: when one changes, kept cells may be different now
     "patterns", "cells", "strips", "pieces", "compact", "fold", "trim", "beacons", "planner", "catalog", "layout", "flow",
-    "feeders", "sandwich", "chains", "towers", "fluid_pieces", "fluid_rows", "balance", "rows", "assemble", "vlsi_bridge", "oracle", "simulator", "judge",
+    "feeders", "sandwich", "chains", "towers", "silo", "loops", "liquefaction", "two_results", "chance", "fluid_pieces", "fluid_rows", "pair_beacons",
+    "balance", "rows", "assemble", "vlsi_bridge", "oracle", "simulator", "sim_gates", "judge",
 )
 FORGET_AFTER_SEC = 30 * 86400  # files of an older engine are removed when they are this old
 _KEPT = re.compile(r".*-[0-9a-f]{16}\.json$|.*\.part$")  # the names the store makes
@@ -96,7 +97,7 @@ class CellStore:
 
     def _file(self, cfg: StudioConfig, beacons: BeaconStrategy, tag: str = "") -> Path:
         # Neither the goal of the whole search nor the number of threads changes what a cell looks like
-        key = cfg.model_dump(mode="json", exclude={"cpu_workers", "time_limit_sec", "beacon_strategy", "tile_mode"})
+        key = cfg.model_dump(mode="json", exclude={"cpu_workers": True, "time_limit_sec": True, "beacon_strategy": True, "tile_mode": True, "machines": {"furnace"}})
         key["target_items_per_sec"] = round(cfg.target_items_per_sec, 5)
         if not key["speed_recipes"]:
             del key["speed_recipes"]  # cells kept by older versions stay valid

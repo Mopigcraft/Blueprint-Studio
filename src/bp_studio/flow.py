@@ -141,6 +141,17 @@ def check_flow(
                 if rate > 0.002:  # what goes round in circles gets less and less
                     flowing += [(n, rate / len(after)) for n in after]
 
+    def lets(t: Tile, n: Tile, item: str) -> bool:
+        """A splitter with a filter sends that item out on one side only, and everything else on the other."""
+        e = carrier[t]
+        rules = e.splitter if e.name in SPLITTER_NAMES else None
+        if not rules or not rules.get("filter") or n not in ahead[t]:
+            return True
+        first = n[0] - VEC[e.direction.value][0] == e.x and n[1] - VEC[e.direction.value][1] == e.y  # the half further west or north
+        left_first = e.direction.value in (0, 4)
+        chosen = (rules.get("output_priority") == "left") == left_first
+        return (item == rules["filter"]) == (first == chosen)
+
     needs = [{n for n, _, kind in get_recipe(m.recipe or "").ingredients if kind == "item"} | ({"nutrients"} if m.name == "biochamber" else set()) for m in machines]
     got: list[set[str]] = [set() for _ in machines]
     running = [False] * len(machines)
@@ -151,7 +162,7 @@ def check_flow(
     useful: set[tuple[Spot, str]] = set()  # places from which an item reaches a machine that needs it
 
     def start_if_fed(m: int) -> None:
-        if running[m] or not needs[m] <= got[m]:
+        if running[m] or not needs[m] <= got[m] | set(machines[m].start):
             return
         running[m] = True
         for name, _, kind in get_recipe(machines[m].recipe or "").results:
@@ -177,6 +188,8 @@ def check_flow(
         if spot not in next_spots:
             next_spots[spot] = follow(t, spot[2]) + picks_from.get(t, [])
         for n in next_spots[spot]:
+            if not lets(t, n[:2], item):
+                continue
             came_from[(n, item)].append(spot)
             todo.append((n, item))
 
@@ -212,7 +225,7 @@ def check_flow(
                     out |= t in exits
                     if spot not in next_spots:
                         next_spots[spot] = follow(t, spot[2]) + picks_from.get(t, [])
-                    walk += next_spots[spot]
+                    walk += [n for n in next_spots[spot] if lets(t, n[:2], name)]
                 by_item[name][m] = (users, out)
         routes["machines"], routes["by_item"] = machines, dict(by_item)
 
@@ -233,6 +246,8 @@ def check_flow(
         products = [n for n, _, kind in get_recipe(machines[m].recipe or "").results if kind == "item" and n in consumed]
         return any(not any((t, n) in useful for t in takes_output[m]) for n in products)
 
+    for m, e in enumerate(machines):  # what was put in by hand has to come back too, or it stands after the first craft
+        running[m] = running[m] and needs[m] <= got[m]
     total: Counter[str] = Counter(m.recipe or "" for m in machines)
     idle: Counter[str] = Counter()
     missing: dict[str, set[str]] = defaultdict(set)

@@ -28,6 +28,8 @@ import sys
 import tempfile
 import zipfile
 
+from safe_folder import refusal
+
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src" / "bp_studio" / "static"
 WEB = ROOT / "web"
@@ -56,6 +58,17 @@ def bundle(path: Path) -> None:
                 z.write(f, "data/names/" + f.name)
 
 
+def clear(out: Path) -> None:
+    """An empty folder for the page: an earlier page is deleted (its .git stays), anything else is left alone."""
+    why = refusal(out, ROOT, lambda d: all((d / n).is_file() for n in ("index.html", "sw.js", "web/bridge.js")))
+    if why:
+        sys.exit(why)
+    if out.exists():
+        for child in out.iterdir():
+            if child.name != ".git":
+                shutil.rmtree(child) if child.is_dir() else child.unlink()
+
+
 def build(out: Path) -> Path:
     from bp_studio import __version__
 
@@ -64,8 +77,7 @@ def build(out: Path) -> Path:
             sys.exit(f"Build the WebAssembly {what} first ({wasm} is missing); see this file's notes")
     if not (WEB / "data" / "icons").is_dir():
         sys.exit("web/data is missing: python tools/build_web_data.py (needs the game)")
-    if out.exists():
-        shutil.rmtree(out)
+    clear(out)
     (out / "static" / "lang").mkdir(parents=True)
     for p in STATIC.glob("*"):
         if p.suffix in (".js", ".css") and p.is_file():

@@ -110,7 +110,7 @@ def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
     from bp_studio.oracle import reaches_rate
 
     rate, got = v.items_per_sec, measured_rate(v)
-    if got is not None and not reaches_rate(got, min(target, rate)):
+    if got is not None and not reaches_rate(got, min(target, rate), v.stages[-1].recipe_name if v.stages else ""):
         rate = got
 
     b = compute_score(

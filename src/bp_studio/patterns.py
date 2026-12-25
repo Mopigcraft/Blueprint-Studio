@@ -65,6 +65,10 @@ def pattern_pieces(stages: list[StagePlan], cfg: StudioConfig, tight: bool = Fal
 
     `tight`: also with the exact number of machines (a whole factory in one piece). Cells of a puzzle keep the planner's
     count: smaller cells there made the search split logistic science worse (594 tiles instead of 572)."""
+    from bp_studio import two_results  # it builds on this module
+
+    if two_results.fits(stages):
+        return two_results.two_result_pieces(stages, cfg, tight)
     return [piece for piece, _, _ in _ranked(stages, cfg, tight)]
 
 
@@ -105,7 +109,7 @@ def _fewer(s: StagePlan, machines: int) -> StagePlan:
     )
 
 
-def _ranked(stages: list[StagePlan], cfg: StudioConfig, tight: bool = False) -> list[tuple[Piece, list[StagePlan], tuple]]:
+def _ranked(stages: list[StagePlan], cfg: StudioConfig, tight: bool = False, strip: bool = False) -> list[tuple[Piece, list[StagePlan], tuple]]:
     """Pieces with the stages and options they were built from."""
     if (len(stages) > 2 and not helper_shape(stages)) or any(
         len(s.recipe.results) != 1 or s.recipe.results[0][2] != "item" or len(s.fluid_inputs_each) > 1 for s in stages
@@ -131,7 +135,7 @@ def _ranked(stages: list[StagePlan], cfg: StudioConfig, tight: bool = False) -> 
     for plan in plans:
         for options in product((2, 1), (False, True), (False, True), (0, 1, 2, 3), (0, 1, 2), (2, 1), (False, True) if len(plans) > 1 else (False,)):
             try:
-                built.append((_build(plan, stages, cfg, *options), plan, options))
+                built.append((_build(plan, stages, cfg, *options, strip=strip), plan, options))
             except _No:
                 continue
     seen: set[tuple[int, int, int]] = set()
@@ -146,7 +150,7 @@ def _ranked(stages: list[StagePlan], cfg: StudioConfig, tight: bool = False) -> 
 
 def _build(
     stages: list[StagePlan], planned: list[StagePlan], cfg: StudioConfig, sides: int, outer_exit: bool, swap: bool, gap: int, shift: int, cut: int, thin: bool,
-    ways: int = 0,
+    ways: int = 0, strip: bool = False,
 ) -> Piece:
     """`planned`: what the cell has to make. `thin`: leave out beacons that are not needed for it. `ways`: one bit for every belt that runs the other way."""
     last = stages[-1]
@@ -154,8 +158,8 @@ def _build(
     helpers = stages[:-2]
     if helpers and (ways & 4 or outer_exit):
         raise _No  # helper belts are laid one way only
-    if first is None and (sides == 1 or shift):
-        raise _No  # one row of machines is a strip
+    if first is None and ((sides == 1 and not strip) or shift):
+        raise _No  # one row of machines is a strip, unless the caller has no strips of its own
     if min(s.machine_count for s in stages[len(helpers):]) < sides:
         raise _No
     direct = first.item_name if first else ""
@@ -518,8 +522,8 @@ def _lay_belt(
             plan.inputs.append(Port(item, "item", (x, y + dy), turn.value, False))
 
 
-def _power(plan: _Plan, cfg: StudioConfig | None = None) -> None:
-    """The fewest poles in the gaps that are left anyway."""
+def _power(plan: _Plan, cfg: StudioConfig | None = None, beyond: int = 0) -> None:
+    """The fewest poles in the gaps that are left anyway. `beyond`: so many rows above and below may be used as well."""
     pole = gap_pole(cfg.pole_type) if cfg else POLE
     if pole is None:
         raise _No  # substations only: they do not fit into the gaps of these rows
@@ -528,7 +532,7 @@ def _power(plan: _Plan, cfg: StudioConfig | None = None) -> None:
         raise _No  # two things on one tile
     users = [e for e in plan.entities if e.role in ("primary", "inserter", "beacon")]
     x0, x1 = min(e.x for e in plan.entities), max(e.x2 for e in plan.entities)
-    y0, y1 = min(e.y for e in plan.entities), max(e.y2 for e in plan.entities)
+    y0, y1 = min(e.y for e in plan.entities) - beyond, max(e.y2 for e in plan.entities) + beyond
     reach = (pole.supply_area_size - 1) // 2
     spots: list[Tile] = [(x, y) for x in range(x0, x1) for y in range(y0, y1) if (x, y) not in taken]
     m = cp_model.CpModel()

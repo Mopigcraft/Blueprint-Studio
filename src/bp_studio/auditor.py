@@ -5,10 +5,14 @@ Every message also carries a `Say` (a code with its numbers and names): the page
 from __future__ import annotations
 
 import math
-from bp_studio.catalog import BELTS, MACHINES, get_recipe, made_per_craft
+from bp_studio.catalog import BELTS, BURNERS, MACHINES, SILO, get_recipe, made_per_craft
 from bp_studio.layout import validate_fluid_isolation
 from bp_studio.models import AuditFinding, AuditReport, BlueprintVariant, ModulePreset, Say, StageReport, StudioConfig
 from bp_studio.simulator import machine_effects
+
+
+# What the player has to do so that the factory keeps running. No fault of the layout, so it costs no points
+TO_DO = {"take_away", "launch"}
 
 
 def _spare_machines(variant: BlueprintVariant) -> list[tuple[StageReport, float, int]]:
@@ -108,7 +112,10 @@ def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditRepor
         for m in primaries
         if m.name in MACHINES
     )
-    if empty_slots > 0 and config.module_preset != ModulePreset.NONE:
+    burning = any(m.name in BURNERS for m in primaries)  # furnaces on coal take no modules and no beacons
+    if burning:
+        pass
+    elif empty_slots > 0 and config.module_preset != ModulePreset.NONE:
         find(
             "warning", "Module Coverage", f"{empty_slots} empty module slots detected across crafting machines.",
             "+prod / -power", "slots_empty", n=empty_slots,
@@ -177,7 +184,7 @@ def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditRepor
         )
     elif beacons:
         ok(f"Beacon Reach: All {len(beacons)} beacon(s) actively boost >= 1 crafting machine.", "beacon_ok", n=len(beacons))
-    elif len(primaries) >= 3 and config.module_preset == ModulePreset.MAX_PROD_SPEED_BEACONS:
+    elif len(primaries) >= 3 and not burning and config.module_preset == ModulePreset.MAX_PROD_SPEED_BEACONS:
         find(
             "tip", "Beacon Optimization",
             f"Unbeaconed path uses {len(primaries)} machines — choosing a Compact Beaconed path cuts machine count.",
@@ -207,8 +214,22 @@ def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditRepor
         byp_list = ", ".join(f"{k} ({v:.1f}/s)" for k, v in variant.byproducts_per_sec.items())
         ok(f"Byproducts: {byp_list} leave through marked outputs.", "byproducts", items={k: round(v, 1) for k, v in variant.byproducts_per_sec.items()})
 
+        names = list(variant.byproducts_per_sec)
+        find(
+            "tip", "Byproducts", f"Take away {', '.join(names)} too: when that exit is full, the whole factory stops.",
+            "keep it running", "take_away", items=names,
+        )
+
+    # 12. A silo waits with its rocket until somebody sends it up
+    if any(e.name == SILO for e in primaries):
+        find(
+            "tip", "Rocket Launches", "The rates count on every rocket leaving at once (a space platform asks for cargo, or you press the button). "
+            "A silo whose rocket waits makes no more parts.",
+            "keep it running", "launch",
+        )
+
     sev_rank = {"critical": 3, "warning": 2, "tip": 1}
-    findings.sort(key=lambda f: -sev_rank[f.severity])
+    findings.sort(key=lambda f: -2.5 if f.say and f.say.code in TO_DO else -sev_rank[f.severity])
     top5 = findings[:5]
-    score = max(40, 100 - sum(20 if f.severity == "critical" else (10 if f.severity == "warning" else 3) for f in top5))
+    score = max(40, 100 - sum(20 if f.severity == "critical" else (10 if f.severity == "warning" else 3) for f in top5 if not (f.say and f.say.code in TO_DO)))
     return AuditReport(passed=passed, passed_say=passed_say, findings=top5, score_pct=score)
