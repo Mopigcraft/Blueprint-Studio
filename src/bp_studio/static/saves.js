@@ -287,7 +287,7 @@ async function applySettings(req) {
   selectedRecipe = c.target_recipe;
   setTargetBadge(c.target_recipe, rec ? recName(rec) : c.target_recipe);
   const rate = c.target_items_per_sec;
-  useGear([c.module_preset, c.machines.electronics, c.machines.metallurgy, c.machines.chemistry, c.machines.assembling, c.belt_tier, c.inserter_tier, c.pole_type, c.quality]);
+  useGear([c.module_preset, c.machines.electronics, c.machines.metallurgy, c.machines.chemistry, c.machines.assembling, c.belt_tier, c.inserter_tier, c.pole_type, c.quality, c.machines.furnace]);
   setRate(rate);
   speedSet.clear(); (c.speed_recipes || []).forEach(n => speedSet.add(n));
   if (has("selTile", c.tile_mode)) el("selTile").value = c.tile_mode;

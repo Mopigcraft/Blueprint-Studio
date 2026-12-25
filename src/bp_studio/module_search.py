@@ -336,7 +336,10 @@ class ModuleSearch(SearchBase):
                         self._record(sim, best_map, True, 0.0)
 
         try:
-            search = CellSearch(cells_cfg, 2.0 * req.pace, stop=lambda: sim.stop_requested, folder=Path(req.cells_dir) if req.cells_dir else None)
+            search = CellSearch(
+                cells_cfg, 2.0 * req.pace, seed=req.seed if req.seed is not None else 1,
+                stop=lambda: sim.stop_requested, folder=Path(req.cells_dir) if req.cells_dir else None,
+            )
             search.pull_sec *= req.pace
             search.least_patience = CELLS_SEC * NO_SPLIT_PATIENCE  # a quick search must still find a split
             split = search.run(CELLS_SEC * req.pace, on_progress=on_cells, stop=halt, on_simple=on_simple, usable=usable)

@@ -43,6 +43,7 @@ async function setLang(lang) {
   }
   // the mall's lists and names too (it may have drawn them before the game's names in this language arrived)
   if (typeof mlRender === "function" && typeof MALL !== "undefined" && MALL.options) { el("mlPresets").replaceChildren(); mlFillSelects(); mlRender(); }
+  if (typeof ownWords === "function") ownWords();
   setRate(rateNow);
 }
 
@@ -390,23 +391,26 @@ function rateToSlider(r) {
 // The rate is kept per second. The field shows it in the unit the reader has picked and can do sums.
 let rateNow = 8, rateUnit = PREFS.unit || "s";
 const BELT_RATES = {"transport-belt": 15, "fast-transport-belt": 30, "express-transport-belt": 45, "turbo-transport-belt": 60};
-const UNITS = ["s", "min", ...Object.keys(BELT_RATES)];
+const ROCKET_RATE = 50 / 60;  // 50 rocket parts per rocket -> parts/s for 1 rocket/min
+const UNITS = ["s", "min", "rocket", ...Object.keys(BELT_RATES)];
 if (!UNITS.includes(rateUnit)) rateUnit = "s";  // "full belts" of the past did not say which ones
 const makesFluid = () => !!(catalog && (catalog.recipes.find(r => r.name === selectedRecipe) || {}).fluid);
-// A fluid does not travel on belts. The chosen belt comes back with the next product that does
-const unitNow = () => BELT_RATES[rateUnit] && makesFluid() ? "s" : rateUnit;
-const unitSize = u => u === "s" ? 1 : u === "min" ? 1 / 60 : BELT_RATES[u];
-const unitName = u => BELT_RATES[u] ? t(`unit_${u}`) : `/${u}`;
+const isRocket = () => selectedRecipe === "rocket-part";
+// A fluid does not travel on belts; rockets/min applies only to rocket parts
+const unitNow = () => (BELT_RATES[rateUnit] && makesFluid()) || (rateUnit === "rocket" && !isRocket()) ? "s" : rateUnit;
+const unitSize = u => u === "s" ? 1 : u === "min" ? 1 / 60 : u === "rocket" ? ROCKET_RATE : BELT_RATES[u];
+const unitName = u => BELT_RATES[u] || u === "rocket" ? t(`unit_${u}`) : `/${u}`;
 function renderUnit() {
-  const btn = el("btnUnit"), unit = unitNow(), belt = BELT_RATES[unit], fluid = makesFluid();
-  btn.replaceChildren(...(belt ? [makeIcon(unit)] : []), unitName(unit));
-  el("unitMenu").replaceChildren(...UNITS.map(u => {
+  const btn = el("btnUnit"), unit = unitNow(), belt = BELT_RATES[unit], fluid = makesFluid(), rocket = isRocket();
+  btn.replaceChildren(...(belt ? [makeIcon(unit)] : unit === "rocket" ? [makeIcon("rocket-silo")] : []), unitName(unit));
+  const shown = UNITS.filter(u => u !== "rocket" || rocket);
+  el("unitMenu").replaceChildren(...shown.map(u => {
     const b = document.createElement("button"), name = document.createElement("span"), what = document.createElement("span");
     b.type = "button"; b.dataset.unit = u; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", u === unit);
     if (fluid && BELT_RATES[u]) { b.setAttribute("aria-disabled", "true"); b.title = t("only_items"); }
     name.textContent = t(`unit_${u}`);
-    what.textContent = BELT_RATES[u] ? `${BELT_RATES[u]}/s` : `/${u}`;
-    b.append(...(BELT_RATES[u] ? [makeIcon(u)] : []), name, what);
+    what.textContent = BELT_RATES[u] ? `${BELT_RATES[u]}/s` : u === "rocket" ? "50/min" : `/${u}`;
+    b.append(...(BELT_RATES[u] ? [makeIcon(u)] : u === "rocket" ? [makeIcon("rocket-silo")] : []), name, what);
     return b;
   }));
 }
@@ -451,7 +455,7 @@ function setRate(perSec, from = "") {
   rateNow = clampRate(perSec);
   if (from !== "field") { el("numRate").value = tidy(rateNow / unitSize(unitNow())); el("numRate").removeAttribute("aria-invalid"); }
   if (from !== "slider") el("rngRate").value = String(rateToSlider(rateNow));
-  const units = [unitNow(), currentLang, makesFluid()].join();
+  const units = [unitNow(), currentLang, makesFluid(), isRocket()].join();
   if (el("btnUnit").dataset.shown !== units) { el("btnUnit").dataset.shown = units; renderUnit(); }
   el("outRate").textContent = el("rngRate").ariaValueText = `${tidy(rateNow / unitSize(unitNow()))} ${unitName(unitNow())}`;
   el("lblRateMin").classList.toggle("live", from === "field" && /[-+*/():x×÷]/i.test(el("numRate").value));

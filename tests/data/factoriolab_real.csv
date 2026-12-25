@@ -1,0 +1,12 @@
+"https://factoriolab.github.io/2x1/list?o=tungsten-plate*1000&tre=A~c*g~CR*CT~DX*DZ*Db*Df~Dh*Dj~Ds*Du~D4*D8~EE*EG*EI&v=12"
+Item,Items,Surplus,Inputs,Outputs,Targets,Belts,Belt,Wagons,Wagon,Recipe,Machines,Machine,Modules,Beacons,Power,Pollution
+tungsten-plate,=1000,,"tungsten-ore:1,molten-iron:1","tungsten-plate:1","",=10/9,transport-belt,=0.5,cargo-wagon,tungsten-plate,=250/9,foundry,"4 ","0 beacon (2 )",=646000/9,=500/3
+molten-iron,=20000/3,,"lava:1,calcite:1","molten-iron:1,stone:1","tungsten-plate:1",=5/54,pump,=2/15,fluid-wagon,molten-iron-from-lava,=32/27,foundry,"4 ","0 beacon (2 )",=84500/27,=64/9
+calcite,=160/9,,,,"molten-iron-from-lava:1",=8/405,transport-belt,=2/225,cargo-wagon,,,,,,,
+lava,=80000/9,,,"lava:1","molten-iron-from-lava:1",=10/81,pump,=8/45,fluid-wagon,lava,=10/81,offshore-pump,,,,
+tungsten-ore,=8000/3,,,"tungsten-ore:1","tungsten-plate:1",=80/27,transport-belt,=4/3,cargo-wagon,tungsten-ore,=2000/27,big-mining-drill,"4 ","0 beacon (2 )",=200000/9,=80000/27
+stone,=0,=800/3,,,,=8/27,transport-belt,=2/15,cargo-wagon,,,,,,,
+ice,=0,=80/3,"oxide-asteroid-chunk:1","ice:1,calcite:1,oxide-asteroid-chunk:0.1",,=4/135,transport-belt,=1/75,cargo-wagon,advanced-oxide-asteroid-crushing,=20/27,crusher,"2 ","0 beacon (2 )",=418,
+oxide-asteroid-chunk,=80/9,,,"metallic-asteroid-chunk:1,carbonic-asteroid-chunk:1,oxide-asteroid-chunk:0.9","advanced-oxide-asteroid-crushing:1",=4/405,transport-belt,=2/9,cargo-wagon,aquilo,,,,,,
+metallic-asteroid-chunk,=0,=0.4,,,,=1/2250,transport-belt,=0.01,cargo-wagon,,,,,,,
+carbonic-asteroid-chunk,=0,=0.8,,,,=1/1125,transport-belt,=0.02,cargo-wagon,,,,,,,

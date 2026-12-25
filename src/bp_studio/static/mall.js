@@ -1081,8 +1081,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && el("modePi
 // The language changes the texts drawn here too
 {
   const before = setLang;
-  setLang = function (lang) {
-    before(lang);
+  setLang = async function (lang) {
+    await before(lang);
     el("btnModeName").textContent = modeName();
     if (typeof ownWords === "function") ownWords();
     if (MALL.options) {

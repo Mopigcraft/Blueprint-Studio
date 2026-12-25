@@ -391,6 +391,8 @@ I18N["fr"] = {
   unit_hint: "Unité : par seconde, par minute ou convoyeurs pleins d'une couleur",
   unit_s: "par seconde",
   unit_min: "par minute",
+  unit_rocket: "fusées/min",
+  materials_lbl: "Pour construire :",
   "unit_transport-belt": "convoyeurs jaunes",
   "unit_fast-transport-belt": "convoyeurs rouges",
   "unit_express-transport-belt": "convoyeurs bleus",

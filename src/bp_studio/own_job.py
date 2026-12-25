@@ -114,6 +114,7 @@ class OwnJob:
         self.names: list[str] = []
         self.before: dict[str, Any] | None = None
         self.after: dict[str, Any] | None = None
+        self.own_obj: own.Own | None = None
         self.pictures = 0
         self._stop = False
         self._searching = 0.0
@@ -177,6 +178,7 @@ class OwnJob:
         o = own.read(self.req.text, self.req.number, self.req.product, self.req.answers, self.req.entries)
         self.step = "count"
         a = own.ask(o, self.stop)
+        self.own_obj = o
         side = self._side(o, o.entities, o.exits, a)
         side |= {"product": o.rival.product, "choices": sorted(o.products), "name": o.rival.label, "notes": o.notes, "ways_in": own.ways_in(o), "outline": [o.width, o.height]}
         with self._lock:

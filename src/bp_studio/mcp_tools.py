@@ -20,14 +20,14 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import own, own_job, own_more, simulator
+from bp_studio import own, own_job, own_more, simulator, smelting
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, loop_items
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.exporter import export_blueprint_string
-from bp_studio.judge import alone, checked
+from bp_studio.judge import STRICT, alone, checked
 from bp_studio.loops import first_fill, self_feeding
 from bp_studio.models import BlueprintVariant, MachinePreferences, ModulePreset, QualityTier, StudioConfig, SupplyChoices
-from bp_studio.oracle import _detect_io_ports, oracle_available
+from bp_studio.oracle import _detect_io_ports, oracle_available, reaches_rate
 from bp_studio.planner import (
     machine_swaps, planet_conflict, planet_note, settled, solve_production_dag, water_from_outside,
 )
@@ -329,6 +329,28 @@ class Studio:
         if water_from_outside(cfg.target_recipe, cfg.supply):
             cfg.supply = cfg.supply.model_copy(update={"water_source": "water_pipe"})
         cfg = settled(cfg)
+        if smelting.burns(cfg.target_recipe, cfg.machines):
+            row = smelting.full_row(cfg.target_recipe, cfg.machines.furnace, cfg)
+            rows, _ = smelting.split_into_rows(cfg.target_items_per_sec, row.per_sec)
+            ore = row.recipe.ingredients[0][0]
+            belt = BELTS[cfg.belt_tier].items_per_sec
+            made = round(row.per_sec * rows, 3)
+            ore_s = round(row.ore_per_sec * rows, 4)
+            fuel_s = round(row.fuel_per_sec * rows, 4)
+            return {
+                "recipe": cfg.target_recipe, "rate_per_sec": cfg.target_items_per_sec,
+                "stages": [{
+                    "recipe": row.recipe.name, "machine": row.furnace.name, "machines": row.furnaces * rows,
+                    "exact_machines": round(row.furnaces * rows, 2), "output_per_sec": made,
+                }],
+                "machines_total": row.furnaces * rows,
+                "inputs_per_sec": {ore: ore_s, row.fuel: fuel_s},
+                "byproducts_per_sec": {},
+                "input_belts": {ore: round(ore_s / belt, 2), row.fuel: round(fuel_s / belt, 2)},
+                "warnings": _warnings(cfg, [row.recipe.name]),
+                "furnace_rows": {"rows": rows, "per_row": row.furnaces, "actual_per_sec": made},
+                "basis": "calculation only: full rows of fuel-burning furnaces, one under another.",
+            }
         dag = solve_production_dag(cfg)
         return {
             "recipe": cfg.target_recipe, "rate_per_sec": cfg.target_items_per_sec,
@@ -352,7 +374,7 @@ class Studio:
             raise ToolError("Neither Factorio 2.1 nor the simulator (rust_sim) is available, so no layout could be checked. Build rust_sim.")
         game = oracle_available() and args.get("verify_in_game", True)
         req = SimRequest(config=cfg, max_time_sec=args.get("max_time_sec", 120), save_result=False, auto_verify_oracle=game,
-                         allow_long_shapes=args.get("allow_long_shapes", False))
+                         simulator_only=not game, allow_long_shapes=args.get("allow_long_shapes", False))
         job = Job("design")
         job.cfg = cfg
 
@@ -442,9 +464,11 @@ class Studio:
                 reader.run()
                 job.error = reader.error or ""
                 if in_game and reader.before and not job.stopping:
-                    req = reader.req
-                    o = own.read(req.text, req.number, req.product, req.answers, req.entries)
-                    own.ask(o, reader.stop)  # settles what lies on the entry belts, as above
+                    o = reader.own_obj
+                    if o is None:
+                        req = reader.req
+                        o = own.read(req.text, req.number, req.product, req.answers, req.entries)
+                        own.ask(o, reader.stop)
                     rates, why = own_job.in_game(o, [("it", own.encode({"blueprint": o.bp}), o.entities)], reader.stop)
                     job.game = {"rate_per_sec": rates.get("it"), **({"error": why} if why else {})}
             finally:
@@ -583,7 +607,9 @@ def _variant_summary(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]:
         "width": v.tile_width, "height": v.tile_height, "area": v.area, "identical_modules": v.copies,
         "target_per_sec": target, "planned_per_sec": round(v.items_per_sec, 3),
         "measured_per_sec": None if rate is None else round(rate, 3), "rate_source": source,
-        "reaches_target": None if rate is None else rate >= target * (0.98 if source == "simulator" and alone() else 0.97),
+        "reaches_target": None if rate is None else (
+            rate > 0 and rate >= target * STRICT if source == "simulator" else reaches_rate(rate, target, cfg.target_recipe)
+        ),
         "power_mw": round(v.power_mw, 1), "inputs_per_sec": v.raw_inputs_per_sec,
         **({"feeds_itself": {**fill, "tell_the_player": "Put `each` of `item` into every machine by hand, once. The surplus usually starts to leave within about `minutes`."}}
            if (fill := self_feeding(v)) else {}),

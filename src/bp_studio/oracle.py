@@ -420,11 +420,13 @@ local function setup_all()
 
     for _, g in ipairs(gates) do
       local tank = surf.find_entities_filtered({{position = {{g.x + 0.5, g.y + 0.5}}, name = "storage-tank"}})[1]
-      local red = defines.wire_connector_id.circuit_red
-      tank.get_wire_connector(red, true).connect_to(g.ent.get_wire_connector(red, true), false)
-      local rule = g.ent.get_or_create_control_behavior()
-      rule.circuit_enable_disable = true
-      rule.circuit_condition = {{first_signal = {{type = "fluid", name = g.c.fluid}}, comparator = ">", constant = g.c.above}}
+      if tank then
+        local red = defines.wire_connector_id.circuit_red
+        tank.get_wire_connector(red, true).connect_to(g.ent.get_wire_connector(red, true), false)
+        local rule = g.ent.get_or_create_control_behavior()
+        rule.circuit_enable_disable = true
+        rule.circuit_condition = {{first_signal = {{type = "fluid", name = g.c.fluid}}, comparator = ">", constant = g.c.above}}
+      end
     end
 
     -- Power injection: connect ONLY ONE infinite power source to the blueprint's own power grid!

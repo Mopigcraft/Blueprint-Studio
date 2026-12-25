@@ -477,3 +477,32 @@ const R = [{name: "uranium", product: "uranium-235", display_name: "Uranium 235"
 console.log(JSON.stringify(["kovarex", "wzbog", "uran", "", "iron"].map(q => namedWay(R[1], q, R))));
 """
     assert _node(code) == [True, True, False, False, False]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_has_rocket_unit_and_materials_label(lang: str) -> None:
+    _has(lang, "unit_rocket", "materials_lbl")
+
+
+def test_settings_keep_own_prefs_and_saves_restore_furnace() -> None:
+    settings = _read("settings.js")
+    saves = _read("saves.js")
+    assert "ownPrefs" in settings
+    assert "c.machines.furnace" in saves
+
+
+def test_web_service_worker_caches_and_bridge_versions_workers() -> None:
+    root = STATIC.parents[2]
+    sw = (root / "web" / "sw.js").read_text(encoding="utf-8")
+    bridge = (root / "web" / "bridge.js").read_text(encoding="utf-8")
+    assert "caches.open" in sw and "[a-z0-9_-]+" in sw
+    assert "web/engine-worker.js?v=" in bridge and "web/py-worker.js?v=" in bridge
+    assert "setInterval(pump" not in bridge
+
+
+def test_results_and_graph_localize_item_and_machine_names() -> None:
+    page = _read("page.js")
+    results = _read("results.js")
+    assert "itemName(n.item)" in page and "entName(n.machine)" in page
+    assert "itemName(s.recipe_name)" in results and "entName(s.machine_name)" in results
+    assert "materialsBox" in results

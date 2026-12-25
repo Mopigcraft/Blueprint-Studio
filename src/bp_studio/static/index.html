@@ -308,6 +308,7 @@
         <div><span data-i18n="kpi_dens"></span><b id="kpiDens">—</b></div><div><span data-i18n="kpi_audit"></span><b id="kpiAudit">—</b></div>
       </div>
       <div id="madeBy" class="chips"></div>
+      <div id="materialsBox" class="chips"></div>
       <div class="chips tab-bar">
         <button class="tab-btn active" type="button" onclick="openTab('tabGraph', this)" data-i18n="tab_graph"></button>
         <button class="tab-btn" type="button" onclick="openTab('tabStages', this)" data-i18n="tab_stages"></button>
@@ -606,10 +607,11 @@ if (API) {
       fails = 0;
       if (API && !window.BP_BOOTED) { window.BP_BOOTED = true; boot(r); }
     } catch (_) {
+      if (window.BP_WEB) return;  // bridge.js already shows its own startup error box in browser-only mode
       fails += 1;
       if (fails >= (API ? 1 : 2)) { show(); if (API) words(); }
     }
-    setTimeout(check, down || fails ? 2000 : 5000);
+    if (!window.BP_WEB || !window.BP_BOOTED) setTimeout(check, down || fails ? 2000 : 5000);
   }
   check();
 })();

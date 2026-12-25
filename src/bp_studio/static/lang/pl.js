@@ -412,6 +412,8 @@ I18N["pl"] = {
   unit_hint: "Jednostka: na sekundę, na minutę albo pełne taśmy wybranego koloru",
   unit_s: "na sekundę",
   unit_min: "na minutę",
+  unit_rocket: "rakiety/min",
+  materials_lbl: "Do budowy:",
   "unit_transport-belt": "żółte taśmy",
   "unit_fast-transport-belt": "czerwone taśmy",
   "unit_express-transport-belt": "niebieskie taśmy",

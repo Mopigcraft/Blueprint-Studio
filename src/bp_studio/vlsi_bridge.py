@@ -418,6 +418,8 @@ def stream_rust_vlsi(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
     )
     stdin_lock = _th.Lock()

@@ -1,18 +1,20 @@
 """A list from FactorioLab (static/factoriolab.js), read with node.
 
-The sample in tests/data was written after FactorioLab's exporter (src/exporter/exporter.ts), not exported by the site:
-not tested on a real file."""
+tests/data/factoriolab_real.csv was exported by the site (tungsten plates, Space Age 2.1, settings of the site as they
+are); the sample beside it was written after its exporter (src/exporter/exporter.ts) and has the rarer columns."""
 
 from __future__ import annotations
 
 import base64
 import json
 import zlib
+from pathlib import Path
 
 from bp_studio.catalog import BELTS, RECIPES
 from test_page import _node, _part, _read
 
-SAMPLE = (__import__("pathlib").Path(__file__).parent / "data" / "factoriolab_sample.csv").read_text(encoding="utf-8")
+SAMPLE_FOLDER = Path(__file__).parent / "data"
+SAMPLE = (SAMPLE_FOLDER / "factoriolab_sample.csv").read_text(encoding="utf-8")
 
 
 def _catalog() -> dict:
@@ -43,6 +45,19 @@ def test_the_sample_list() -> None:
     # nothing is left out without a word
     assert {o["id"]: o["why"] for o in got["others"]} == {"iron-ore-mining": "mining", "my-mod-gizmo": "unknown",
                                                           "copper-plate": "outside", "stone": "outside"}
+
+
+def test_a_file_exported_by_the_site() -> None:
+    text = SAMPLE_FOLDER.joinpath("factoriolab_real.csv").read_text(encoding="utf-8")
+    got = _read_lists(text)[0]
+    assert got["unit"] == "min"
+    plate, iron = got["products"]
+    assert (plate["recipe"], plate["rate"], plate["machine"], plate["belt"]) == ("tungsten-plate", 1000, "foundry", "transport-belt")
+    assert abs(plate["machines"] - 250 / 9) < 1e-9 and plate["modules"] == {"machine": [], "beacon": []}  # "4 ": four empty slots
+    assert iron["recipe"] == "molten-iron-from-lava" and abs(iron["rate"] - 20_000 / 3) < 1e-6
+    assert {o["id"]: o["why"] for o in got["others"]} == {"lava": "mining", "tungsten-ore": "mining", "advanced-oxide-asteroid-crushing": "space", "aquilo": "space"}
+    # the set of data the site opens with is the plain game, not a mod
+    assert _node(_part("factoriolab.js", "factoriolab reading") + f"console.log(JSON.stringify(LAB_PLAIN.includes({json.dumps(got['mod'])})))") is True
 
 
 def test_units_and_spreadsheet_forms() -> None:

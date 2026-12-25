@@ -252,3 +252,45 @@ def test_every_entry_and_exit_is_told(recipe, rate) -> None:
         assert {p["item"] for p in told if p["way"] == "in"} == set(v.raw_inputs_per_sec)
         assert {p["item"] for p in told if p["way"] == "out"} == ({v.stages[-1].item_name, *v.byproducts_per_sec} - {"rocket-part"})
         assert all(0 <= p["x"] and 0 <= p["y"] for p in told)
+
+
+def test_plan_factory_uses_burner_furnace_and_coal() -> None:
+    import threading
+    from bp_studio.mcp_tools import Studio
+
+    tools = Studio(threads=1)
+    plan = tools.plan_factory(
+        {"recipe": "iron-plate", "rate_per_sec": 15, "machines": {"furnace": "stone-furnace"}, "belt": "transport-belt", "inserter": "inserter"},
+        threading.Event(),
+    )
+    assert plan["stages"][0]["machine"] == "stone-furnace"
+    assert plan["stages"][0]["machines"] == 48
+    assert "coal" in plan["inputs_per_sec"] and plan["inputs_per_sec"]["coal"] > 0
+    assert plan["furnace_rows"]["rows"] == 2
+
+
+def test_verify_in_game_false_forces_simulator_only(monkeypatch) -> None:
+    import threading
+    from bp_studio import judge, mcp_tools
+
+    seen = {}
+
+    def fake_start(req):
+        seen["auto_verify_oracle"] = req.auto_verify_oracle
+        seen["simulator_only"] = req.simulator_only
+        return "fake-id"
+
+    monkeypatch.setattr(mcp_tools, "oracle_available", lambda: True)
+    monkeypatch.setattr(mcp_tools, "checked", lambda: True)
+    monkeypatch.setattr(mcp_tools.SESSION_MANAGER, "start_simulation", fake_start)
+    monkeypatch.setattr(mcp_tools.SESSION_MANAGER, "get_sim", lambda _: type("S", (), {"status": "converged", "error": None})())
+
+    tools = mcp_tools.Studio(threads=1)
+    ans = tools.design_blueprint({"recipe": "electronic-circuit", "rate_per_sec": 4, "verify_in_game": False}, threading.Event())
+    assert ans["checked_by"] == "simulator only"
+    job = tools.job(ans["job_id"])
+    tools.wait(job, 5, threading.Event())
+    assert seen == {"auto_verify_oracle": False, "simulator_only": True}
+    with judge.simulator_only(True):
+        assert judge.is_simulator_only()
+    assert not judge.is_simulator_only()

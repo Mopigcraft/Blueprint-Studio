@@ -215,6 +215,8 @@ def rows_for(cfg: StudioConfig) -> BlueprintVariant | None:
     burner = burns(cfg.target_recipe, cfg.machines)
     if cfg.target_recipe not in RECIPES or cfg.quality != QualityTier.NORMAL and not burner or cfg.module_preset != ModulePreset.NONE and not burner:
         return None
+    if not burner and not cfg.allow_long_inserters:
+        return None
     if not burner and len(solve_production_dag(settled(cfg)).stages) > 1:
         return None
     if burner and cfg.quality != QualityTier.NORMAL:

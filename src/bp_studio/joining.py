@@ -337,7 +337,7 @@ class Joining(SearchBase):
 
     def _run_long_rows(self, sim: ContinuousSimJob, whole: StudioConfig, best_map: dict[str, BlueprintVariant]) -> None:
         """The same factory from long rows of one product each. It joins the results when Factorio confirms its rate."""
-        if not oracle_available():
+        if not oracle_available() or judge.alone():
             return
         started = time.perf_counter()
 

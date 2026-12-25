@@ -6,6 +6,9 @@
 // ---- factoriolab reading ----
 const LAB_MOST_CHARS = 500000, LAB_MOST_ROWS = 2000;
 const LAB_UNIT_SEC = {s: 1, min: 60, h: 3600};
+// Their data sets of the plain game (src/data/datasets.ts); 2x1 is Space Age 2.1, which the site opens with. The last
+// three stand where an address without a data set has its page
+const LAB_PLAIN = ["2x1", "2q1", "2.1", "spa", "2.0", "list", "flow", "data"];
 const LAB_ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-.";
 
 // Cells of the whole text; `quoted` tells an empty list ("") from a column left out for this row
@@ -95,10 +98,11 @@ async function labAddress(line) {
 // Why a step the program does not lay out is not offered
 function labWhy(id, machine) {
   if (/-recycling$/.test(id)) return "recycling";
-  if (/-technology$/.test(id) || /^(lab|biolab|rocket-silo)$/.test(machine) && !/rocket|satellite/.test(id)) return "research";
+  if (/-technology$/.test(id) || /^(lab|biolab)$/.test(machine)) return "research";
   if (/drill|pumpjack|offshore-pump|agricultural-tower|asteroid-collector/.test(machine) || /-mining$/.test(id)) return "mining";
   if (/boiler|heat-exchanger|reactor|turbine|heating-tower|steam-engine|generator/.test(machine)) return "power";
-  if (/asteroid|chunk/.test(id)) return "space";
+  // what a platform gathers over a planet or on the way between two is a step named after the place
+  if (/asteroid|chunk/.test(id) || /^(nauvis|vulcanus|gleba|fulgora|aquilo|solar-system-edge|shattered-planet)(-|$)/.test(id)) return "space";
   if (/barrel/.test(id)) return "barrel";
   if (/-spoil$/.test(id)) return "spoil";
   return "unknown";
@@ -239,7 +243,7 @@ function labShow() {
   const ok = got && !got.error;
   el("labResult").hidden = !ok;
   said.textContent = !got ? "" : got.error ? t(`lab_err_${got.error}`)
-    : got.mod && !["spa", "2.0", "list", "flow", "data"].includes(got.mod) ? fill(t("lab_mod"), {mod: got.mod.slice(0, 30)}) : "";
+    : got.mod && !LAB_PLAIN.includes(got.mod) ? fill(t("lab_mod"), {mod: got.mod.slice(0, 30)}) : "";
   said.classList.toggle("warn", !!said.textContent);
   if (!ok) return;
   el("labAsk").hidden = !!got.unit;

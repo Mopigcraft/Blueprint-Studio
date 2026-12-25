@@ -391,6 +391,8 @@ I18N["de"] = {
   unit_hint: "Einheit: pro Sekunde, pro Minute oder volle Fließbänder einer Farbe",
   unit_s: "pro Sekunde",
   unit_min: "pro Minute",
+  unit_rocket: "Raketen/Min",
+  materials_lbl: "Zum Bauen:",
   "unit_transport-belt": "gelbe Fließbänder",
   "unit_fast-transport-belt": "rote Fließbänder",
   "unit_express-transport-belt": "blaue Fließbänder",

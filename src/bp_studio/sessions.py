@@ -205,6 +205,10 @@ class StudioSessionManager(ModuleSearch, Joining):
         return s.set_live_workers(workers)
 
     def _run_continuous_sim(self, sim: ContinuousSimJob) -> None:
+        with judge.simulator_only(sim.req.simulator_only):
+            self._run_continuous_sim_body(sim)
+
+    def _run_continuous_sim_body(self, sim: ContinuousSimJob) -> None:
         req = sim.req
         cfg = req.config
         if req.objective == "minimize_power":
@@ -222,6 +226,7 @@ class StudioSessionManager(ModuleSearch, Joining):
                 else (BeaconStrategy.SANDWICH if req.objective == "max_output_beacons" else BeaconStrategy.COMPACT)
             )
             whole = cfg = settled(cfg)
+            req.config = whole
             if self._run_furnaces(sim, whole):
                 return
             # Something spoils: only cells made of rows take spoilage out, and the factory is made as one module

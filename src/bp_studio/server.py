@@ -80,15 +80,25 @@ def _host_of(value: str) -> str:
     return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
 
 
+MAX_BODY_BYTES = 10 * 1024 * 1024  # 10 MB: enough for huge blueprint books, stops accidental OOM
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next: Any) -> Response:
     if _host_of(request.headers.get("host", "")) not in LOCAL_NAMES:
         return Response("This app answers on 127.0.0.1 / localhost only.", status_code=403)
+    raw_len = request.headers.get("content-length")
+    if raw_len is not None:
+        try:
+            if int(raw_len) > MAX_BODY_BYTES:
+                return Response("Request body is too large.", status_code=413)
+        except ValueError:
+            return Response("Invalid Content-Length header.", status_code=400)
     web = request.headers.get("origin", "").rstrip("/")
     web = web if web in WEB_ORIGINS else ""
     if web and request.method == "OPTIONS":  # the browser asks first; Private Network Access: a public page to this computer
         return Response(status_code=204, headers={
-            "Access-Control-Allow-Origin": web, "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE",
+            "Access-Control-Allow-Origin": web, "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE",
             "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Private-Network": "true",
             "Access-Control-Max-Age": "600", "Vary": "Origin"})
     if request.method not in ("GET", "HEAD", "OPTIONS") and not web:
@@ -420,6 +430,7 @@ def api_mall_build(payload: dict[str, Any]) -> dict[str, Any]:
 
 # One mall built in the background at a time (a new one stops the old): the page asks how it goes
 _MALL_JOB: dict[str, Any] = {}
+_MALL_LOCK = threading.Lock()
 
 
 @app.post("/api/mall/start")
@@ -440,8 +451,9 @@ def api_mall_start(payload: dict[str, Any]) -> dict[str, Any]:
     def run() -> None:
         job.run()
         if job.state == "done" and job.picture and job.picture.get("ok"):
-            _LAST_MALL.clear()
-            _LAST_MALL[_mall_key(req)] = job.picture
+            with _MALL_LOCK:
+                _LAST_MALL.clear()
+                _LAST_MALL[_mall_key(req)] = job.picture
 
     threading.Thread(target=run, name="mall-build", daemon=True).start()
     return {"id": job.id}
@@ -470,9 +482,11 @@ def api_mall_verify(payload: dict[str, Any]) -> dict[str, Any]:
     from bp_studio.mall import verify
 
     req = _mall_request(payload)
-    _MALL_CHECK["stop"] = True  # only one test at a time
-    check = _MALL_CHECK = {"stop": False}  # before the mall is built: Stop pressed meanwhile counts too
-    built = _LAST_MALL.get(_mall_key(req)) or _mall_built(req)
+    with _MALL_LOCK:
+        _MALL_CHECK["stop"] = True  # only one test at a time
+        check = _MALL_CHECK = {"stop": False}  # before the mall is built: Stop pressed meanwhile counts too
+        cached = _LAST_MALL.get(_mall_key(req))
+    built = cached or _mall_built(req)
     if not built.get("ok"):
         return {"ok": False, "error": built.get("error"), "machines": []}
     if check["stop"]:
@@ -488,7 +502,8 @@ _MALL_CHECK: dict[str, bool] = {"stop": False}
 
 @app.post("/api/mall/verify/stop")
 def api_mall_verify_stop() -> dict[str, Any]:
-    _MALL_CHECK["stop"] = True
+    with _MALL_LOCK:
+        _MALL_CHECK["stop"] = True
     return {"ok": True}
 
 
@@ -539,7 +554,9 @@ def api_own_job_stop(job_id: str) -> dict[str, Any]:
 @app.post("/api/sim/start")
 def api_sim_start(req: SimRequest) -> dict[str, Any]:
     try:
-        sim_id = SESSION_MANAGER.start_simulation(req)
+        # Never accept arbitrary filesystem paths from HTTP callers; cells_dir is internal (ranking / suite)
+        safe_req = req.model_copy(update={"cells_dir": None}) if req.cells_dir is not None else req
+        sim_id = SESSION_MANAGER.start_simulation(safe_req)
         return {"sim_id": sim_id, "status": "running"}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -599,6 +616,14 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         variants = list(sim.variants)
         milestones = dict(sim.milestones)
         oracle_rep = sim.oracle_report
+        stop_reason = sim.stop_reason
+        copies = sim.copies
+        warm_started = sim.warm_started
+        warm_run_number = sim.warm_run_number
+        warm_prev_eff = round(sim.warm_prev_eff, 4)
+        book = sim.book
+        ways = dict(sim.ways)
+        tests = list(sim.tests)
         elapsed = sim.elapsed_sec if status not in ("running", "verifying") else round(time.perf_counter() - sim.started_at, 2)
 
     resp: dict[str, Any] = {
@@ -606,16 +631,16 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         # Who says what a layout makes: without a game the simulator, and the page words it so
         "checker": "simulator" if judge.alone() else "game",
         "status": status,
-        "stop_reason": sim.stop_reason,
+        "stop_reason": stop_reason,
         "engine_used": engine,
         "steps": steps,
         "tools": tools,
         "gains": gains,
         "algorithms": algorithms,
-        "copies": sim.copies,
-        "warm_started": sim.warm_started,
-        "warm_run_number": sim.warm_run_number,
-        "warm_prev_eff": round(sim.warm_prev_eff, 4),
+        "copies": copies,
+        "warm_started": warm_started,
+        "warm_run_number": warm_run_number,
+        "warm_prev_eff": warm_prev_eff,
         "phase": phase,
         "error": err,
         "elapsed_sec": elapsed,
@@ -636,9 +661,9 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         "version": ver,
         "history": hist,
         "event_log": logs,
-        "book": sim.book,
-        "ways": dict(sim.ways),
-        "tests": list(sim.tests),
+        "book": book,
+        "ways": ways,
+        "tests": tests,
         "telemetry": read_telemetry(active_workers=SESSION_MANAGER.active_workers()),
     }
 

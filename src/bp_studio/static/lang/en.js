@@ -412,6 +412,8 @@ I18N["en"] = {
   unit_hint: "Unit: per second, per minute, or full belts of one colour",
   unit_s: "per second",
   unit_min: "per minute",
+  unit_rocket: "rockets/min",
+  materials_lbl: "To build:",
   "unit_transport-belt": "yellow belts",
   "unit_fast-transport-belt": "red belts",
   "unit_express-transport-belt": "blue belts",

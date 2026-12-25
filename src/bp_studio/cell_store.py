@@ -101,6 +101,8 @@ class CellStore:
         key["target_items_per_sec"] = round(cfg.target_items_per_sec, 5)
         if not key["speed_recipes"]:
             del key["speed_recipes"]  # cells kept by older versions stay valid
+        else:
+            key["speed_recipes"] = sorted(key["speed_recipes"])
         if key["headroom"] == 1.0:
             del key["headroom"]
         text = json.dumps([engine_tag(), beacons.value, key, tag], sort_keys=True)

@@ -97,7 +97,8 @@ def run_stoppable(
         finally:
             limit.release()
     proc = subprocess.Popen(
-        cmd, stdin=subprocess.PIPE if input is not None else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kwargs
+        cmd, stdin=subprocess.PIPE if input is not None else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace", **kwargs
     )
     end = time.monotonic() + timeout
     try:

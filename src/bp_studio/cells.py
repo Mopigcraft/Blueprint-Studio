@@ -199,6 +199,7 @@ class CellSearch:
         self.store = None if lay_out else CellStore(folder)
         self._stop = stop
         self.asked: Counter[str] = Counter()  # who measured the cells: "simulator" or "game"
+        self._sim_only = judge.is_simulator_only()
         self._measure = measure or ((lambda v, c: _measure(v, c, self._stop, self.asked)) if oracle_available() or judge.available() else None)
         # Beacons save machines but take space themselves, so "auto" tries cells both with and without them
         self.beacon_options = (
@@ -450,15 +451,16 @@ class CellSearch:
         measure = self._measure
 
         def proven(w: tuple[CellPlan, Piece]) -> BlueprintVariant | None:
-            c, piece = w
-            v = None if stop() else _fed(piece, c.dag, c.config)
-            if v is None:
-                return None
-            joined = make_piece(v, c.config)  # with its exits led together, like the chosen one
-            if _same_ports(c.piece, joined) is None or _space(joined) > _space(c.piece) * 1.06:
-                return None
-            real = measure(v, c.config) if works_with_one_lane(v, c.config) else None
-            return v if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies, c.config.target_recipe) else None
+            with judge.simulator_only(self._sim_only):
+                c, piece = w
+                v = None if stop() else _fed(piece, c.dag, c.config)
+                if v is None:
+                    return None
+                joined = make_piece(v, c.config)  # with its exits led together, like the chosen one
+                if _same_ports(c.piece, joined) is None or _space(joined) > _space(c.piece) * 1.06:
+                    return None
+                real = measure(v, c.config) if works_with_one_lane(v, c.config) else None
+                return v if real is not None and judge.reaches(real, c.spec.rate / c.spec.copies, c.config.target_recipe) else None
 
         with ThreadPoolExecutor(PARALLEL_CELLS) as pool:
             made = list(pool.map(proven, wanted))

@@ -23,7 +23,7 @@ function iconsMissing() {
   if (iconsTold || !el("dlgIcons")) return;
   if (document.querySelector("dialog:modal")) { setTimeout(iconsMissing, 1500); return; }  // not over another window
   iconsTold = true;
-  el("dlgIcons").querySelector("a").hidden = !API;  // on the page of the app itself there is no helper to get
+  el("dlgIcons").querySelector("a").hidden = !API || !!window.BP_WEB;  // on the app or browser-only page there is no helper to get
   openDlg("dlgIcons"); el("btnIconsOk").focus();
 }
 el("btnIconsOk").onclick = () => el("dlgIcons").close();
@@ -55,6 +55,7 @@ const prefsNow = () => ({
   workers: parseInt(el("rngWorkers").value, 10), ...Object.fromEntries(Object.entries(FIELDS).map(([key, id]) => [key, valueOf(id)])),
   look: Object.fromEntries(LOOK.map(id => [id, valueOf(id)])),
   mall: typeof mallPrefs === "function" ? mallPrefs() : PREFS.mall,
+  own: typeof ownPrefs === "function" ? ownPrefs() : PREFS.own,
   save_blocks: savedBlocks,
   welcome: PREFS.welcome || undefined, ask: PREFS.welcome ? undefined : PREFS.ask,
   have: PREFS.have, have_rate: PREFS.have_rate, panels_taken: panelsTaken || undefined,

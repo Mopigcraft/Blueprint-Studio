@@ -6,7 +6,7 @@ from bp_studio.catalog import get_recipe, left_per_craft, loop_items, made_per_c
 from bp_studio.flow import check_flow
 from bp_studio.exporter import first_fill_note
 from bp_studio.loops import FILL, fill_note, first_fill, is_loop, self_feeding
-from bp_studio.models import StudioConfig
+from bp_studio.models import BeaconStrategy, StudioConfig
 from bp_studio.module_search import whole_patterns
 from bp_studio.modules import module_config, tidied
 from bp_studio.oracle import oracle_available, verify_variants_in_factorio
@@ -110,7 +110,7 @@ def test_the_player_is_told():
 def test_nothing_tidies_the_loop_away(copies):
     """The bend that brings the wave down to one lane looked needless, was taken out, and the block gave nothing."""
     one = module_config(_cfg(0.1, "midgame_tier2", "auto", belt_tier="transport-belt", inserter_tier="inserter"), copies)
-    v = (whole_patterns(one) or whole_patterns(one.model_copy(update={"beacon_strategy": "none"})))[0]
+    v = (whole_patterns(one) or whole_patterns(one.model_copy(update={"beacon_strategy": BeaconStrategy.NONE})))[0]
     assert tidied(v, one) is v
 
 

@@ -22,7 +22,7 @@ function repeatNote(r) {
   const p = document.createElement("small"), [item, share] = Object.entries(r.shares).sort((a, b) => b[1] - a[1])[0] || [];
   const byBelt = share && Math.floor(1 / share + .01) <= r.most;
   p.className = "repeat-note";
-  p.textContent = `${t("rep_fits")} ${r.most} ${t("rep_pieces")} ${t("rep_limit")}: ${byBelt ? `${item.replace(/-/g, " ")} (${fmtNum(share * 100, 1)}% ${t("rep_belt")})` : t("rep_pipe")}.`;
+  p.textContent = `${t("rep_fits")} ${r.most} ${t("rep_pieces")} ${t("rep_limit")}: ${byBelt ? `${itemName(item)} (${fmtNum(share * 100, 1)}% ${t("rep_belt")})` : t("rep_pipe")}.`;
   return p;
 }
 // A book of blocks: how to use it, and the whole book with its instructions in one copy
@@ -334,6 +334,30 @@ function renderActiveSim(autoFit = true) {
     aList.appendChild(row);
   }
 
+  // Materials list: what it takes to build this layout by hand
+  const matBox = el("materialsBox");
+  if (matBox) {
+    const counts = new Map();
+    for (const e of av.entities || []) {
+      counts.set(e.name, (counts.get(e.name) || 0) + 1);
+      for (const [m, c] of Object.entries(e.modules || {})) if (c > 0) counts.set(m, (counts.get(m) || 0) + c);
+    }
+    const items = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+    if (items.length) {
+      const pills = items.map(([name, cnt]) => {
+        const chip = document.createElement("span"); chip.className = "pill";
+        const label = /-module(?:-\d)?$/.test(name) ? moduleName(name) : entName(name);
+        chip.append(makeIcon(name), `${fmtNum(cnt)}× ${label}`);
+        return chip;
+      });
+      matBox.replaceChildren(t("materials_lbl"), ...pills);
+      matBox.classList.remove("hidden");
+    } else {
+      matBox.replaceChildren();
+      matBox.classList.add("hidden");
+    }
+  }
+
   // Stages Table
   const tb = el("stagesTbody"); tb.textContent = "";
   // Only the product itself is measured: its row says so, the others stay the plan
@@ -343,8 +367,8 @@ function renderActiveSim(autoFit = true) {
     const tr = document.createElement("tr");
     const cells = [
       {t: `#${s.stage_index}`},
-      {t: s.recipe_name, icon: s.recipe_name},
-      {t: s.machine_name, icon: s.machine_name},
+      {t: itemName(s.recipe_name), icon: s.recipe_name},
+      {t: entName(s.machine_name), icon: s.machine_name},
       {t: s.required_per_sec.toFixed(2)},
       made && s.recipe_name === lastItem ? {t: made.rate.toFixed(2), cls: {slow: "warn", none: "bad"}[short] || "measured"} : {t: s.actual_per_sec.toFixed(2)},
       {t: `${s.machine_count} (${s.parallel_rows}×)`},
@@ -361,7 +385,7 @@ function renderActiveSim(autoFit = true) {
     }
     tb.appendChild(tr);
   }
-  const rawS = Object.entries(av.raw_inputs_per_sec || {}).map(([k, v]) => `${k}: ${v}/s`).join(" | ");
+  const rawS = Object.entries(av.raw_inputs_per_sec || {}).map(([k, v]) => `${itemName(k)}: ${v}/s`).join(" | ");
   el("busSummary").textContent = rawS;
 
   drawSvg(av, autoFit);

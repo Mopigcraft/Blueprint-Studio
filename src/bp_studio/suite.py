@@ -80,7 +80,9 @@ def _rows_only(task: dict[str, Any]) -> bool:
 
 def steady(task: dict[str, Any]) -> bool:
     """The seed changes nothing here, so one run says it all."""
-    return task.get("kind") in ("mall", "own") or _rows_only(task)
+    from bp_studio.loops import is_loop
+
+    return task.get("kind") in ("mall", "own") or _rows_only(task) or is_loop(task.get("target_recipe", ""))
 
 
 def _search_floor(task: dict[str, Any]) -> dict[str, Any]:

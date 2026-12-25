@@ -391,6 +391,8 @@ I18N["zh-CN"] = {
   unit_hint: "单位：每秒、每分钟，或指定颜色的满传送带",
   unit_s: "每秒",
   unit_min: "每分钟",
+  unit_rocket: "火箭/分钟",
+  materials_lbl: "建造材料：",
   "unit_transport-belt": "黄色传送带",
   "unit_fast-transport-belt": "红色传送带",
   "unit_express-transport-belt": "蓝色传送带",

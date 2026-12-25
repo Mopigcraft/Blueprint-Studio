@@ -15,10 +15,12 @@ Without a game (the browser, a computer without Factorio) the simulator judges a
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 import math
 import os
 import subprocess
+import threading
 
 from bp_studio import simulator
 from bp_studio.catalog import BURNERS, POLES, research_of
@@ -33,13 +35,33 @@ SHORT_WARMUP, WARMUP = 14_400, 72_000
 STRICT = 0.98  # of the plan, when the simulator judges alone: from 95 to 98% it was sometimes wrong
 
 
+_SIM_ONLY = threading.local()
+
+
+def is_simulator_only() -> bool:
+    """True inside `with simulator_only():`, forcing simulator checks even when Factorio is installed."""
+    return bool(getattr(_SIM_ONLY, "on", False))
+
+
+@contextmanager
+def simulator_only(enabled: bool = True) -> Iterator[None]:
+    """Run checks in the simulator only for this thread (used by MCP when verify_in_game=False)."""
+    prev = is_simulator_only()
+    if enabled:
+        _SIM_ONLY.on = True
+    try:
+        yield
+    finally:
+        _SIM_ONLY.on = prev
+
+
 def available() -> bool:
     return os.environ.get("BP_STUDIO_SIMULATOR") != "0" and (simulator.IN_PAGE is not None or simulator.SIM_BIN.is_file())
 
 
 def alone() -> bool:
-    """No game here, so what the simulator says is all there is."""
-    return available() and not oracle_available()
+    """No game here (or simulator-only was asked for), so what the simulator says is all there is."""
+    return available() and (is_simulator_only() or not oracle_available())
 
 
 def checked() -> bool:
@@ -146,7 +168,7 @@ def measure_cell(
     count = Counter() if count is None else count
     if available():
         rate = rates([v], cfg, ticks, stop=stop)[0]
-        if not oracle_available():
+        if alone():
             count["simulator"] += 1
             return rate
         if rate is not None and simulator.verdict(rate, needed / LIMIT) != "close":

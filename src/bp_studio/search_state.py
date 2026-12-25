@@ -91,6 +91,7 @@ class SimRequest(BaseModel):
     save_result: bool = True  # keep the best confirmed layout in the `saves` folder
     seed: int | None = None  # the ranking repeats a run with the same seed; the app takes the time
     auto_verify_oracle: bool = True  # the best results that were not measured during the search
+    simulator_only: bool = False  # never start Factorio for this search; the simulator checks every layout
     warm_start: bool = True
     # A very big factory as a book of separate blocks, one for every product, joined by the player
     book: bool = False

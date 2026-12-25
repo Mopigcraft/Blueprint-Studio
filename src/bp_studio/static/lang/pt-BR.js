@@ -391,6 +391,8 @@ I18N["pt-BR"] = {
   unit_hint: "Unidade: por segundo, por minuto ou esteiras cheias de uma cor",
   unit_s: "por segundo",
   unit_min: "por minuto",
+  unit_rocket: "foguetes/min",
+  materials_lbl: "Para construir:",
   "unit_transport-belt": "esteiras amarelas",
   "unit_fast-transport-belt": "esteiras vermelhas",
   "unit_express-transport-belt": "esteiras azuis",

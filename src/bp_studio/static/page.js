@@ -340,7 +340,7 @@ function renderGraph(v) {
       d += `${i ? `L ${x1} ${a.mid}` : `M ${x1} ${a.mid}`} C ${x1 + c} ${a.mid} ${b.x - c} ${b.mid} ${b.x} ${b.mid} `;
     });
     const line = svgEl("path", {d, fill: "none", stroke: color(x.item), "stroke-width": 1.5 + 5 * Math.sqrt(x.rate / max.all), class: "g-line"});
-    const title = svgEl("title", {}); title.textContent = `${x.item}: ${perSec(x.rate)}`; line.append(title);
+    const title = svgEl("title", {}); title.textContent = `${itemName(x.item)}: ${perSec(x.rate)}`; line.append(title);
     svg.append(line);
     return [x, line];
   });
@@ -350,8 +350,8 @@ function renderGraph(v) {
     group.append(svgEl("rect", {width: nw, height: nh, rx: 7}), svgEl("image", {href: API + `/api/icon/${encodeURIComponent(n.item)}`, x: 9, y: 13, width: 36, height: 36}));
     // the product says what was measured, the other boxes are the plan
     const own = v.made && n.kind === "stage" && n.item === v.made.item;
-    const name = n.item.replaceAll("-", " "), line2 = `${perSec(own ? v.made.rate : n.rate)}`;
-    const line3 = n.kind === "stage" ? `${fmtNum(n.machines)}× ${n.machine.replaceAll("-", " ")}` : t(n.kind === "input" ? "g_input" : "g_waste");
+    const name = itemName(n.item), line2 = `${perSec(own ? v.made.rate : n.rate)}`;
+    const line3 = n.kind === "stage" ? `${fmtNum(n.machines)}× ${entName(n.machine)}` : t(n.kind === "input" ? "g_input" : "g_waste");
     [[name, 18, "g-name"], [line2, 35, "g-rate"], [line3, 51, "g-more"]].forEach(([str, ty, cls]) => {
       const tx = svgEl("text", {x: 53, y: ty, class: cls});
       if (own && cls === "g-rate" && v.made.short) tx.style.fill = v.made.short === "none" ? "var(--danger)" : "var(--warn)";
@@ -371,7 +371,7 @@ function renderMadeBy(v) {
   if (!v.algorithm) return;
   const cells = (v.cells || []).map(c => {
     const chip = document.createElement("span"); chip.className = "pill";
-    chip.append(makeIcon(c.item_name), `${c.copies}× ${c.item_name}, ${t("n_machines")} ${c.machine_count}, ${t(c.made_by === "strip" ? "a_strip" : "a_block").toLowerCase()}`);
+    chip.append(makeIcon(c.item_name), `${c.copies}× ${itemName(c.item_name)}, ${t("n_machines")} ${c.machine_count}, ${t(c.made_by === "strip" ? "a_strip" : "a_block").toLowerCase()}`);
     return chip;
   });
   const modules = v.copies > 1 ? [`${t("n_modules")} ${v.copies} `] : [];

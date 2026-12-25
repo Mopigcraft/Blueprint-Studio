@@ -70,6 +70,12 @@ class Rcon:
         body = self._take(struct.unpack("<i", self._take(4))[0])
         return struct.unpack("<i", body[:4])[0], body[8:-2].decode("utf-8", "replace")
 
+    def close(self) -> None:
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
     def _take(self, n: int) -> bytes:
         got = b""
         while len(got) < n:
@@ -107,6 +113,7 @@ def _copy_mods(src: Path, dst: Path) -> None:
 def _question(save: Path, exe: Path) -> dict[str, Any]:
     work = Path(tempfile.mkdtemp(prefix="bp_save_"))
     proc: subprocess.Popen[Any] | None = None
+    console: Rcon | None = None
     try:
         mods = user_folder() / "mods"
         if mods.is_dir():
@@ -143,6 +150,8 @@ def _question(save: Path, exe: Path) -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         raise SaveError("gs_failed", str(exc)) from exc
     finally:
+        if console is not None:
+            console.close()
         if proc is not None:
             kill_tree(proc)
         remove_dir(work)

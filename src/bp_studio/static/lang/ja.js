@@ -391,6 +391,8 @@ I18N["ja"] = {
   unit_hint: "単位: 毎秒、毎分、または選んだ色のフルベルト",
   unit_s: "毎秒",
   unit_min: "毎分",
+  unit_rocket: "ロケット/分",
+  materials_lbl: "必要資材:",
   "unit_transport-belt": "黄色ベルト",
   "unit_fast-transport-belt": "赤ベルト",
   "unit_express-transport-belt": "青ベルト",

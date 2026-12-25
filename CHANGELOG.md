@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.1]
+A maintenance release with fixes for the browser page, FactorioLab imports, MCP, and reliability.
+
+**The page and browser version**
+- **Faster repeat visits in the browser:** the service worker now keeps versioned program files and icons in the browser's cache across visits, and worker scripts are versioned with each release.
+- **Rockets per minute:** when designing rocket parts, you can now enter the rate in rockets/min (50 parts per rocket).
+- **Materials list in Details:** every layout now shows a "To build" list of buildings, belts, inserters and modules with counts and icons.
+- **FactorioLab imports:** Space Age 2.1 exports (`2x1`/`2q1`/`2.1`) are no longer treated as mods, and planet/flight entries are recognized as space. Tested on a real export from FactorioLab.
+- **Translations:** item and machine names in the production diagram, stages table and inputs summary now use your chosen language instead of internal English IDs.
+- Fixed: "Your own blueprint" settings are now saved between visits, loading a saved layout restores the chosen furnace, editing saved layouts from GitHub Pages works over CORS (`PATCH`), and switching languages updates all modes reliably.
+
+**MCP and desktop reliability**
+- `plan_factory` now counts stone and steel furnaces accurately (including coal), and `design_blueprint` with `verify_in_game=false` strictly uses the simulator without launching Factorio.
+- Fixed UTF-8 subprocess decoding on Windows, `cells_dir` isolation on the local HTTP API, and reproducible seeds in cell search.
+- Added Kovarex, uranium processing, coal liquefaction and rocket silo to the benchmark suite (`benchmarks/suite/tasks.json`), plus automated WebAssembly simulator checks in the GitHub Pages workflow.
+
 ## [1.4.0]
 This version is for new players, and it goes all the way to the rocket.
 

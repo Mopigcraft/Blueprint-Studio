@@ -391,6 +391,8 @@ I18N["es-ES"] = {
   unit_hint: "Unidad: por segundo, por minuto o cintas llenas de un color",
   unit_s: "por segundo",
   unit_min: "por minuto",
+  unit_rocket: "cohetes/min",
+  materials_lbl: "Para construir:",
   "unit_transport-belt": "cintas amarillas",
   "unit_fast-transport-belt": "cintas rojas",
   "unit_express-transport-belt": "cintas azules",

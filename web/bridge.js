@@ -128,7 +128,7 @@
   }
   function thread(i) {
     if (!pool[i]) {
-      const worker = new Worker(new URL("web/engine-worker.js", here));
+      const worker = new Worker(new URL(`web/engine-worker.js?v=${encodeURIComponent(CFG.version)}`, here));
       const started = new Promise(ok => { worker.onmessage = e => { if (e.data.ready) ok(); }; });
       worker.postMessage({ module: engineModule, sim: simModule });
       pool[i] = { worker, started };
@@ -203,9 +203,14 @@
   // ---- requests of the page ----------------------------------------------------------------------------------------
   let inbox, inboxBytes, engineCtl, engineBytes, py;
   const queue = [], waiting = new Map();
-  let nextId = 1, keeping = null;  // keeping: the files of the answer that comes next
+  let nextId = 1, keeping = null, pumpTimer = 0;  // keeping: chained IndexedDB writes; pumpTimer: only while inbox is busy
   function pump() {
-    if (!inbox || Atomics.load(inbox, 0) !== 0 || !queue.length) return;
+    if (pumpTimer) { clearTimeout(pumpTimer); pumpTimer = 0; }
+    if (!inbox || !queue.length) return;
+    if (Atomics.load(inbox, 0) !== 0) {
+      pumpTimer = setTimeout(pump, 15);
+      return;
+    }
     const req = queue.shift(), bytes = enc.encode(JSON.stringify(req));
     if (bytes.length > inboxBytes.length) {
       const r = waiting.get(req.id); waiting.delete(req.id);
@@ -247,11 +252,13 @@
     else if (m.type === "ready") { progress("start", 1); closeBox(); readyOk(); }
     else if (m.type === "failed") fail(m.error);
     else if (m.type === "took") pump();
-    else if (m.type === "files") keeping = keep(m.put, m.gone);
+    else if (m.type === "files") {
+      const prev = keeping || Promise.resolve(true);
+      keeping = prev.then(() => keep(m.put, m.gone));
+    }
     else if (m.type === "response") {
       const r = waiting.get(m.id), kept = keeping;
       waiting.delete(m.id);
-      keeping = null;
       const reply = ok => r.resolve(ok !== false ? new Response(m.body, { status: m.status, headers: JSON.parse(m.headers || "{}") })
         : new Response(JSON.stringify({ detail: "The browser could not keep it." }), { status: 507 }));
       if (r) r.writes && kept ? kept.then(reply) : reply();
@@ -293,12 +300,11 @@
     engineModule = module;
     simModule = sim;
     merger = await WebAssembly.instantiate(module, { env: { now_ms: () => performance.now() } });
-    py = new Worker(new URL("web/py-worker.js", here), { type: "module" });
+    py = new Worker(new URL(`web/py-worker.js?v=${encodeURIComponent(CFG.version)}`, here), { type: "module" });
     py.onmessage = onWorker;
     py.onerror = e => fail(e.message || "worker error");
     py.postMessage({ type: "init", inbox: inboxBuf, engine: engineBuf, pyodide: CFG.pyodide, highs: CFG.highs,
       bundle: new URL(`web/bundle.zip?v=${CFG.version}`, here).href, files, cores });
-    setInterval(pump, 25);
   }
   const go = () => start().catch(e => fail(String(e && e.message || e)));
   if (document.body) go(); else document.addEventListener("DOMContentLoaded", go);

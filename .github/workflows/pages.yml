@@ -22,18 +22,29 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: Engine as WebAssembly
         working-directory: rust_vlsi
         env:
           RUSTFLAGS: "-C link-arg=--export=alloc -C link-arg=--export=dealloc -C link-arg=--export=out_ptr -C link-arg=--export=run_part -C link-arg=--export=merge"
-        run: |
-          rustup target add wasm32-unknown-unknown
-          cargo build --release --target wasm32-unknown-unknown
+        run: cargo build --release --target wasm32-unknown-unknown
+      - name: Simulator (native and WebAssembly)
+        working-directory: rust_sim
+        run: cargo build --release
       - name: Simulator as WebAssembly
         working-directory: rust_sim
         env:
           RUSTFLAGS: "-C link-arg=--export=alloc -C link-arg=--export=dealloc -C link-arg=--export=out_ptr -C link-arg=--export=simulate"
         run: cargo build --release --target wasm32-unknown-unknown
+      - name: Check WebAssembly simulator
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q -p no:cacheprovider tests/test_sim_wasm.py
       - run: python tools/build_site.py site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
