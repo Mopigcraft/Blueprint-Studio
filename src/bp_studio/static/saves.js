@@ -259,7 +259,7 @@ function saveRow(s, trash, open, title) {
     button(t("btn_copy_bp"), b => copyText(b, async () => { const got = await savesCall(`/${encodeURIComponent(s.id)}`); return got.book_string || got.layout.blueprint_string; })),
     button(t("sv_delete"), async () => { await savesCall(`/${encodeURIComponent(s.id)}`, "DELETE"); if (openedSave && openedSave.save.id === s.id) closeSave(); await loadSaves(); }),
   );
-  body.append(noteBox, tagBox, make("span", "count", t("sv_log")), make("pre", "log", s.log.join("\n")), foot);
+  body.append(noteBox, tagBox, make("span", "hint", t("sv_log")), make("pre", "log", s.log.join("\n")), foot);
   more.append(make("summary", "", t("sv_more")), body);
   row.append(more);
   return row;

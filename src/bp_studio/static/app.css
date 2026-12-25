@@ -135,7 +135,7 @@
   .rate input[aria-invalid="true"] { border-color: var(--danger); }
   .rate .btn { min-width: 62px; padding: 0 var(--s3); border-left: 0; border-radius: 0 var(--r-s) var(--r-s) 0; }
   #btnStart, #btnStop { min-width: 120px; }
-  .count { color: var(--muted); }
+  .count, .hint { color: var(--muted); }
 
   .stage { grid-area: stage; position: relative; min-height: 0; background: var(--d-ground); }
   .stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; box-shadow: var(--sunk); }
@@ -449,7 +449,7 @@
   .dlg-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) var(--s3) var(--s2) var(--s5); background: var(--raised); border-bottom: 1px solid var(--edge); box-shadow: var(--lift); }
   .dlg-head h2 { margin: 0; font-size: var(--fs-xl); font-weight: 600; }
   .dlg-body { padding: var(--s4) var(--s5) var(--s5); overflow-y: auto; display: grid; gap: var(--s4); align-content: start; }
-  .dlg-body p.count { margin: 0; font-size: var(--fs-s); }
+  .dlg-body p.hint { margin: 0; font-size: var(--fs-s); }
   .dlg-body.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: var(--s4) var(--s6); }
   .dlg-body.two > section { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
   .dlg-body.two > section.wide { grid-column: 1 / -1; padding-top: var(--s3); border-top: 1px solid var(--line); }
@@ -561,7 +561,7 @@
   @media (max-width: 1080px) {
     .brand span { display: none; }
     :root { --rail-w: 240px; }
-    .top .count, .rate-min { display: none; }  /* only the counters of the bar: .count is also the class of notes */
+    .top .count, .rate-min { display: none; }  /* the counters of the bar; notes are .hint */
     .product { max-width: 190px; }
     .top select { max-width: 150px; }
     .steps li:not(.now) { padding: var(--s1) var(--s1); }

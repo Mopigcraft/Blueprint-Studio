@@ -287,9 +287,9 @@ function renderActiveSim(autoFit = true) {
   el("kpiDim").textContent = `${av.tile_width}×${av.tile_height}`;
   el("kpiRate").textContent = short === "none" ? t("seal_none") : short ? ofGoal(rd, av) : `${perSec(rateOf(rd, av))}`;
   el("kpiRate").className = {slow: "warn", none: "bad"}[short] || "";
-  el("kpiPower").textContent = `${av.power_mw.toFixed(2)} MW`;
-  el("kpiBelt").textContent = `${av.max_belt_load_pct.toFixed(0)}%`;
-  el("kpiDens").textContent = `${(av.packing_density * 100).toFixed(1)}%`;
+  el("kpiPower").textContent = `${fmtNum(av.power_mw, 2)} MW`;
+  el("kpiBelt").textContent = `${fmtNum(av.max_belt_load_pct)}%`;
+  el("kpiDens").textContent = `${fmtNum(av.packing_density * 100, 1)}%`;
   el("kpiAudit").textContent = `${av.audit.score_pct} / 100`;
 
   el("txtBlueprint").value = av.blueprint_string || "";
@@ -311,7 +311,7 @@ function renderActiveSim(autoFit = true) {
     const ob = document.createElement("div");
     ob.className = "diag-box";
     const stTxt = Object.entries(avOracle.status_breakdown || {}).map(([k, val]) => `${statusName(k)}: ${val}`).join(", ");
-    ob.textContent = `${t("oracle_verified")} (${rd.oracle_report.elapsed_sec}s): ${t("or_line").replace("{real}", avOracle.real_items_per_sec.toFixed(2)).replace("{est}", avOracle.estimated_items_per_sec.toFixed(2)).replace("{pct}", avOracle.target_achievement_pct).replace("{work}", avOracle.working_pct).replace("{bad}", avOracle.failed_placements).replace("{status}", stTxt)}`;
+    ob.textContent = `${t("oracle_verified")} (${fmtNum(rd.oracle_report.elapsed_sec, 2, 0)} s): ${t("or_line").replace("{real}", fmtNum(avOracle.real_items_per_sec, 2)).replace("{est}", fmtNum(avOracle.estimated_items_per_sec, 2)).replace("{pct}", fmtNum(avOracle.target_achievement_pct, 1, 0)).replace("{work}", fmtNum(avOracle.working_pct, 1, 0)).replace("{bad}", avOracle.failed_placements).replace("{status}", stTxt)}`;
     diag.appendChild(ob);
   }
   for (const [i, d] of (av.ai_diagnosis || []).entries()) {
@@ -369,12 +369,12 @@ function renderActiveSim(autoFit = true) {
       {t: `#${s.stage_index}`},
       {t: itemName(s.recipe_name), icon: s.recipe_name},
       {t: entName(s.machine_name), icon: s.machine_name},
-      {t: s.required_per_sec.toFixed(2)},
-      made && s.recipe_name === lastItem ? {t: made.rate.toFixed(2), cls: {slow: "warn", none: "bad"}[short] || "measured"} : {t: s.actual_per_sec.toFixed(2)},
+      {t: fmtNum(s.required_per_sec, 2)},
+      made && s.recipe_name === lastItem ? {t: fmtNum(made.rate, 2), cls: {slow: "warn", none: "bad"}[short] || "measured"} : {t: fmtNum(s.actual_per_sec, 2)},
       {t: `${s.machine_count} (${s.parallel_rows}×)`},
-      {t: `${s.max_belt_load_pct.toFixed(0)}%${s.dual_lane_output ? " ⇄" : ""}`},
+      {t: `${fmtNum(s.max_belt_load_pct)}%${s.dual_lane_output ? " ⇄" : ""}`},
       {t: `${s.inserter_out_count}× ${s.inserter_status}`},
-      {t: s.power_mw ? `${s.power_mw.toFixed(1)} MW` : "—"},
+      {t: s.power_mw ? `${fmtNum(s.power_mw, 1)} MW` : "—"},
     ];
     for (const c of cells) {
       const td = document.createElement("td");
@@ -385,7 +385,7 @@ function renderActiveSim(autoFit = true) {
     }
     tb.appendChild(tr);
   }
-  const rawS = Object.entries(av.raw_inputs_per_sec || {}).map(([k, v]) => `${itemName(k)}: ${v}/s`).join(" | ");
+  const rawS = Object.entries(av.raw_inputs_per_sec || {}).map(([k, v]) => `${itemName(k)}: ${fmtNum(v, 2, 0)}/s`).join(" | ");
   el("busSummary").textContent = rawS;
 
   drawSvg(av, autoFit);
@@ -403,8 +403,8 @@ function renderScoreBreakdown(b) {
   const box = el("scoreBox"); box.textContent = "";
   if (!b) return;
   const measured = {
-    area: v => `${v.toFixed(0)}`, aspect: v => `${v.toFixed(2)}:1`, transport: v => `${v.toFixed(0)}`,
-    power: v => `${v.toFixed(1)} MW`, shortfall: v => `${(v * 100).toFixed(1)}%`, belts: v => `${v.toFixed(0)}`,
+    area: v => fmtNum(v), aspect: v => `${fmtNum(v, 2)}:1`, transport: v => fmtNum(v),
+    power: v => `${fmtNum(v, 1)} MW`, shortfall: v => `${fmtNum(v * 100, 1)}%`, belts: v => fmtNum(v),
   };
   const tbl = document.createElement("table"); tbl.className = "score-tbl";
   const addRow = (cells, tag, cls) => {
@@ -413,11 +413,11 @@ function renderScoreBreakdown(b) {
     tbl.appendChild(tr);
   };
   addRow([t("sc_title"), t("sc_measured"), t("sc_tiles")], "th");
-  for (const x of b.terms) addRow([t("sc_" + x.key), measured[x.key](x.value), x.tiles.toFixed(1)], "td");
-  addRow([t("sc_total"), "", b.total_tiles.toFixed(1)], "td", "total");
-  addRow([t(b.rate_exponent === 2 ? "sc_score2" : "sc_score"), `${b.counted_per_sec.toFixed(2)} /s`, b.score.toFixed(2)], "td", "total");
+  for (const x of b.terms) addRow([t("sc_" + x.key), measured[x.key](x.value), fmtNum(x.tiles, 1)], "td");
+  addRow([t("sc_total"), "", fmtNum(b.total_tiles, 1)], "td", "total");
+  addRow([t(b.rate_exponent === 2 ? "sc_score2" : "sc_score"), `${fmtNum(b.counted_per_sec, 2)} /s`, fmtNum(b.score, 2)], "td", "total");
   const note = document.createElement("div"); note.className = "score-note";
-  note.textContent = `${t(b.capped ? "sc_capped" : "sc_uncapped")} ${b.counted_per_sec.toFixed(2)} /s (${t("sc_target")} ${b.target_per_sec.toFixed(2)} /s).`;
+  note.textContent = `${t(b.capped ? "sc_capped" : "sc_uncapped")} ${fmtNum(b.counted_per_sec, 2)} /s (${t("sc_target")} ${fmtNum(b.target_per_sec, 2)} /s).`;
   box.appendChild(tbl); box.appendChild(note);
 }
 

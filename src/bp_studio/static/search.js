@@ -14,7 +14,7 @@ function startChartTicker() {
       return;
     }
     const liveT = Math.max(currentSim.elapsed_sec || 0, (performance.now() - simClientStartMs) / 1000);
-    el("etaLbl").textContent = `${liveT.toFixed(0)} s`;
+    el("etaLbl").textContent = `${fmtNum(liveT)} s`;
     if (el("dlgChart").open) drawGeekChart(currentSim);
   }, 120);
 }
@@ -61,10 +61,10 @@ function drawGeekChart(sim) {
     t0Lbl.textContent = "0.0s";
     svg.appendChild(t0Lbl);
     const t1Lbl = svgEl("text", {x: W - padR, y: H - 5, fill: skin("muted"), "font-size": 12, "text-anchor": "end"});
-    t1Lbl.textContent = `${liveNowT.toFixed(1)}s`;
+    t1Lbl.textContent = `${fmtNum(liveNowT, 1)} s`;
     svg.appendChild(t1Lbl);
     const txt = svgEl("text", {x: W / 2, y: H / 2 + 4, fill: skin("muted"), "font-size": 14, "text-anchor": "middle"});
-    txt.textContent = isRunning ? `${t("scanning")}, ${liveNowT.toFixed(0)} s` : "";
+    txt.textContent = isRunning ? `${t("scanning")}, ${fmtNum(liveNowT)} s` : "";
     svg.appendChild(txt);
     el("chartTip").style.display = "none";
     return;
@@ -298,14 +298,14 @@ async function pollSimulation() {
     el("geekAttemptsTxt").textContent = fmtCount(data.placement_evals);
 
     const stagLim = data.stagnation_limit_sec || 0;
-    el("stagTxt").textContent = stagLim > 0 ? `${data.stagnation_sec.toFixed(0)} / ${stagLim.toFixed(0)} s` : `${data.stagnation_sec.toFixed(0)} s`;
+    el("stagTxt").textContent = stagLim > 0 ? `${fmtNum(data.stagnation_sec)} / ${fmtNum(stagLim)} s` : `${fmtNum(data.stagnation_sec)} s`;
     showSteps(data.steps);
     renderSpark(data);
     const nowStep = (data.steps || []).find(x => x.state === "running");
     const parts = /^Parts (\d+\/\d+)/.exec(data.engine_used || "");
     if (isRun && nowStep && parts) setStatus(`${t("st_parts")} ${parts[1]}`);
     else if (isRun && nowStep) setStatus(t({parts: "st_parts", join: "st_join", rows: "st_long_rows", plan: "stage_1", block: "one_block", cells: "stage_1", puzzle: "stage_2", tighten: "st_tighten", modules: "st_modules", test: "stage_3"}[nowStep.name]));
-    el("etaLbl").textContent = `${data.elapsed_sec.toFixed(0)} s`;
+    el("etaLbl").textContent = `${fmtNum(data.elapsed_sec)} s`;
     if (isRun) showLive(data, nowStep); else el("statusTxt").classList.remove("warn");
 
     if (el("dlgChart").open) drawGeekChart(data);
@@ -316,7 +316,7 @@ async function pollSimulation() {
     }
 
     if (isRun) {
-      tabTitle(`${data.elapsed_sec.toFixed(0)} s`);
+      tabTitle(`${fmtNum(data.elapsed_sec)} s`);
       setTimeout(pollSimulation, 250);
       return;
     }
@@ -332,7 +332,7 @@ async function pollSimulation() {
     const top = data.variants && data.variants[0];
     if (!top && data.status !== "stopped") {  // over without anything: say so, never "done"
       searchOver(t("none_title"));
-      setStatus(`${t("none_status")} ${data.elapsed_sec.toFixed(0)} s.`, true);
+      setStatus(`${t("none_status")} ${fmtNum(data.elapsed_sec)} s.`, true);
       showNoResult(data);
       return;
     }
@@ -340,7 +340,7 @@ async function pollSimulation() {
     const result = top ? ` ${t("sim_done_best")} ${fieldsOf(top.area)}, ${short === "none" ? t("seal_none") : `${perSec(rateOf(data, top))}${short ? ` (${fill(t("best_slow"), {g: fmtNum(goalOf(data, top), 2)})})` : ""}`}.` : "";
     const blocks = data.book ? ` ${fill(t("bk_done"), {n: data.book.length})}` : "";
     if (data.status === "stopped") tabTitle(); else searchOver(`${t("title_ready")}${blocks ? `:${blocks}` : top ? `: ${fieldsOf(top.area)}` : ""}`);
-    setStatus(`${t(data.status === "stopped" ? "sim_done_stop" : "sim_done_conv")} ${data.elapsed_sec.toFixed(0)} s.${blocks || result}`);
+    setStatus(`${t(data.status === "stopped" ? "sim_done_stop" : "sim_done_conv")} ${fmtNum(data.elapsed_sec)} s.${blocks || result}`);
   } catch (err) {
     console.error(err);
     if (!activeSimId) { setStatus(String(err), true); return; }

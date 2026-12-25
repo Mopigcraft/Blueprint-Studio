@@ -73,10 +73,10 @@ function applyTelemetry(tel) {
   el("hwCpuCores").textContent = String(tel.cpu_count);
   const levelOf = p => p >= 90 ? "hot" : p >= 80 ? "warm" : "";  // amber from 80, red from 90: the computer may run out of memory or air
   const ram = tel.ram_percent, level = levelOf(ram), cpuLevel = levelOf(tel.cpu_percent);
-  el("cpuMini").textContent = `CPU ${tel.cpu_percent.toFixed(0)}%`; el("cpuMini").className = cpuLevel;
-  el("ramMini").textContent = `RAM ${ram.toFixed(0)}%`; el("ramMini").className = level;
-  el("hwCpuVal").textContent = `${tel.cpu_percent.toFixed(0)}%`; el("hwCpuVal").className = cpuLevel;
-  el("hwRamVal").textContent = `${ram.toFixed(0)}% (${fmtNum(tel.ram_used_gb, 1)} / ${fmtNum(tel.ram_total_gb, 1)} GB)`; el("hwRamVal").className = level;
+  el("cpuMini").textContent = `CPU ${fmtNum(tel.cpu_percent)}%`; el("cpuMini").className = cpuLevel;
+  el("ramMini").textContent = `RAM ${fmtNum(ram)}%`; el("ramMini").className = level;
+  el("hwCpuVal").textContent = `${fmtNum(tel.cpu_percent)}%`; el("hwCpuVal").className = cpuLevel;
+  el("hwRamVal").textContent = `${fmtNum(ram)}% (${fmtNum(tel.ram_used_gb, 1)} / ${fmtNum(tel.ram_total_gb, 1)} GB)`; el("hwRamVal").className = level;
   el("hwRamApp").textContent = `${fmtNum(tel.ram_app_gb, 1)} GB`;
   for (const n of document.querySelectorAll("[data-bar]")) {
     const cpu = n.dataset.bar === "cpu";
@@ -417,6 +417,8 @@ function renderUnit() {
 }
 const clampRate = v => Math.max(RATE_LEAST, Math.min(RATE_MOST, v));
 const tidy = v => String(v < 0.1 ? Math.round(v * 10000) / 10000 : Math.round(v * 1000) / 1000).replace(".", (1.5).toLocaleString(numLocale()).charAt(1));
+// The same precision for text the reader only reads; `tidy` is for the field, which has to stay a plain number
+const shownRate = v => fmtNum(v, v < 0.1 ? 4 : 3, 0);
 // ---- a rate that is not taken ----
 // + - * / and brackets, worked out by hand: nothing typed here is ever run as code
 function calculate(text) {
@@ -447,7 +449,7 @@ function takeRate() {
   const typed = el("numRate").value.trim(), refused = typed !== "" && rateRefused(typed, unitSize(unitNow()));  // an emptied field just gets its rate back
   setRate(rateNow);  // the sum is replaced by its result, nonsense by the last good rate
   clearTimeout(rateNoteTimer);
-  const note = el("rateNote"), said = v => `${tidy(v / unitSize(unitNow()))} ${unitName(unitNow())}`;
+  const note = el("rateNote"), said = v => `${shownRate(v / unitSize(unitNow()))} ${unitName(unitNow())}`;
   if (refused) note.textContent = fill(t("rate_changed"), {x: typed.slice(0, 20), a: said(RATE_LEAST), b: said(RATE_MOST), r: said(rateNow)});
   note.classList.toggle("on", refused);
   if (refused) rateNoteTimer = setTimeout(() => note.classList.remove("on"), 6000);
@@ -458,10 +460,10 @@ function setRate(perSec, from = "") {
   if (from !== "slider") el("rngRate").value = String(rateToSlider(rateNow));
   const units = [unitNow(), currentLang, makesFluid(), isRocket()].join();
   if (el("btnUnit").dataset.shown !== units) { el("btnUnit").dataset.shown = units; renderUnit(); }
-  el("outRate").textContent = el("rngRate").ariaValueText = `${tidy(rateNow / unitSize(unitNow()))} ${unitName(unitNow())}`;
+  el("outRate").textContent = el("rngRate").ariaValueText = `${shownRate(rateNow / unitSize(unitNow()))} ${unitName(unitNow())}`;
   el("lblRateMin").classList.toggle("live", from === "field" && /[-+*/():x×÷]/i.test(el("numRate").value));
-  el("lblRateMin").textContent = from === "field" && el("lblRateMin").classList.contains("live") ? `= ${tidy(rateNow / unitSize(unitNow()))} ${unitName(unitNow())}`
-    : unitNow() === "s" ? `(${tidy(rateNow * 60)} /min)` : `(${tidy(rateNow)} /s)`;
+  el("lblRateMin").textContent = from === "field" && el("lblRateMin").classList.contains("live") ? `= ${shownRate(rateNow / unitSize(unitNow()))} ${unitName(unitNow())}`
+    : unitNow() === "s" ? `(${shownRate(rateNow * 60)} /min)` : `(${shownRate(rateNow)} /s)`;
   renderResultHead();
 }
 function readRate() {
@@ -491,8 +493,8 @@ function buildStudioConfig() {
 }
 
 function fmtCount(n) {
-  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
-  return String(Math.round(n));
+  if (n >= 1e6) return `${fmtNum(n / 1e6, 2)}M`;
+  if (n >= 1e3) return `${fmtNum(n / 1e3, 1)}k`;
+  return fmtNum(Math.round(n));
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.4.3]
+
+**Power plants**
+- Nuclear is one long block with the best neighbour bonus instead of several small ones, up to 20 GW. 5 GW takes 34 reactors instead of 40.
+- Steam: choose the fuel belt; a faster one makes longer blocks. Every boiler always has two engines.
+- Fusion is one block too, up to 20 GW, with reactors set like bricks for a much better neighbour bonus: 5 GW takes 12 reactors instead of 20.
+- Every kind and size was run in real Factorio 2.1 again.
+- The drawing shows machines undistorted and heat pipes as real pipes. Water says how many offshore pumps it takes.
+
 ## [1.4.2]
 Power plants, roboports, molten metal on any planet, three-product refineries, and a new look. (The page showed this work as 1.5.0 for a short time; 1.4.2 is newer.)
 

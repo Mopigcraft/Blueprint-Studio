@@ -1033,6 +1033,8 @@ I18N["es-ES"] = {
   pw_mw: "Potencia que necesitas (MW)",
   pw_range: "De {a} a {b} MW",
   pw_fuel: "Combustible",
+  pw_belt: "Cinta de combustible",
+  pw_belt_to: "{a}: hasta {b} por bloque",
   pw_robo: "Con robopuertos entre los paneles",
   pw_gives: "Da",
   pw_planned: "previsto",

@@ -1184,6 +1184,8 @@ I18N["pl"] = {
   pw_mw: "Potrzebna moc (MW)",
   pw_range: "Od {a} do {b} MW",
   pw_fuel: "Paliwo",
+  pw_belt: "Taśma na paliwo",
+  pw_belt_to: "{a}: do {b} w bloku",
   pw_robo: "Z roboportami między panelami",
   pw_gives: "Daje",
   pw_planned: "plan",

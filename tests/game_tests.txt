@@ -23,10 +23,13 @@ tests/test_planets.py::test_casting_on_nauvis_in_factorio[circuits]
 tests/test_planets.py::test_casting_on_nauvis_in_factorio[ore]
 tests/test_planets.py::test_casting_on_nauvis_in_factorio[pipes]
 tests/test_planets.py::test_recipe_of_vulcanus_runs_in_factorio
-tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[fusion-sizes3]
+tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[fusion-sizes4]
+tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[fusion-sizes5]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[nuclear-sizes2]
+tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[nuclear-sizes3]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[solar-sizes1]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[steam-sizes0]
+tests/test_power_plants.py::test_the_longest_steam_blocks_give_their_power_in_factorio
 tests/test_power_plants.py::test_the_measurement_sees_a_plant_that_is_too_small
 tests/test_recipe_facts.py::test_quality_modules_work_in_factorio
 tests/test_refinery.py::test_refinery_in_real_factorio[200.0-max_prod_speed_beacons-auto-True]

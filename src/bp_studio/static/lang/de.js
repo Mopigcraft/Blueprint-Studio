@@ -1033,6 +1033,8 @@ I18N["de"] = {
   pw_mw: "Benötigte Leistung (MW)",
   pw_range: "Von {a} bis {b} MW",
   pw_fuel: "Brennstoff",
+  pw_belt: "Fließband für Brennstoff",
+  pw_belt_to: "{a}: bis {b} pro Block",
   pw_robo: "Mit Roboterhangars zwischen den Solarpanels",
   pw_gives: "Liefert",
   pw_planned: "geplant",

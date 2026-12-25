@@ -172,8 +172,8 @@
         <button id="btnHave" class="btn" type="button" data-i18n="wl_have"></button>
         <div id="wrapGame" class="field hidden"><label for="selGameSave" data-i18n="gs_lbl"></label>
           <div class="bar-row nowrap"><select id="selGameSave"></select><button id="btnGameSave" class="btn" type="button"></button></div>
-          <p id="gameNote" class="count" role="status"></p></div>
-        <div class="field"><span data-i18n="set_lbl"></span><div id="gearSets" class="chips"></div><span id="gearNote" class="count"></span><span id="researchNote" class="count"></span></div>
+          <p id="gameNote" class="hint" role="status"></p></div>
+        <div class="field"><span data-i18n="set_lbl"></span><div id="gearSets" class="chips"></div><span id="gearNote" class="hint"></span><span id="researchNote" class="hint"></span></div>
         <div id="wrapFurnace" class="planet-note"><div>
           <div class="field furnace-field"><span id="lblFurnace" data-i18n="furnace_lbl"></span>
             <div id="furnacePicks" class="chips" role="group" aria-labelledby="lblFurnace"></div>
@@ -182,7 +182,7 @@
         </div></div>
         <label class="field"><span data-i18n="mod_preset"></span><select id="selModulePreset"></select></label>
         <div id="qualityNote" class="planet-note quiet" role="status"><div><p data-i18n="quality_last"></p></div></div>
-        <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="count" data-i18n="speed_note"></span></div>
+        <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="hint" data-i18n="speed_note"></span></div>
         <div class="cols">
           <label class="field"><span data-i18n="mach_elec"></span><select id="selMachElec"></select></label>
           <label class="field"><span data-i18n="mach_metal"></span><select id="selMachMetal"></select></label>
@@ -217,9 +217,9 @@
             <input id="rngWorkers" type="range" min="1" max="20" step="1" value="10"/>
             <div class="chips"><button class="q-btn" type="button" onclick="setPower(0.25)">25%</button><button class="q-btn" type="button" onclick="setPower(0.5)">50%</button><button class="q-btn" type="button" onclick="setPower(0.8)">80%</button><button class="q-btn" type="button" onclick="setPower(1)">100%</button></div></div>
         </div>
-        <p class="count" data-i18n="op_search_d"></p>
+        <p class="hint" data-i18n="op_search_d"></p>
         <label class="tick"><input id="chkBook" type="checkbox"/> <span data-i18n="op_book"></span></label>
-        <p class="count" data-i18n="op_book_d"></p>
+        <p class="hint" data-i18n="op_book_d"></p>
       </section>
     </div></dialog>
 
@@ -282,7 +282,7 @@
       <label class="tick"><input id="chkWheelFlip" type="checkbox"/> <span data-i18n="op_flip"></span></label>
       <label class="tick"><input id="chkAutoFit" type="checkbox" checked/> <span data-i18n="op_fit"></span></label>
       <label class="tick"><input id="chkRemember" type="checkbox" checked/> <span data-i18n="op_remember"></span></label>
-      <p class="count"><span data-i18n="op_file"></span> <code id="prefsFile"></code></p>
+      <p class="hint"><span data-i18n="op_file"></span> <code id="prefsFile"></code></p>
       <div class="bar-row">
         <button id="btnResetPrefs" class="btn" type="button" data-i18n="op_reset"></button>
         <button id="btnAbout" class="btn" type="button" data-i18n="wl_about"></button>
@@ -294,7 +294,7 @@
   <!-- A new issue on GitHub: the whole text is shown first and can be changed; the player sends it there (report.js) -->
   <dialog id="dlgReport" style="--w:760px" aria-labelledby="rpHead"><div class="dlg-head"><h2 id="rpHead" data-i18n="rp_open"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
-      <p class="count rp-about" data-i18n="rp_about"></p>
+      <p class="hint rp-about" data-i18n="rp_about"></p>
       <label class="field"><span data-i18n="rp_title"></span><input id="rpTitle" type="text" maxlength="120" autocomplete="off"/></label>
       <label class="field"><span data-i18n="rp_text"></span><textarea id="rpText" spellcheck="false"></textarea></label>
       <label id="rpBlueprintRow" class="tick"><input id="rpBlueprint" type="checkbox"/> <span data-i18n="rp_blueprint"></span></label>
@@ -338,16 +338,16 @@
       </div>
       <details id="filterBox" class="filter-box"><summary><span data-i18n="sv_filters"></span> <b id="filterCount"></b> <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l5 5 5-5"/></svg></summary>
         <div id="saveFilters" class="save-filters"></div></details>
-      <div class="save-found"><span id="saveFound" class="count" role="status"></span><button id="btnSaveClear" class="btn hidden" type="button" data-i18n="sv_clear"></button></div>
+      <div class="save-found"><span id="saveFound" class="hint" role="status"></span><button id="btnSaveClear" class="btn hidden" type="button" data-i18n="sv_clear"></button></div>
       <div id="saveList" class="save-list"></div>
-      <p id="saveFolder" class="count"></p>
+      <p id="saveFolder" class="hint"></p>
     </div></dialog>
 
 
   <dialog id="dlgAlgo" style="--w:900px"><div class="dlg-head"><h2 data-i18n="algorithms"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body"><div id="flow" class="flow"></div><div id="flowNow" class="flow-now" aria-live="polite"><b></b><p></p><small></small></div>
       <details class="flow-more"><summary data-i18n="flow_details"></summary><ol id="route" class="route"></ol></details>
-      <details><summary data-i18n="when_algos"></summary><div id="algoList" class="field"></div><span class="count" id="algoRule"></span></details></div></dialog>
+      <details><summary data-i18n="when_algos"></summary><div id="algoList" class="field"></div><span class="hint" id="algoRule"></span></details></div></dialog>
 
   <dialog id="dlgChart" style="--w:960px"><div class="dlg-head"><h2 data-i18n="chart_title"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
@@ -371,7 +371,7 @@
         <div class="field"><span><span data-i18n="hw_cpu"></span> (<span id="hwCpuCores">—</span>) <b id="hwCpuVal">—</b></span><div class="meter"><div data-bar="cpu"></div></div></div>
         <div class="field"><span><span data-i18n="hw_ram"></span> <b id="hwRamVal">—</b>, <span data-i18n="hw_app"></span> <b id="hwRamApp">—</b></span><div class="meter"><div data-bar="ram"></div></div></div>
       </div>
-      <span id="warmBadge" class="count hidden"></span>
+      <span id="warmBadge" class="hint hidden"></span>
     </div></dialog>
 
   <section id="mallView" class="mall hidden" data-i18n-label="md_mall">
@@ -532,6 +532,7 @@
         <label class="ow-field"><span data-i18n="pw_mw"></span><input id="pwMw" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="pwRange"/><small id="pwRange" class="pw-range"></small></label>
         <div id="pwSizes" class="chips" role="group" data-i18n-label="pw_mw"></div>
         <label id="pwFuelBox" class="ow-field ow-fold"><span data-i18n="pw_fuel"></span><select id="pwFuel"><option value="coal"></option><option value="solid-fuel"></option></select></label>
+        <label id="pwBeltBox" class="ow-field ow-fold"><span data-i18n="pw_belt"></span><select id="pwBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option></select></label>
         <label id="pwRoboBox" class="ow-check ow-fold folded"><input id="pwRobo" type="checkbox"/><span data-i18n="pw_robo"></span></label>
         <div id="pwResult" class="ow-result hidden">
           <div id="pwKpis" class="ml-kpis"></div>

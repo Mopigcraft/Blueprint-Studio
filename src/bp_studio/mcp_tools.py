@@ -508,7 +508,7 @@ class Studio:
     def design_power_plant(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
         kind = args["kind"]
         try:
-            p = power_plants.build_plant(kind, args["megawatts"], args.get("fuel", "coal"), args.get("roboports", False))
+            p = power_plants.build_plant(kind, args["megawatts"], args.get("fuel", "coal"), args.get("roboports", False), args.get("belt", "transport-belt"))
         except power_plants.PlantError as exc:
             raise ToolError(str(exc)) from exc
         out = {
@@ -994,8 +994,10 @@ TOOLS = [
           "what the first start needs. planned_mw is what is left for the factory. With verify_in_game the real Factorio runs it under full load (about 15 s).",
           _object({"kind": _s("string", "steam: early game; solar; nuclear: from 40 MW up sensible; fusion: Space Age.", enum=list(power_plants.KINDS)),
                    "megawatts": _s("number", "Power the factory needs. " + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in power_plants.LIMITS.items()) + ".",
-                                   minimum=1, maximum=5000),
+                                   minimum=1, maximum=max(b for _, b in power_plants.LIMITS.values())),
                    "fuel": _s("string", "steam only (default coal).", enum=list(power_plants.FUEL_MJ)),
+                   "belt": _s("string", "steam only: the belt that brings the fuel (default transport-belt). A faster one makes longer and fewer blocks.",
+                              enum=list(get_args(power_plants.FuelBelt))),
                    "roboports": _BOOL("solar only: roboports among the panels."),
                    "verify_in_game": _BOOL("Default false: also measure it in the real Factorio."),
                    "max_entities": MAX_ENTITIES}, ("kind", "megawatts")), True),

@@ -1033,6 +1033,8 @@ I18N["ja"] = {
   pw_mw: "必要な電力（MW）",
   pw_range: "{a}～{b} MW",
   pw_fuel: "燃料",
+  pw_belt: "燃料用ベルト",
+  pw_belt_to: "{a}：1ブロック最大{b}",
   pw_robo: "パネルの間にロボットステーションを置く",
   pw_gives: "出力",
   pw_planned: "計画値",

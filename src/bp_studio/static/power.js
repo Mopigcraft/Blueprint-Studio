@@ -2,15 +2,20 @@
 // The drawing is the canvas of the production line, lent as in the mall (MALL_STAGE).
 
 const PW_KINDS = ["steam", "solar", "nuclear", "fusion"];
-const PW_SIZES = {steam: [20, 40, 100], solar: [5, 10, 40], nuclear: [160, 480, 1120], fusion: [375, 1150, 2300]};
-const PW_LIMITS = {steam: [1, 500], solar: [1, 150], nuclear: [10, 5000], fusion: [25, 5000]};
+const PW_SIZES = {steam: [20, 40, 100], solar: [5, 10, 40], nuclear: [480, 1120, 5000], fusion: [450, 1200, 5000]};
+const PW_LIMITS = {steam: [1, 500], solar: [1, 150], nuclear: [10, 20000], fusion: [25, 20000]};
+const PW_BELTS = {"transport-belt": 15, "fast-transport-belt": 30, "express-transport-belt": 45};  // things per second
+const PW_PUMP = 1200;  // water per second from one offshore pump
+// The same sum as steam_block_mw in power_plants.py: what one belt of fuel feeds, at most 100 boilers in a row
+const pwBlockMw = (fuel, belt) => 3.6 * Math.min(100, Math.floor(PW_BELTS[belt] * .9 * (fuel === "coal" ? 4 : 12) / 3.6 + 1e-9));
 const POWER = {built: null, check: null, busy: false, ask: 0, error: "",
-  gear: {kind: "steam", mw: {steam: 40, solar: 10, nuclear: 480, fusion: 1000}, fuel: "coal", roboports: false}};
+  gear: {kind: "steam", mw: {steam: 40, solar: 10, nuclear: 480, fusion: 1000}, fuel: "coal", belt: "transport-belt", roboports: false}};
 (() => {
   const kept = PREFS.power;
   if (!kept || typeof kept !== "object") return;
   if (PW_KINDS.includes(kept.kind)) POWER.gear.kind = kept.kind;
   if (["coal", "solid-fuel"].includes(kept.fuel)) POWER.gear.fuel = kept.fuel;
+  if (Object.hasOwn(PW_BELTS, kept.belt)) POWER.gear.belt = kept.belt;
   if (typeof kept.roboports === "boolean") POWER.gear.roboports = kept.roboports;
   for (const k of PW_KINDS) if (kept.mw && kept.mw[k] >= PW_LIMITS[k][0] && kept.mw[k] <= PW_LIMITS[k][1]) POWER.gear.mw[k] = Number(kept.mw[k]);
 })();
@@ -54,9 +59,12 @@ function powerFace() {
     return b;
   }));
   el("pwFuelBox").classList.toggle("folded", g.kind !== "steam");
+  el("pwBeltBox").classList.toggle("folded", g.kind !== "steam");
   el("pwRoboBox").classList.toggle("folded", g.kind !== "solar");
   for (const o of el("pwFuel").options) o.textContent = pwName(o.value);
   el("pwFuel").value = g.fuel;
+  for (const o of el("pwBelt").options) o.textContent = fill(t("pw_belt_to"), {a: pwName(o.value), b: pwMw(pwBlockMw(g.fuel, o.value))});
+  el("pwBelt").value = g.belt;
   el("pwRobo").checked = g.roboports;
   el("pwVerify").classList.toggle("hidden", noGame());
   el("pwVerify").disabled = POWER.busy || !POWER.built;
@@ -81,7 +89,8 @@ function powerRender() {
   el("pwKpis").replaceChildren(
     owLine(t("pw_gives"), pwMw(c && c.ok ? c.real_mw : p.planned_mw), t(c && c.ok ? "ow_by_game" : "pw_planned")),
     owLine(t("ow_size"), `${p.width}×${p.height}`, p.copies > 1 && p.kind !== "solar" ? fill(t("pw_parts_n"), {n: p.copies}) : ""));
-  el("pwNeeds").replaceChildren(...p.supplies.map(s => pwRow(s.name, pwName(s.name), `${pwAmount(s.per_sec)}/s`)));
+  el("pwNeeds").replaceChildren(...p.supplies.map(s => pwRow(s.name,
+    s.name === "water" ? `${pwName(s.name)} (${Math.ceil(s.per_sec / PW_PUMP - 1e-9)} × ${pwName("offshore-pump")})` : pwName(s.name), `${pwAmount(s.per_sec)}/s`)));
   el("pwNeedsBox").classList.toggle("folded", !p.supplies.length);
   el("pwStart").replaceChildren(...Object.entries(p.first_start).map(([name, n]) => name === "electricity_mw"
     ? pwRow("medium-electric-pole", t("pw_first_power"), pwMw(n)) : pwRow(name, pwName(name), fmtNum(n))));
@@ -92,7 +101,7 @@ function powerRender() {
   el("pwSaid").classList.toggle("warn", !!c && !c.passed);
 }
 
-const pwAsk = () => { const g = POWER.gear; return {kind: g.kind, mw: g.mw[g.kind], fuel: g.fuel, roboports: g.roboports}; };
+const pwAsk = () => { const g = POWER.gear; return {kind: g.kind, mw: g.mw[g.kind], fuel: g.fuel, belt: g.belt, roboports: g.roboports}; };
 function pwSay(text, bad = false) { el("pwStatus").textContent = text; el("pwStatus").classList.toggle("bad", bad); }
 
 async function powerBuild() {
@@ -145,7 +154,8 @@ for (const b of document.querySelectorAll("#pwKind .pw-kind")) b.onclick = () =>
 };
 el("pwMw").oninput = () => powerWant(el("pwMw").value);
 el("pwMw").onblur = () => { el("pwRange").classList.remove("bad"); el("pwMw").value = POWER.gear.mw[POWER.gear.kind]; };
-el("pwFuel").onchange = () => { POWER.gear.fuel = el("pwFuel").value; powerSoon(); };
+el("pwFuel").onchange = () => { POWER.gear.fuel = el("pwFuel").value; powerFace(); powerSoon(); };
+el("pwBelt").onchange = () => { POWER.gear.belt = el("pwBelt").value; powerSoon(); };
 el("pwRobo").onchange = () => { POWER.gear.roboports = el("pwRobo").checked; powerSoon(); };
 el("pwVerify").onclick = powerVerify;
 el("pwStop").onclick = powerStop;

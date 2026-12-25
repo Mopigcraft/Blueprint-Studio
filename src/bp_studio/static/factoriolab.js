@@ -277,10 +277,10 @@ function labShowPlan() {
   if (!unit) { el("labPlan").append(labNode("p", "score-note", t("lab_pick_unit"))); return; }
   const persec = p.rate / LAB_UNIT_SEC[unit], {take, left} = labPlan(p);
   const set = clampRate(persec);
-  const lines = [[`${t("target_rate")}: ${tidy(set)}/s`], ...take];
+  const lines = [[`${t("target_rate")}: ${shownRate(set)}/s`], ...take];
   const line = (head, words) => { const d = labNode("p", "score-note"); d.append(labNode("b", "", `${head} `), words); return d; };
   el("labPlan").append(line(t("lab_take"), lines.map(x => x[0]).join(", ")));
-  if (set !== persec) el("labPlan").append(labNode("p", "score-note warn", fill(t("lab_clamped"), {a: tidy(RATE_LEAST), b: tidy(RATE_MOST), v: tidy(persec)})));
+  if (set !== persec) el("labPlan").append(labNode("p", "score-note warn", fill(t("lab_clamped"), {a: shownRate(RATE_LEAST), b: shownRate(RATE_MOST), v: shownRate(persec)})));
   if (left.length) el("labPlan").append(line(t("lab_left"), left.join(", ")));
 }
 

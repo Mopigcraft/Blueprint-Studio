@@ -43,7 +43,7 @@ Każdy wynik mówi w polu `rate_source`, skąd jest tempo: `game` (prawdziwa gra
 - `add_roboports`, `add_lamps`: dokładane do gotowego układu, domyślnie wyłączone.
 
 ### Elektrownia (`design_power_plant`)
-- `kind` (`steam`, `solar`, `nuclear`, `fusion`) i `megawatts`. Opcjonalnie: `fuel` (parowa: `coal` albo `solid-fuel`), `roboports` (słoneczna), `max_entities`.
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`) i `megawatts`. Opcjonalnie: `fuel` (parowa: `coal` albo `solid-fuel`), `belt` (parowa: taśma na paliwo; szybsza daje dłuższe bloki), `roboports` (słoneczna), `max_entities`.
 - `verify_in_game`: uruchamia elektrownię w Factorio pod pełnym obciążeniem i podaje zmierzone MW. Trwa do kilku minut.
 - Moc fuzyjnej jest już po odjęciu tego, co zużywa sama elektrownia.
 
@@ -131,7 +131,7 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - `add_roboports`, `add_lamps`: added to the finished layout, off by default.
 
 ### Power plant (`design_power_plant`)
-- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Optional: `fuel` (steam: `coal` or `solid-fuel`), `roboports` (solar), `max_entities`.
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Optional: `fuel` (steam: `coal` or `solid-fuel`), `belt` (steam: the belt for fuel; a faster one makes longer blocks), `roboports` (solar), `max_entities`.
 - `verify_in_game`: runs the plant in Factorio under full load and gives the measured MW. Takes up to a few minutes.
 - The power of a fusion plant is what is left after its own use.
 

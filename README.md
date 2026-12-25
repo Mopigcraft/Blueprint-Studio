@@ -43,7 +43,9 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 
 ![Kovarex enrichment that feeds itself: only uranium-238 comes in](screenshots/example-kovarex.jpg)
 
-![A nuclear power plant for 480 MW](screenshots/example-nuclear.jpg)
+![A nuclear power plant for 1120 MW](screenshots/example-nuclear.jpg)
+
+![A fusion power plant for 2000 MW: six reactors set like bricks](screenshots/example-fusion.jpg)
 
 ![Rocket parts from plates, 39×24 tiles](screenshots/example-rocket-from-plates.jpg)
 
@@ -62,7 +64,7 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 - **Checks every layout**: collisions, power, mixed fluids and the flow of each ingredient on both lanes of every belt. Then a simulator of the game works it through tick by tick and says what it makes per second. The desktop version (below) also runs the finished layouts in your own Factorio and measures them there.
 - **Your own blueprint**: reads more than half of the blueprints people share (2029 of 3367 tried), with roboports, chests, circuits, furnaces, recyclers, labs and several products. In a newly drawn sample its count was within 5% of the game for 35 of 51, so check the result in your game.
 - **Gleba**: 21 recipes with things that spoil, among them bioflux and carbon fiber. Spoilage leaves on its own belt, and the factory comes back to its rate after a standstill.
-- **Power plants**: say how many megawatts you need and get a whole steam, solar, nuclear or fusion plant. Every kind was measured in Factorio under full load.
+- **Power plants**: say how many megawatts you need and get a whole steam, solar, nuclear or fusion plant, nuclear and fusion as one block up to 20 GW. Every kind was measured in Factorio under full load.
 - **Oil and molten metal**: refineries with all three products, and foundries fed from pipes or from ore melted with calcite, on any planet.
 - **Lamps and roboports**: added to a finished layout when you switch them on; a layout with roboports is measured again.
 - **Knows the planets**: when a product cannot be made where your sources are, the page says so and offers sources that fit.

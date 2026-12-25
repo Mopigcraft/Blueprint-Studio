@@ -1033,6 +1033,8 @@ I18N["zh-CN"] = {
   pw_mw: "需要的功率（MW）",
   pw_range: "{a} 到 {b} MW",
   pw_fuel: "燃料",
+  pw_belt: "燃料传送带",
+  pw_belt_to: "{a}：每个模块最多 {b}",
   pw_robo: "在太阳能板之间放置机器人指令平台",
   pw_gives: "输出",
   pw_planned: "计划值",

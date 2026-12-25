@@ -216,7 +216,9 @@ function renderSpark(sim) {
 }
 // A rate as people read it: 0.005/s of uranium-235 is 0.3 a minute, not "0.01/s"
 function perSec(v) { return v > 0 && v < 0.1 ? `${fmtNum(v * 60, 2)}/min` : `${fmtNum(v, 2)}/s`; }
-function fmtNum(v, digits = 0) { return v.toLocaleString(numLocale(), {minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: "always"}); }
+// Every number the reader sees goes through here, so all of them are written the same way. `least` below `digits`
+// drops the trailing zeros. Fields, blueprint text and what goes to the server stay plain.
+function fmtNum(v, digits = 0, least = digits) { return v.toLocaleString(numLocale(), {minimumFractionDigits: least, maximumFractionDigits: digits, useGrouping: "always"}); }
 const ALGO_ICONS = {
   block: "M3 3h18v18H3z",
   puzzle: "M3 3h10v6H9v6H3zM15 3h6v10H11v-2h4zM3 17h8v-2h10v6H3z",
@@ -249,7 +251,7 @@ function renderAlgorithms() {
     const row = document.createElement("div"); row.className = `algo-row ${run ? run.state : ""}`;
     row.append(algoLabel(name));
     let state = run ? t(`s_${run.state}`) : "";
-    if (run && run.seconds) state += `, ${run.seconds.toFixed(0)} s, ${run.best_area ? `${t("best_lbl")} ${fieldsOf(run.best_area)}` : t("no_working")}`;
+    if (run && run.seconds) state += `, ${fmtNum(run.seconds)} s, ${run.best_area ? `${t("best_lbl")} ${fieldsOf(run.best_area)}` : t("no_working")}`;
     add(row, "span", "state", state);
     add(row, "p", "", t(`how_${name}`));
     add(row, "p", "when", t(`when_${name}`).replace(/\{(\w+)\}/g, num));
@@ -262,7 +264,7 @@ function renderAlgorithms() {
 function renderRoute() {
   const steps = currentSim && currentSim.steps;
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-  if (!steps) { el("route").replaceChildren(make("p", "count", t("no_search"))); return; }
+  if (!steps) { el("route").replaceChildren(make("p", "hint", t("no_search"))); return; }
   el("route").replaceChildren(...steps.map(x => {
     const li = make("li", x.state), head = make("div", "r-head");
     head.append(make("b", "", t(x.name === "test" ? simKey("r_test") : `r_${x.name}`)), make("span", "", x.state === "waiting" || x.state === "skipped" ? t(`s_${x.state}`) : `${fmtNum(x.seconds, 0)} s`));

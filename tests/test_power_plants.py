@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bp_studio.catalog import pole_reach
+from bp_studio.catalog import BELTS, pole_reach
 from bp_studio.oracle import oracle_available
 from bp_studio.power_plants import (
     BOILER_WATER,
@@ -18,13 +18,14 @@ from bp_studio.power_plants import (
     build_plant,
     fusion_mw,
     nuclear_mw,
+    steam_block_mw,
 )
 
 SIZES = {
     "steam": [1, 1.8, 3, 7, 20, 54, 55, 111, 500],
     "solar": [1, 5, 24, 150],
-    "nuclear": [10, 40, 41, 160, 300, 480, 800, 1120, 1121, 5000],
-    "fusion": [25, 88, 89, 200, 380, 450, 700, 1000, 1150, 1200, 5000],
+    "nuclear": [10, 40, 41, 160, 300, 480, 800, 1120, 1121, 5000, 20_000],
+    "fusion": [25, 88, 89, 200, 380, 450, 700, 1000, 1150, 1200, 5000, 20_000],
 }
 ELECTRIC = {"steam-engine", "solar-panel", "accumulator", "steam-turbine", "fusion-generator", "fusion-reactor", "cryogenic-plant", "inserter", "long-handed-inserter", "roboport"}
 
@@ -61,6 +62,58 @@ def test_plant_of_any_size_stands_and_is_one_network(kind: str, mw: float) -> No
     _check(p)
 
 
+@pytest.mark.parametrize("belt", ["transport-belt", "fast-transport-belt", "express-transport-belt"])
+@pytest.mark.parametrize("fuel", ["coal", "solid-fuel"])
+def test_a_faster_belt_makes_longer_steam_blocks(fuel: str, belt: str) -> None:
+    full = steam_block_mw(fuel, belt)
+    one = build_plant("steam", full, fuel, belt=belt)  # type: ignore[arg-type]
+    _check(one)
+    assert one.copies == 1
+    assert one.supplies()[fuel] <= 0.9 * BELTS[belt].items_per_sec + 1e-6
+    assert one.supplies()["water"] <= 1200  # one offshore pump
+    if full + 1 <= LIMITS["steam"][1]:
+        assert build_plant("steam", full + 1, fuel, belt=belt).copies == 2  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("mw", [1, 1.8, 2, 10, 19, 55, 111, 499])
+def test_every_boiler_has_two_engines(mw: float) -> None:
+    p = build_plant("steam", mw)
+    assert p.counts["steam-engine"] == 2 * p.counts["boiler"]
+
+
+@pytest.mark.parametrize("mw", [41, 480, 1121, 5000, 20_000])
+def test_nuclear_is_one_block_with_as_few_reactors_as_two_rows_allow(mw: float) -> None:
+    p = build_plant("nuclear", mw)
+    assert p.copies == 1
+    columns = p.counts["nuclear-reactor"] // 2
+    pipes = [e for e in p.variant.entities if e.name == "pipe"]
+    assert max(e.x for e in pipes) - min(e.x for e in pipes) < 315  # further apart the game stops the flow
+    assert nuclear_mw(columns) >= mw > (nuclear_mw(columns - 1) if columns > 1 else 0)
+
+
+@pytest.mark.parametrize("mw", [89, 450, 1200, 5000, 20_000])
+def test_fusion_reactors_touch_as_often_as_the_plan_counts(mw: float) -> None:
+    p = build_plant("fusion", mw)
+    assert p.copies == 1
+    reactors = [e for e in p.variant.entities if e.name == "fusion-reactor"]
+    ways = {(0, -3), (0, 3), (-3, 0), (3, 0)}
+    doors = [{(2 * e.x + 6 + 2 * dx + (3 * s if dx == 0 else 0), 2 * e.y + 6 + 2 * dy + (3 * s if dy == 0 else 0)) for dx, dy in ways for s in (-1, 1)} for e in reactors]
+    touching = sum(bool(a & b) for i, a in enumerate(doors) for b in doors[:i])
+    assert fusion_mw(len(reactors)) == 100 * (len(reactors) + 2 * touching)
+    fed = {(e.x, e.y + (1 if e.direction == 0 else -1)) for e in p.variant.entities if e.name == "inserter"}
+    assert all(any(r.x <= x < r.x2 and r.y <= y < r.y2 for x, y in fed) for r in reactors)
+
+
+@pytest.mark.parametrize("mw", [25, 89, 450, 700, 1200, 2000, 5000, 10_000, 20_000])
+def test_no_hot_pipe_at_the_cold_side_of_a_fusion_reactor(mw: float) -> None:
+    p = build_plant("fusion", mw)
+    pipes = {(e.x, e.y): e.fluid_name for e in p.variant.entities if e.role == "pipe"}
+    for r in (e for e in p.variant.entities if e.name == "fusion-reactor"):
+        for x in (r.x - 1, r.x2):
+            for y in (r.y + 1, r.y + 4):
+                assert pipes.get((x, y)) != "fluoroketone-hot", f"{mw} MW: hot pipe at the cold opening {x},{y}"
+
+
 def test_solar_with_roboports() -> None:
     p = build_plant("solar", 20, roboports=True)
     _check(p)
@@ -77,7 +130,7 @@ def test_ratios() -> None:
     assert build_plant("steam", 36, fuel="solid-fuel").supplies()["solid-fuel"] == 3.0
     assert (len(SOLAR_TILE[False]["solar-panel"]), len(SOLAR_TILE[False]["accumulator"])) == (25, 21)
     assert [nuclear_mw(n) for n in (1, 2, 3, 4)] == [160, 480, 800, 1120]
-    assert (fusion_mw(1, 1), fusion_mw(2, 1), fusion_mw(2, 2)) == (100, 400, 1200)
+    assert [fusion_mw(n) for n in (1, 2, 3, 4)] == [100, 400, 900, 1400]  # the table of the wiki
     four = build_plant("nuclear", 480)
     assert (four.counts["nuclear-reactor"], four.counts["heat-exchanger"]) == (4, 48)
 
@@ -92,6 +145,8 @@ def test_what_cannot_be_built_says_so() -> None:
         build_plant("wind", 10)  # type: ignore[arg-type]
     with pytest.raises(PlantError):
         build_plant("steam", 10, fuel="wood")  # type: ignore[arg-type]
+    with pytest.raises(PlantError):
+        build_plant("steam", 10, belt="turbo-transport-belt")  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -107,11 +162,22 @@ def test_blueprint_string_holds_everything(kind: str) -> None:
 
 @pytest.mark.game
 @pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
-@pytest.mark.parametrize(("kind", "sizes"), [("steam", (20, 100)), ("solar", (5,)), ("nuclear", (40, 480)), ("fusion", (80, 350, 1000))])
+@pytest.mark.parametrize(("kind", "sizes"), [("steam", (20, 100)), ("solar", (5,)), ("nuclear", (40, 480)), ("nuclear", (5000,)), ("fusion", (80, 350, 1000)), ("fusion", (5000,))])
 def test_plant_gives_the_planned_power_in_factorio(kind: str, sizes: tuple[float, ...]) -> None:
     from bp_studio.power_test import measure_plants
 
     report = measure_plants([build_plant(kind, mw) for mw in sizes])  # type: ignore[arg-type]
+    assert report["ok"], report["error"]
+    for r in report["results"]:
+        assert r["passed"], r
+
+
+@pytest.mark.game
+@pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
+def test_the_longest_steam_blocks_give_their_power_in_factorio() -> None:
+    from bp_studio.power_test import measure_plants
+
+    report = measure_plants([build_plant("steam", 162, belt="express-transport-belt"), build_plant("steam", 360, "solid-fuel", belt="express-transport-belt")])
     assert report["ok"], report["error"]
     for r in report["results"]:
         assert r["passed"], r
@@ -139,7 +205,7 @@ def test_page_and_assistant_get_the_same_plant() -> None:
     got = client.post("/api/power/build", json={"kind": "nuclear", "mw": 160}).json()
     assert got["planned_mw"] >= 160
     assert {e["port"] for e in got["view"]["entities"] if e.get("port")} == {"in", "out"}
-    assert client.post("/api/power/build", json={"kind": "nuclear", "mw": 9999}).status_code == 400
+    assert client.post("/api/power/build", json={"kind": "nuclear", "mw": 99_999}).status_code == 400
     import threading
 
     told = Studio.design_power_plant(None, {"kind": "nuclear", "megawatts": 160, "max_entities": 100}, threading.Event())  # type: ignore[arg-type]

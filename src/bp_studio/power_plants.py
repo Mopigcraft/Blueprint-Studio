@@ -3,13 +3,16 @@
 Everything is placed by rule, not searched for: the numbers of the game leave one good answer for each kind.
 Every plant is one electric network, and all that has to be joined from outside is listed in `PowerPlant.ports`.
 
-steam     Blocks of two rows of boilers around one fuel belt, two steam engines behind every boiler. Burner inserters feed
-          the boilers, so the plant also starts when the whole factory is dark. Small poles: buildable from the first hour.
+steam     Blocks of two rows of boilers around one fuel belt, always two steam engines behind every boiler. The belt decides
+          how long a block can be. Burner inserters feed the boilers, so the plant also starts when the whole factory is dark. Small poles: buildable from the first hour.
 solar     Tiles of 18 x 18 around a substation: 25 panels and 21 accumulators (or 24 and 20 with a roboport), edge to edge.
-nuclear   Reactors in two rows (each touches all the neighbours it can), fuel in and spent cells out on two belts per row.
+nuclear   One block at any power: reactors in two rows, as long as needed. Each inner one touches three others, the most an
+          inserter can still reach (with four neighbours no side is free). Fuel in and spent cells out on two belts per row.
           Heat pipes go out like the teeth of a comb with heat exchangers on both sides; turbines stand behind them.
-fusion    Up to 2 x 2 reactors, generators in a zigzag column behind every reactor (plasma goes only from a machine
-          straight into the back of the next one), cryogenic plants that cool the fluoroketone, one closed circuit.
+fusion    One block at any power: two rows of reactors, the second shifted by half a reactor like bricks. One shared opening is
+          enough for the neighbour bonus, so each inner one has four neighbours and still a free side. There stand its fuel
+          inserter and a zigzag column of generators (plasma goes only from a machine straight into the back of the next one).
+          Cryogenic plants on both outer edges cool the fluoroketone; everything is one closed circuit.
 """
 
 from __future__ import annotations
@@ -27,6 +30,8 @@ from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, Studio
 PowerKind = Literal["steam", "solar", "nuclear", "fusion"]
 KINDS: tuple[PowerKind, ...] = get_args(PowerKind)
 Fuel = Literal["coal", "solid-fuel"]
+# No turbo belt: burner inserters further than about 100 tiles never start on it (measured), although fuel lies before them
+FuelBelt = Literal["transport-belt", "fast-transport-belt", "express-transport-belt"]
 
 N, E, S, W = Direction21.NORTH, Direction21.EAST, Direction21.SOUTH, Direction21.WEST
 STEP = {N: (0, -1), E: (1, 0), S: (0, 1), W: (-1, 0)}
@@ -54,10 +59,11 @@ FUSION_CELL_MJ = 40_000.0
 CRYO_MW = 1.5
 COOLED_PER_SEC = 4.0  # one cryogenic plant without modules
 
-LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 150.0), "nuclear": (10.0, 5000.0), "fusion": (25.0, 5000.0)}
+LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 150.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0)}
 DEFAULT_MW = {"steam": 40.0, "solar": 10.0, "nuclear": 480.0, "fusion": 1000.0}
-COLUMNS = 16  # boilers side by side in one block; one yellow belt of coal feeds two rows of them
-REACTOR_COLUMNS = 4  # longer rows would need heat pipes too long to carry the heat
+COLUMNS = 100  # boilers side by side in one block at most: the water of one offshore pump, and pipes that long still work
+TURBINE_ROWS = 17  # turbines one behind another at most, the steam goes through all of them
+PIPES_WIDE = 306  # the game stops the flow in pipes that together reach further than 320 tiles
 
 
 class PlantRequest(BaseModel):
@@ -66,10 +72,11 @@ class PlantRequest(BaseModel):
     kind: PowerKind = "steam"
     mw: float = 40.0
     fuel: Fuel = "coal"
+    belt: FuelBelt = "transport-belt"
     roboports: bool = False
 
     def build(self) -> PowerPlant:
-        return build_plant(self.kind, self.mw, self.fuel, self.roboports)
+        return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt)
 
 
 class PlantError(ValueError):
@@ -223,27 +230,35 @@ class _Ground:
 
 
 def _networks(poles: list[PlacedEntity]) -> list[list[PlacedEntity]]:
-    left, out = list(poles), []
+    spots = [(p.x + p.width / 2, p.y + p.height / 2, pole_reach(p)[1]) for p in poles]
+    side = max((r for _, _, r in spots), default=1.0)
+    near: dict[tuple[int, int], set[int]] = {}  # squares as big as the longest wire: only the nine around a pole matter
+    for i, (x, y, _) in enumerate(spots):
+        near.setdefault((int(x // side), int(y // side)), set()).add(i)
+    left, out = set(range(len(poles))), []
     while left:
         group = [left.pop()]
-        for a in group:
-            ar = pole_reach(a)[1]
-            close = [b for b in left if math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) <= min(ar, pole_reach(b)[1]) + 1e-6]
-            group += close
-            left = [b for b in left if b not in close]
-        out.append(group)
+        for i in group:
+            x, y, reach = spots[i]
+            for cx in (-1, 0, 1):
+                for cy in (-1, 0, 1):
+                    for j in near.get((int(x // side) + cx, int(y // side) + cy), set()) & left:
+                        ox, oy, other = spots[j]
+                        if math.hypot(x - ox, y - oy) <= min(reach, other) + 1e-6:
+                            group.append(j)
+                            left.discard(j)
+        out.append([poles[i] for i in sorted(group)])
     return out
 
 
 # --- steam ------------------------------------------------------------------------------------------------------------
 
-def _steam_block(engines: int, fuel: str) -> _Ground:
+def _steam_block(boilers: int, fuel: str, belt: str) -> _Ground:
     g = _Ground()
-    boilers = math.ceil(engines / 2)
     upper = math.ceil(boilers / 2)
     small = "small-electric-pole"
 
-    def half(count: int, engines: int) -> _Ground:
+    def half(count: int) -> _Ground:
         """Rows 0-13: engines, engines, boilers, burner inserters. The belt is row 14."""
         h = _Ground()
         for k in range(count):
@@ -251,9 +266,8 @@ def _steam_block(engines: int, fuel: str) -> _Ground:
             h.put("boiler", x, 11)
             h.inserter("burner-inserter", x + 1, 13, S)
             h.put("steam-engine", x, 6)
-            if 2 * k + 1 < engines:
-                h.pipe([(x + 1, 5)], "steam")
-                h.put("steam-engine", x, 0)
+            h.pipe([(x + 1, 5)], "steam")
+            h.put("steam-engine", x, 0)
         for x in range(0, 3 * count + 1, 6):
             h.pole(x, 5, small)
         h.pole(-1, 5, small)
@@ -261,34 +275,36 @@ def _steam_block(engines: int, fuel: str) -> _Ground:
         h.pipe([(-1, 12)], "water")
         return h
 
-    top = half(upper, min(engines, 2 * upper))
-    g.add(top)
-    lower = boilers - upper
-    if lower:
-        g.add(half(lower, engines - 2 * upper).mirrored(28))
+    g.add(half(upper))
+    if boilers > upper:
+        g.add(half(boilers - upper).mirrored(28))
         g.tunnel((-1, 13), (-1, 15), "water")
         g.pole(-1, 17, small)
     for x in range(-1, 3 * upper - 1):
-        g.put("transport-belt", x, 14, E, "in_belt")
-    burnt = engines * ENGINE_MW / FUEL_MJ[fuel]
-    g.port("in", fuel, "item", -1, 14, W, burnt)
+        g.put(belt, x, 14, E, "in_belt")
+    g.port("in", fuel, "item", -1, 14, W, boilers * BOILER_MW / FUEL_MJ[fuel])
     g.port("in", "water", "fluid", -1, 12, W, boilers * BOILER_WATER)
     return g
 
 
-def _steam(mw: float, fuel: str) -> tuple[_Ground, float, dict[str, float], int]:
-    engines = math.ceil(mw / ENGINE_MW - 1e-9)
-    most = min(4 * COLUMNS, 4 * int(BELTS["transport-belt"].items_per_sec * 0.9 * FUEL_MJ[fuel] / BOILER_MW / 2))
-    blocks = math.ceil(engines / most)
-    g, left, y = _Ground(), engines, 0
+def steam_block_mw(fuel: str, belt: str) -> float:
+    """The most one block gives: two rows of boilers, fed by one belt that is 90% full."""
+    columns = int(BELTS[belt].items_per_sec * 0.9 * FUEL_MJ[fuel] / BOILER_MW / 2 + 1e-9)
+    return 2 * min(COLUMNS, columns) * BOILER_MW
+
+
+def _steam(mw: float, fuel: str, belt: str) -> tuple[_Ground, float, dict[str, float], int]:
+    boilers = math.ceil(mw / BOILER_MW - 1e-9)
+    blocks = math.ceil(boilers * BOILER_MW / steam_block_mw(fuel, belt) - 1e-9)
+    g, left, y = _Ground(), boilers, 0
     for b in range(blocks):
         n = math.ceil(left / (blocks - b))
-        block = _steam_block(n, fuel)
+        block = _steam_block(n, fuel, belt)
         g.add(block, 0, y)
         left -= n
         y += block.box()[3] + 1
     g.join_poles("small-electric-pole")
-    return g, engines * ENGINE_MW, {}, blocks
+    return g, boilers * BOILER_MW, {}, blocks
 
 
 # --- solar ------------------------------------------------------------------------------------------------------------
@@ -352,6 +368,23 @@ def nuclear_mw(columns: int, rows: int = 2) -> float:
     return REACTOR_MW * (rows * columns + 2 * touching)
 
 
+def _arms(columns: int) -> int:
+    """Heat pipes going out, 6 tiles apart: in a long row no wider than the reactors, which are 5 wide."""
+    return columns if columns <= 5 else min(math.ceil(5 * columns / 6), PIPES_WIDE // 6 - 1)
+
+
+def _turbines_wide(columns: int, exchangers: int, turbines: int) -> int:
+    """How many turbines side by side make a small plant that is not a long strip: the least width and height together."""
+    levels = math.ceil(exchangers / 2 / _arms(columns))
+    least = max(5 * columns, 6 * _arms(columns)) + 2
+
+    def sides(deep: int) -> int:
+        return max(least, 3 * math.ceil(turbines / deep)) + 2 * (11 + 3 * levels + 6 * deep)
+
+    fits = [deep for deep in range(1, TURBINE_ROWS + 1) if 3 * math.ceil(turbines / deep) <= PIPES_WIDE]
+    return math.ceil(turbines / min(fits, key=sides))
+
+
 def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _Ground:
     """One row of reactors (rows 0-4) with everything above it; `wide`: turbines side by side."""
     g = _Ground()
@@ -377,7 +410,7 @@ def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _G
     g.port("in", "uranium-fuel-cell", "item", -2, -2, W, columns * REACTOR_MW / FISSION_CELL_MJ)
     g.port("out", "depleted-uranium-fuel-cell", "item", -2, -3, W, columns * REACTOR_MW / FISSION_CELL_MJ)
 
-    arms = max(1, min(columns, math.ceil(exchangers / 2)))
+    arms = max(1, min(_arms(columns), math.ceil(exchangers / 2)))
     first = round((5 * columns - 1) / 2 - 3 * (arms - 1))
     spots = sorted(((r, a, side) for r in range(math.ceil(exchangers / 2 / arms)) for a in range(arms) for side in (-1, 1)), key=lambda s: s[0])[:exchangers]
     rows = spots[-1][0] + 1
@@ -408,7 +441,7 @@ def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _G
     for x, low in tall.items():
         g.pipe(((x, y) for y in range(header, low + 1)), "steam")
 
-    # Turbines: columns of four, steam goes through one into the next
+    # Turbines in columns, steam goes through one into the next
     left = round((min(tall) + max(tall)) / 2 - 3 * wide / 2)
     centres = [left + 3 * k + 1 for k in range(wide)]
     g.pipe(((x, header) for x in range(min([*centres, *tall]), max([*centres, *tall]) + 1)), "steam")
@@ -430,154 +463,120 @@ def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _G
 
 
 def _nuclear(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
-    most = nuclear_mw(REACTOR_COLUMNS)
-    copies = math.ceil(mw / most - 1e-9)
-    g, y, made, reactors = _Ground(), 0, 0.0, 0
-    for _ in range(copies):
-        want = mw / copies
-        shape = (1, 1) if want <= REACTOR_MW else next((c, 2) for c in range(1, REACTOR_COLUMNS + 1) if nuclear_mw(c) >= want - 1e-9)
-        columns, rows = shape
-        reactors += columns * rows
-        one = want / rows
-        exchangers, turbines = math.ceil(one / EXCHANGER_MW - 1e-9), math.ceil(one / TURBINE_MW - 1e-9)
-        block = _nuclear_half(columns, exchangers, turbines, math.ceil(turbines / 4))
-        if rows == 2:
-            block.add(block.mirrored(9))
-        made += rows * min(turbines * TURBINE_MW, exchangers * EXCHANGER_MW)
-        g.add(block, 0, y - block.box()[1])
-        y = g.box()[3] + 2
+    # With r reactors in a row two rows give 160 (2r - 1) MW: one long block always needs fewer reactors than several short ones
+    columns, rows = (1, 1) if mw <= REACTOR_MW else (max(1, math.ceil((mw / (4 * REACTOR_MW) + 1) / 2 - 1e-9)), 2)
+    one = mw / rows
+    exchangers, turbines = math.ceil(one / EXCHANGER_MW - 1e-9), math.ceil(one / TURBINE_MW - 1e-9)
+    g = _nuclear_half(columns, exchangers, turbines, _turbines_wide(columns, exchangers, turbines))
+    if rows == 2:
+        g.add(g.mirrored(9))
     g.join_poles()
-    return g, made, {"uranium-fuel-cell": float(reactors)}, copies
+    return g, rows * min(turbines * TURBINE_MW, exchangers * EXCHANGER_MW), {"uranium-fuel-cell": float(columns * rows)}, 1
 
 
 # --- fusion -----------------------------------------------------------------------------------------------------------
 
-def fusion_mw(columns: int, rows: int) -> float:
-    touching = rows * (columns - 1) + columns * (rows - 1)
-    return FUSION_BASE_MW * (rows * columns + 2 * touching)
+def fusion_mw(reactors: int) -> float:
+    """Two rows like bricks: every touching neighbour adds the whole power of one reactor, also when it is shifted by half."""
+    upper, lower = math.ceil(reactors / 2), reactors // 2
+    touching = upper - 1 + max(0, lower - 1) + (2 * lower - (upper == lower))
+    return FUSION_BASE_MW * (reactors + 2 * touching)
 
 
-def _generators(columns: int, counts: list[int]) -> tuple[_Ground, int, list[int]]:
-    """Generators above a row of reactors whose top row is 0: the hot row and the columns of the hot pipes too."""
+def _coolers(generators: int, reactors: int) -> int:
+    """Cryogenic plants for the coolant of so many generators; the hotter the plasma, the less of it they need."""
+    flow = generators * FUSION_GEN_MW / (fusion_mw(reactors) / (4.0 * reactors))
+    return max(1, math.ceil(flow * 1.05 / COOLED_PER_SEC - 1e-9))
+
+
+FUSION_POLES = (-3, -12, -20, -29, -38, -47)  # rows between the hot pipes that reach every generator, the inserters and the reactors
+
+
+def _fusion_half(counts: list[int], shift: int, plants: int, cells: float) -> tuple[_Ground, int]:
+    """One row of reactors (rows 0-5, the first at `shift`) with everything above it; `counts`: generators behind each one."""
     g = _Ground()
-    levels = max(max(1, n - 1) for n in counts)
-    hot = -5 * levels - 1
-    risers: dict[int, int] = {}
+    hot = -5 * max(counts) - 1
+    end = shift + 6 * len(counts)
     for i, n in enumerate(counts):
-        x = 6 * i
-        risers[x + 1] = -6
-        g.put("fusion-generator", x - 1, -5)
-        for k in range(1, n):
-            g.put("fusion-generator", x + (2 if k % 2 else 3), -5 * k)
-            row = -5 * k - 1
-            if k % 2:  # its free outlet is on the left
-                g.pipe([(x + 2, row)], "fluoroketone-hot")
-            else:
-                g.pipe([(x + 5, row), (x + 6, row)], "fluoroketone-hot")
-                if x + 7 not in risers or risers[x + 7] < row:
-                    risers[x + 7] = row
-    for x, low in risers.items():
-        g.pipe(((x, y) for y in range(hot, low + 1)), "fluoroketone-hot")
-    g.pipe(((x, hot) for x in range(min(risers), max(risers) + 1)), "fluoroketone-hot")
-    for i in range(columns + 1):
-        for y in (-8, -17, -24):
-            if y > hot and y >= -5 * max(counts[max(0, i - 1)], counts[min(i, columns - 1)]):
-                g.pole(6 * i, y)
-    return g, hot, sorted(risers)
+        x = shift + 6 * i
+        g.put("fusion-reactor", x, 0)
+        for k in range(n):
+            row = -5 * k - 6  # the free one of its two outlets for hot coolant
+            g.put("fusion-generator", x + 1 + k % 2, row + 1)
+            g.pipe([(x + 4, row), (x + 5, row), (x + 6, row)] if k % 2 else [(x + 1, row)], "fluoroketone-hot")
+        g.pipe(((x, y) for y in range(hot, -5)), "fluoroketone-hot")
+        # Fuel passes under the generators; the inserter takes it where the belt comes up
+        g.put("underground-belt", x, -2, E, "in_belt", io_type="input")
+        g.put("underground-belt", x + 5, -2, E, "in_belt", io_type="output")
+        g.inserter("inserter", x + 5, -1, N)
+        for y in FUSION_POLES:
+            if y > hot:
+                g.pole(x + 5, y)
+    if counts[-1] > 1:
+        g.pipe(((end, y) for y in range(hot, -10)), "fluoroketone-hot")
+    for x in range(-5, shift):
+        g.put("transport-belt", x, -2, E, "in_belt")
+    g.port("in", "fusion-power-cell", "item", -5, -2, W, cells)
 
-
-def _fusion_block(columns: int, rows: int, generators: int) -> tuple[_Ground, int]:
-    g = _Ground()
-    faces = columns * rows
-    counts = [generators // faces + (i < generators % faces) for i in range(faces)]
-    upper, hot, risers = _generators(columns, counts[:columns])
-    g.add(upper)
-    for r in range(rows):
-        for c in range(columns):
-            g.put("fusion-reactor", 6 * c, 6 * r)
-    left, right = -5, 6 * columns + 4
-    high = 6 * rows
-    if rows == 2:
-        lower, below, others = _generators(columns, counts[columns:])
-        g.add(lower.mirrored(high - 1))
-        bottom = high - 1 - below
-        if below == -6:  # one level of generators: no room for poles between the pipes, so behind them
-            for c in range(columns):
-                g.pole(6 * c + 3, bottom + 1)
-        aside = 6 * columns + 3
-        g.pipe(((x, hot) for x in range(risers[-1], aside + 1)), "fluoroketone-hot")
-        g.pipe(((x, bottom) for x in range(others[-1], aside + 1)), "fluoroketone-hot")
-        g.pipe(((aside, y) for y in [*range(hot, 4), *range(7, bottom + 1)]), "fluoroketone-hot")
-        g.tunnel((aside, 4), (aside, 6), "fluoroketone-hot")
-
-    # Cryogenic plants above, their cold row over them and down on the left into the reactors
-    flow = generators * FUSION_GEN_MW / (fusion_mw(columns, rows) / (4.0 * faces))  # units of plasma, so also of coolant, per second
-    plants = max(1, math.ceil(flow * 1.05 / COOLED_PER_SEC))
     top = hot - 6
     for k in range(plants):
-        x = 1 + 5 * k
+        x = shift + 1 + 5 * k
         g.put("cryogenic-plant", x, top, recipe="fluoroketone-cooling")
         g.pipe([(x, hot - 1)], "fluoroketone-hot")
         g.pole(x + 2, hot - 1)
-    g.pipe(((x, hot) for x in range(risers[-1], 5 * plants - 3)), "fluoroketone-hot")
-    g.pipe(((x, top - 1) for x in range(left, 5 * plants - 3)), "fluoroketone-cold")
-    g.pipe(((-3, y) for y in range(top - 1, 4)), "fluoroketone-cold")
-    g.pipe([(-2, 1), (-1, 1)], "fluoroketone-cold")
-    if rows == 2:
-        g.tunnel((-3, 4), (-3, 6), "fluoroketone-cold")
-        g.pipe([*((-3, y) for y in range(7, 11)), (-2, 10), (-1, 10)], "fluoroketone-cold")
-    g.port("in", "fluoroketone-cold", "fluid", left, top - 1, W)
+    last = shift + 5 * plants - 3
+    g.pipe(((x, hot) for x in range(shift, max(end - 5, last))), "fluoroketone-hot")
+    # Cold coolant: over the plants, down on the left and through the whole row of reactors
+    g.pipe(((x, top - 1) for x in range(-3, last)), "fluoroketone-cold")
+    g.pipe(((-3, y) for y in range(top - 1, -3)), "fluoroketone-cold")
+    g.tunnel((-3, -3), (-3, -1), "fluoroketone-cold")
+    g.pipe([(-3, 0), *((x, 1) for x in range(-3, shift))], "fluoroketone-cold")
+    return g, hot
 
-    # Fuel cells: one belt on the left, for two columns one on the right too
-    cells = generators * FUSION_GEN_MW / fusion_mw(columns, rows) * faces * FUSION_BASE_MW / FUSION_CELL_MJ
-    sides = [(-1, -1, left, E)] + ([(6 * columns, 1, right, W)] if columns == 2 else [])
-    for x, out, end, way in sides:
-        for r in range(rows):
-            g.inserter("inserter", x, 5 + r, W if out < 0 else E)
-        for bx in range(min(x + 2 * out, end), max(x + 2 * out, end) + 1):
-            g.put("transport-belt", bx, 5, way, "in_belt")
-        if rows == 2:
-            g.put("transport-belt", x + out, 5, S, "in_belt")
-            g.put("transport-belt", x + out, 6, S, "in_belt")
-        else:
-            g.put("transport-belt", x + out, 5, way, "in_belt")
-        g.pole(x, 2)
-        if rows == 2:
-            g.pole(x, 8)
-        g.port("in", "fusion-power-cell", "item", end, 5, W if out < 0 else E, cells / len(sides))
-    return g, plants
+
+def _fusion_block(reactors: int, generators: int) -> tuple[_Ground, int]:
+    counts = [generators // reactors + (i < generators % reactors) for i in range(reactors)]
+    upper = math.ceil(reactors / 2)
+    halves = [c for c in (counts[:upper], counts[upper:]) if c]
+    # One circuit: what one half cannot cool the other one does, so the plants are counted together
+    plants = _coolers(generators, reactors)
+    cells = generators * FUSION_GEN_MW / fusion_mw(reactors) * FUSION_BASE_MW / FUSION_CELL_MJ
+    shares = [plants] if len(halves) == 1 else [max(1, math.ceil(plants / 2)), max(1, plants // 2)]
+    g, hot = _fusion_half(halves[0], 0, shares[0], cells * len(halves[0]))
+    if len(halves) == 2:
+        lower, below = _fusion_half(halves[1], 3, shares[1], cells * len(halves[1]))
+        g.add(lower.mirrored(11))
+        g.pipe(((-3, y) for y in range(2, 10)), "fluoroketone-cold")
+        # One tile away from the last reactor: right beside it the hot pipe would join its opening for cold coolant
+        aside = max(6 * upper, 6 * len(halves[1]) + 3, 5 * shares[0] - 3, 5 * shares[1]) + 1
+        g.pipe(((x, hot) for x in range(0, aside + 1)), "fluoroketone-hot")
+        g.pipe(((x, 11 - below) for x in range(3, aside + 1)), "fluoroketone-hot")
+        g.pipe(((aside, y) for y in range(hot, 12 - below)), "fluoroketone-hot")
+    y = hot - 7
+    g.pipe([(-4, y), (-5, y)], "fluoroketone-cold")
+    g.port("in", "fluoroketone-cold", "fluid", -5, y, W)
+    return g, sum(shares)
 
 
 def _fusion(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
-    def fits(want: float) -> tuple[int, int, int, float] | None:
-        for columns, rows in ((1, 1), (2, 1), (2, 2)):
-            full, n = fusion_mw(columns, rows), columns * rows
-            for generators in range(n, int(full / FUSION_GEN_MW) + 1):
-                plants = max(1, math.ceil(generators * FUSION_GEN_MW * 4 * n / full * 1.05 / COOLED_PER_SEC))
-                net = generators * FUSION_GEN_MW - n * FUSION_OWN_MW - plants * CRYO_MW - 0.1  # the inserters too
-                if net >= want - 1e-9:
-                    return columns, rows, generators, net
-        return None
+    def net(reactors: int, generators: int) -> float:
+        plants = max(_coolers(generators, reactors), min(reactors, 2))
+        return generators * FUSION_GEN_MW - reactors * (FUSION_OWN_MW + 0.02) - plants * CRYO_MW - 0.1  # the inserters too
 
-    copies = 1
-    while (shape := fits(mw / copies)) is None:
-        copies += 1
-    columns, rows, generators, net = shape
-    g, y = _Ground(), 0
-    for _ in range(copies):
-        block, _plants = _fusion_block(columns, rows, generators)
-        g.add(block, 0, y - block.box()[1])
-        y = g.box()[3] + 2
+    reactors = 1
+    while net(reactors, int(fusion_mw(reactors) / FUSION_GEN_MW)) < mw - 1e-9:
+        reactors += 1
+    generators = next(n for n in range(reactors, int(fusion_mw(reactors) / FUSION_GEN_MW) + 1) if net(reactors, n) >= mw - 1e-9)
+    g, _plants = _fusion_block(reactors, generators)
     g.join_poles()
-    volume = 100.0 * sum(e.name in ("pipe", "pipe-to-ground") and e.fluid_name == "fluoroketone-cold" for e in g.things) + 1000.0 * columns * rows * copies
-    n = columns * rows * copies
-    return g, copies * net, {"fusion-power-cell": float(n), "fluoroketone-cold": volume, "electricity_mw": n * FUSION_OWN_MW}, copies
+    volume = 100.0 * sum(e.name in ("pipe", "pipe-to-ground") and e.fluid_name == "fluoroketone-cold" for e in g.things) + 1000.0 * reactors
+    return g, net(reactors, generators), {"fusion-power-cell": float(reactors), "fluoroketone-cold": volume, "electricity_mw": reactors * FUSION_OWN_MW}, 1
 
 
 # ----------------------------------------------------------------------------------------------------------------------
 
-def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool = False) -> PowerPlant:
-    """A whole plant that gives at least `mw` megawatts. `fuel` is for steam only, `roboports` for solar only."""
+def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool = False, belt: FuelBelt = "transport-belt") -> PowerPlant:
+    """A whole plant that gives at least `mw` megawatts. `fuel` and `belt` are for steam only, `roboports` for solar only."""
     if kind not in KINDS:
         raise PlantError(f"unknown kind of power plant: {kind}; one of {', '.join(KINDS)}")
     low, high = LIMITS[kind]
@@ -586,7 +585,9 @@ def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool
     if kind == "steam":
         if fuel not in FUEL_MJ:
             raise PlantError(f"unknown fuel: {fuel}; one of {', '.join(FUEL_MJ)}")
-        g, made, first, copies = _steam(mw, fuel)
+        if belt not in get_args(FuelBelt):
+            raise PlantError(f"unknown belt: {belt}; one of {', '.join(get_args(FuelBelt))}")
+        g, made, first, copies = _steam(mw, fuel, belt)
     elif kind == "solar":
         g, made, first, copies = _solar(mw, roboports)
     elif kind == "nuclear":

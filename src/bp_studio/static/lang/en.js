@@ -1066,6 +1066,8 @@ I18N["en"] = {
   pw_mw: "Power you need (MW)",
   pw_range: "From {a} to {b} MW",
   pw_fuel: "Fuel",
+  pw_belt: "Fuel belt",
+  pw_belt_to: "{a}: up to {b} in a block",
   pw_robo: "With roboports among the panels",
   pw_gives: "Gives",
   pw_planned: "planned",

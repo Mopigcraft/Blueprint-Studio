@@ -7,6 +7,51 @@ function svgEl(tag, attrs) {
 const DIR_VEC = {0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0]};
 const DIR_ARROWS = {0: "▲", 4: "▶", 8: "▼", 12: "◀"};
 
+// ---- heat and long machines ----
+// Where a machine takes or gives heat: its tiles at the edge and the way out of each. Other machines have none.
+// A reactor has three openings on every side, a heating tower one, a heat exchanger one in the middle of its back
+function heatOpenings(e) {
+  const cx = e.x + e.width / 2, cy = e.y + e.height / 2, out = [];
+  const add = (dx, dy, deep, along) => out.push([Math.floor(cx + dx * deep - dy * along), Math.floor(cy + dy * deep + dx * along), dx, dy]);
+  const sides = Object.values(DIR_VEC);
+  if (e.name === "nuclear-reactor") for (const [dx, dy] of sides) for (const along of [-2, 0, 2]) add(dx, dy, 2, along);
+  else if (e.name === "heating-tower") for (const [dx, dy] of sides) add(dx, dy, 1, 0);
+  else if (e.name === "heat-exchanger") { const [dx, dy] = DIR_VEC[(e.direction + 8) % 16] || [0, 1]; add(dx, dy, .5, 0); }
+  return out;
+}
+
+// Where water, steam and coolant go in and out of the machines of a power plant: [forward, to the right, the way out]
+// from the middle, for a machine that faces north. Other machines bring their openings from the server.
+const POWER_OPENINGS = {
+  "boiler": [[-.5, -1, "left"], [-.5, 1, "right"], [.5, 0, "front"]],
+  "steam-engine": [[2, 0, "front"], [-2, 0, "back"]],
+  "fusion-generator": [[2, -1, "front"], [2, 1, "front"]],
+  "fusion-reactor": [[1.5, -2.5, "left"], [-1.5, -2.5, "left"], [1.5, 2.5, "right"], [-1.5, 2.5, "right"]],
+};
+POWER_OPENINGS["heat-exchanger"] = POWER_OPENINGS.boiler;
+POWER_OPENINGS["steam-turbine"] = POWER_OPENINGS["steam-engine"];
+function powerOpenings(e) {
+  const [fx, fy] = DIR_VEC[e.direction] || [0, -1], ways = {front: [fx, fy], back: [-fx, -fy], right: [-fy, fx], left: [fy, -fx]};
+  return (POWER_OPENINGS[e.name] || []).map(([ahead, side, way]) =>
+    [Math.floor(e.x + e.width / 2 + fx * ahead - fy * side), Math.floor(e.y + e.height / 2 + fy * ahead + fx * side), ...ways[way]]);
+}
+
+// Which sides of a long machine get a mark, so that one sees how it stands although its picture stays square.
+// Boilers and heat exchangers let steam out at the front; engines, turbines and fusion generators are the same at both ends
+function machineMarks(e) {
+  const [dx, dy] = DIR_VEC[e.direction] || [0, -1];
+  if (e.name === "boiler" || e.name === "heat-exchanger") return [{dx, dy, out: true}];
+  if (e.name === "steam-engine" || e.name === "steam-turbine" || e.name === "fusion-generator") return [{dx, dy}, {dx: -dx, dy: -dy}];
+  return [];
+}
+
+// The largest square in the middle of a machine, so that its picture is never stretched
+function iconBox(rx, ry, rw, rh, pad) {
+  const side = Math.max(6, Math.min(rw, rh) - pad * 2);
+  return [rx + (rw - side) / 2, ry + (rh - side) / 2, side, side];
+}
+// ---- end of heat and long machines ----
+
 // 60 FPS GPU-Accelerated HTML5 Canvas Blueprint Renderer (Frustum Culling + LOD + Icon Cache + O(1) Hover)
 const BP_CELL = 30;
 const iconCache = new Map();
@@ -103,11 +148,16 @@ function drawSvg(v, autoFit = false) {
   const entityGrid = new Map();
   const pipeMap = new Map();
   const fluidSides = new Set();  // tile outside a machine and the way to its opening: a pipe joins only there
+  const heatPipes = new Set();
+  const heatSides = new Set();  // the same as fluidSides, for heat: heat pipes and fluid pipes never join each other
   const poles = [];
   const beacons = [];
   const ugs = [];
   for (const e of v.entities) {
     if (e.role === "pipe" && !IN_PIPES.has(e.name)) pipeMap.set(`${e.x},${e.y}`, e);
+    if (e.name === "heat-pipe") heatPipes.add(`${e.x},${e.y}`);  // by name: in a pasted blueprint its role is scenery
+    for (const [x, y, dx, dy] of powerOpenings(e)) fluidSides.add(`${x + dx},${y + dy},${-dx},${-dy}`);
+    for (const [x, y, dx, dy] of heatOpenings(e)) heatSides.add(`${x + dx},${y + dy},${-dx},${-dy}`);
     if (e.role === "pole") poles.push(e);
     if (e.role === "beacon") beacons.push(e);
     if (e.name.includes("underground-belt") || e.name === "pipe-to-ground") ugs.push(e);
@@ -161,7 +211,7 @@ function drawSvg(v, autoFit = false) {
   const belts = buildBeltNetworks(v.entities, ugPartner);
   for (const l of ugLinks) if (typeof l[4] !== "string") { l[6] = belts.netOf(l[4]); l[4] = l[6].color; }
   const tunnels = tunnelLines(ugLinks);
-  bpState = { v, cols, rows, entityGrid, pipeMap, fluidSides, poles, beacons, tunnels, belts };
+  bpState = { v, cols, rows, entityGrid, pipeMap, fluidSides, heatPipes, heatSides, poles, beacons, tunnels, belts };
   worldW = cols * BP_CELL; worldH = rows * BP_CELL;
   if (autoFit) fitViewport(worldW, worldH);
   else scheduleCanvasDraw();
@@ -461,7 +511,7 @@ function portBadges(ctx, v, cols, px) {
   const planned = exits.reduce((n, r) => n + r.rate, 0);
   if (planned > 0) for (const r of exits) {
     r.rate *= v.made.rate / planned;
-    r.text = `${r.rate >= 1 ? r.rate.toFixed(1) : r.rate ? r.rate.toPrecision(2) : "0"}/s`;
+    r.text = `${r.rate ? fmtNum(r.rate, r.rate >= 1 ? 1 : 1 - Math.floor(Math.log10(r.rate))) : "0"}/s`;
   }
   const badges = [];
   for (const g of groups.values()) g.rows.sort((p, q) => p.at - q.at);
@@ -491,7 +541,7 @@ function portBadges(ctx, v, cols, px) {
       const icons = rows.length === 1 && rows[0].e.icons ? rows[0].e.icons : null;
       // "iron-plate|copper-plate": one belt with a thing of its own on each lane, both have to be brought
       const pair = !icons && g.item.includes("|") ? [...new Set(g.item.split("|").filter(Boolean))] : null;
-      const text = icons ? "" : rows.length > 1 ? `${sum.toFixed(1)}/s${narrow ? "" : `, ${lines(rows.length, rows[0].e.icon_type === "fluid")}`}` : narrow ? rows[0].text.split(" = ")[0] : rows[0].text;
+      const text = icons ? "" : rows.length > 1 ? `${fmtNum(sum, 1)}/s${narrow ? "" : `, ${lines(rows.length, rows[0].e.icon_type === "fluid")}`}` : narrow ? rows[0].text.split(" = ")[0] : rows[0].text;
       const sign = g.out ? 34 : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + (narrow ? 6 : 14) + 18 + (pair ? 20 * (pair.length - 1) : 0);
       badges.push({
         short: g.out && g.item === v.made?.item ? v.made.short : "",
@@ -665,9 +715,48 @@ function beltAt(tx, ty) {
   return under ? under.net : null;
 }
 
+// Grey steel carries fluids, copper carries heat
+const PIPE_COLORS = {casing: "#2b3440", body: "#8a9bb0", shine: "#c3d2e3", window: "#60a5fa", joint: "#4b5b6e"};
+const HEAT_COLORS = {casing: "#3d1c10", body: "#c4572b", shine: "#f59f5b", window: "#ffd08a", joint: "#8a3418"};
+
+// One tile of a pipe: from its middle to every side in `dirs` where it joins something
+function drawPipe(ctx, cx, cy, dirs, colors) {
+  const half = BP_CELL / 2;
+  const arms = (width, color, cap) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = cap;
+    for (const [nx, ny] of dirs) {
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + nx * half, cy + ny * half); ctx.stroke();
+    }
+  };
+  const dot = (r, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); };
+  arms(12, colors.casing, "round");  // outer dark casing
+  dot(6.5, colors.casing);
+  arms(8.5, colors.body, "butt");
+  dot(4.8, colors.body);
+  arms(2.4, colors.shine, "butt");  // highlight along the pipe
+  // Window in the middle of a straight pipe, a joint ring on elbows, junctions and ends
+  const straight = dirs.length === 2 && dirs[0][0] + dirs[1][0] === 0 && dirs[0][1] + dirs[1][1] === 0;
+  dot(straight ? 2.2 : 3.2, straight ? colors.window : colors.joint);
+}
+
+// Marks at the sides of a long machine: a short neck of pipe, or an arrow head where the steam goes out
+function drawMarks(ctx, e, cx, cy) {
+  for (const m of machineMarks(e)) {
+    const reach = (m.dx ? e.width : e.height) * BP_CELL / 2 - 2;
+    ctx.save();
+    ctx.translate(cx + m.dx * reach, cy + m.dy * reach); ctx.rotate(Math.atan2(m.dy, m.dx) + Math.PI / 2);  // from here on "up" is outwards
+    ctx.beginPath();
+    if (m.out) { ctx.moveTo(-8, 8); ctx.lineTo(0, 0); ctx.lineTo(8, 8); ctx.closePath(); }
+    else ctx.roundRect(-11, 0, 22, 6, 2);
+    ctx.fillStyle = PIPE_COLORS.shine; ctx.strokeStyle = PIPE_COLORS.casing; ctx.lineWidth = 2; ctx.lineJoin = "round";
+    ctx.stroke(); ctx.fill();
+    ctx.restore();
+  }
+}
+
 // Everything that stands on the ground or runs below it, in units of BP_CELL per tile
 function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
-  const { v, pipeMap, fluidSides, poles, beacons, tunnels, belts } = bpState;
+  const { v, pipeMap, fluidSides, heatPipes, heatSides, poles, beacons, tunnels, belts } = bpState;
   const cell = BP_CELL, pxPerTile = cell * scale;
   // Beacon & Power Overlays (frustum-culled)
   if (el("ovBeacon").checked) {
@@ -759,33 +848,11 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
           }
           if (conn) dirs.push([nx, ny]);
         }
-        // Outer dark casing
-        ctx.strokeStyle = "#2b3440"; ctx.lineWidth = 12; ctx.lineCap = "round";
-        for (const [nx, ny] of dirs) {
-          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + nx * half, cy + ny * half); ctx.stroke();
-        }
-        // Hub casing
-        ctx.fillStyle = "#2b3440";
-        ctx.beginPath(); ctx.arc(cx, cy, 6.5, 0, Math.PI * 2); ctx.fill();
-        // Metallic steel body
-        ctx.strokeStyle = "#8a9bb0"; ctx.lineWidth = 8.5; ctx.lineCap = "butt";
-        for (const [nx, ny] of dirs) {
-          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + nx * half, cy + ny * half); ctx.stroke();
-        }
-        ctx.fillStyle = "#8a9bb0";
-        ctx.beginPath(); ctx.arc(cx, cy, 4.8, 0, Math.PI * 2); ctx.fill();
-        // Specular highlight along pipe axis
-        ctx.strokeStyle = "#c3d2e3"; ctx.lineWidth = 2.4;
-        for (const [nx, ny] of dirs) {
-          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + nx * half, cy + ny * half); ctx.stroke();
-        }
-        // Center joint ring / fluid window on elbows, T-junctions, crosses, or isolated pipes
-        {
-          const isStraight = dirs.length === 2 && (dirs[0][0] + dirs[1][0] === 0) && (dirs[0][1] + dirs[1][1] === 0);
-          ctx.fillStyle = isStraight ? "#60a5fa" : "#4b5b6e";
-          ctx.beginPath(); ctx.arc(cx, cy, isStraight ? 2.2 : 3.2, 0, Math.PI * 2); ctx.fill();
-        }
+        drawPipe(ctx, cx, cy, dirs, PIPE_COLORS);
       }
+    } else if (e.name === "heat-pipe") {
+      const dirs = [[0,-1],[1,0],[0,1],[-1,0]].filter(([nx, ny]) => heatPipes.has(`${e.x + nx},${e.y + ny}`) || heatSides.has(`${e.x},${e.y},${nx},${ny}`));
+      drawPipe(ctx, cx, cy, dirs, HEAT_COLORS);
     } else if (e.role === "inserter") {
       const img = getCachedIcon(e.name);
       if (img) ctx.drawImage(img, rx + 2, ry + 2, rw - 4, rh - 4);
@@ -829,7 +896,8 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
         const iconId = e.role === "signpost" ? (e.icon_name || e.name) : e.name;
         const img = getCachedIcon(iconId);
         const pad = e.role === "signpost" ? 2 : 4;
-        if (img) ctx.drawImage(img, rx + pad, ry + pad, Math.max(6, rw - pad * 2), Math.max(6, rh - pad * 2));
+        if (img) ctx.drawImage(img, ...iconBox(rx, ry, rw, rh, pad));
+        if (pxPerTile > FAR_PX) drawMarks(ctx, e, cx, cy);  // from far away they would only be noise
         if (e.role === "primary" && e.recipe) {
           const rImg = getCachedIcon(e.recipe);
           const bSz = Math.min(rw, rh) * 0.50;

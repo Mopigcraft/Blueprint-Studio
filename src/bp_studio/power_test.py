@@ -20,7 +20,7 @@ from bp_studio.procs import GAMES, remove_dir, run_stoppable
 ENOUGH = 0.97  # of the plan has to arrive
 DAY = 25_200
 # run-up and measured time in ticks, and for how long the starter gives power
-TIMES = {"steam": (7_200, 7_200, 0), "solar": (DAY, 2 * DAY, 0), "nuclear": (36_000, 36_000, 1_800), "fusion": (60_000, 18_000, 3_600)}  # fusion: longer than the first filling of coolant lasts, or a dead cooler would not show
+TIMES = {"steam": (14_400, 7_200, 0), "solar": (DAY, 2 * DAY, 0), "nuclear": (36_000, 36_000, 1_800), "fusion": (60_000, 18_000, 3_600)}  # fusion: longer than the first filling of coolant lasts, or a dead cooler would not show
 
 _MOD_DATA = """
 local load = table.deepcopy(data.raw["electric-energy-interface"]["electric-energy-interface"])
@@ -138,16 +138,15 @@ end
 
 script.on_event(defines.events.on_tick, function(ev)
   local t = ev.tick
-  if t %% 4 == 0 then
-    for _, s in ipairs(state) do
-      for _, b in ipairs(s.belts) do
-        for lane = 1, 2 do
-          local line = b.belt.get_transport_line(lane)
-          if b.way == "in" then
-            if line.insert_at_back{name = b.name, count = 1} then b.count = b.count + 1 end
-          else
-            for _, item in pairs(line.get_contents()) do b.count = b.count + line.remove_item{name = item.name, count = item.count} end
-          end
+  -- Every tick: with pauses a fast belt would get gaps, and the plant would look too weak
+  for _, s in ipairs(state) do
+    for _, b in ipairs(s.belts) do
+      for lane = 1, 2 do
+        local line = b.belt.get_transport_line(lane)
+        if b.way == "in" then
+          if line.insert_at_back{name = b.name, count = 1} then b.count = b.count + 1 end
+        elseif t %% 4 == 0 then
+          for _, item in pairs(line.get_contents()) do b.count = b.count + line.remove_item{name = item.name, count = item.count} end
         end
       end
     end
@@ -177,6 +176,9 @@ def measure_plants(
     if exe is None:
         return {"ok": False, "elapsed_sec": 0.0, "results": [], "error": "Factorio.exe not found on this machine."}
     warm, measure, kick = times or TIMES[plants[0].kind]
+    if times is None and kick:  # the starter has to last until the first fuel has come along the whole belt (1.875 tiles per second)
+        late = max(0, int(max(p.variant.tile_width for p in plants) / 1.875 * 60 * 1.2) - kick)
+        warm, kick = warm + late, kick + late
     payload = [
         {
             "width": p.variant.tile_width, "height": p.variant.tile_height, "watts": p.planned_mw * 1e6, "ports": p.ports,

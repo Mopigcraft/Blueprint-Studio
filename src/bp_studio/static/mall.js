@@ -100,9 +100,9 @@ function mlSearchSec() {
   return Number.isFinite(v) ? Math.max(0, Math.min(60, v)) : 15;
 }
 
-const mlMinutes = x => x == null ? "?" : (Math.round(x * 10) / 10).toLocaleString(numLocale());
+const mlMinutes = x => x == null ? "?" : fmtNum(x, 1, 0);
 // an estimate: no tenths from ten minutes on
-const mlAbout = x => x >= 10 ? Math.round(x).toLocaleString(numLocale()) : mlMinutes(x);
+const mlAbout = x => x >= 10 ? fmtNum(Math.round(x)) : mlMinutes(x);
 
 async function mlPost(path, body, signal) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
@@ -800,7 +800,7 @@ function mlRenderBring(b) {
     const li = document.createElement("li");
     const name = document.createElement("span"); name.className = "ml-name"; name.append(makeIcon(x.item), mlName(x.item));
     const how = document.createElement("span"); how.className = "ml-muted"; how.textContent = t("ml_bring_" + x.by);
-    const n = document.createElement("b"); n.style.marginLeft = "auto"; n.textContent = fill(t("ml_per_sec"), {n: x.per_sec.toLocaleString(numLocale(), {maximumFractionDigits: x.per_sec < 0.1 ? 2 : 1})});
+    const n = document.createElement("b"); n.style.marginLeft = "auto"; n.textContent = fill(t("ml_per_sec"), {n: fmtNum(x.per_sec, x.per_sec < 0.1 ? 2 : 1, 0)});
     li.append(name, how, n);
     ul.append(li);
   }

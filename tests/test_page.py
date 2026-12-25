@@ -528,3 +528,21 @@ def test_results_and_graph_localize_item_and_machine_names() -> None:
     assert "itemName(n.item)" in page and "entName(n.machine)" in page
     assert "itemName(s.recipe_name)" in results and "entName(s.machine_name)" in results
     assert "materialsBox" in results
+
+
+def test_heat_pipes_join_where_the_game_does_and_pictures_keep_their_shape() -> None:
+    """The heat pipes of a plant end at the machines they feed, and a long machine's picture was stretched to its size."""
+    from bp_studio.power_plants import build_plant
+
+    plant = [e.model_dump(mode="json") for e in build_plant("nuclear", 480).variant.entities]
+    code = "const DIR_VEC = {0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0]};\n" + _part("canvas.js", "heat and long machines") + f"""
+const plant = {json.dumps(plant)}, pipes = new Set(plant.filter(e => e.name === "heat-pipe").map(e => `${{e.x}},${{e.y}}`));
+const met = e => heatOpenings(e).filter(([x, y, dx, dy]) => pipes.has(`${{x + dx}},${{y + dy}}`)).length;
+const least = name => Math.min(...plant.filter(e => e.name === name).map(met));
+const turned = [0, 4, 8, 12].map(direction => heatOpenings({{name: "heat-exchanger", x: 0, y: 0, width: direction % 8 ? 2 : 3, height: direction % 8 ? 3 : 2, direction}})[0]);
+console.log(JSON.stringify([least("heat-exchanger"), least("nuclear-reactor"), turned, iconBox(0, 0, 90, 150, 4), iconBox(0, 0, 90, 90, 4)]));
+"""
+    exchanger, reactor, turned, long, square = _node(code)
+    assert exchanger == 1 and reactor > 0
+    assert turned == [[1, 1, 0, 1], [0, 1, -1, 0], [1, 0, 0, -1], [1, 1, 1, 0]]  # the middle of the back, whichever way it stands
+    assert long == [4, 34, 82, 82] and square == [4, 4, 82, 82]
