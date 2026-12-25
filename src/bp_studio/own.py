@@ -20,7 +20,7 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from bp_studio import chests, compact, own_machines, own_params, signals, simulator
-from bp_studio.catalog import ALL_POLES as POLES, BELTS, BURNERS, MACHINES, READ_ONLY, RECIPES, RESEARCH, get_fluidbox_ports, get_recipe, loop_items, pipe_openings, pole_reach
+from bp_studio.catalog import ALL_POLES as POLES, BELTS, BURNERS, MACHINES, READ_ONLY, RECIPES, RESEARCH, Research, get_fluidbox_ports, get_recipe, loop_items, pipe_openings, pole_reach, research_of
 from bp_studio.planner import WASTE
 from bp_studio.exporter import pole_wires
 from bp_studio.flow import UNDERGROUND_SPAN
@@ -107,6 +107,7 @@ class Own:
     free: set[int] = field(default_factory=set)  # things no pole reaches: counted as if they had power
     nets: list[set[int]] = field(default_factory=list)  # poles joined by wires, as the player made them (`powered`)
     chests: dict[int, chests.Chest] = field(default_factory=dict)  # place in the blueprint -> what the chest does
+    research: str = "space"  # "space" (matches rival_measure), "auto" (from blueprint belts/inserters), or a key in RESEARCH
 
     @property
     def area(self) -> int:
@@ -142,7 +143,8 @@ def choices(text: str) -> list[tuple[str, dict[str, Any]]]:
     return found
 
 
-def read(text: str, number: int = 0, product: str = "", answers: dict[str, str] | None = None, entries: dict[str, list[str]] | None = None) -> Own:
+def read(text: str, number: int = 0, product: str = "", answers: dict[str, str] | None = None, entries: dict[str, list[str]] | None = None,
+         research: str = "space") -> Own:
     """`product`: the one to treat as the main one, when the blueprint makes several."""
     found = choices(text)
     if not 0 <= number < len(found):
@@ -151,6 +153,7 @@ def read(text: str, number: int = 0, product: str = "", answers: dict[str, str] 
     with _reading():
         own = read_one(found[number][1], found[number][0], product, answers, packs)
         own.chosen = bool(product)
+        own.research = research
         if entries:
             own.fixed = {(int(k.split(",")[0]), int(k.split(",")[1])): [*v, "", ""][:2] for k, v in entries.items()}
         own.entries, own.exits = ports(own)
@@ -571,7 +574,12 @@ def _name(e: dict[str, Any], old: bool) -> str:
 
 def _config(entities: list[OwnEntity], recipe: str) -> StudioConfig:
     belts = [b.belt_name for b in TIERS if any(e.name in (b.belt_name, b.underground_name, b.splitter_name) for e in entities)]
-    return StudioConfig(target_recipe=recipe, **({"belt_tier": belts[-1]} if belts else {}))
+    arms = [a for a in ("inserter", "fast-inserter", "bulk-inserter", "stack-inserter") if any(e.name == a for e in entities)]
+    return StudioConfig(
+        target_recipe=recipe,
+        **({"belt_tier": belts[-1]} if belts else {}),
+        **({"inserter_tier": arms[-1]} if arms else {}),
+    )
 
 
 # -- where things come in and leave --
@@ -905,7 +913,8 @@ def variant(own: Own, entities: list[OwnEntity]) -> BlueprintVariant:
     )
 
 
-def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[Port], window: int = 0, warmup: int = 0) -> dict[str, Any]:
+def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[Port], window: int = 0, warmup: int = 0,
+          research: Research | None = None) -> dict[str, Any]:
     if not window:  # slow machines need a longer look: whole crafts are counted
         slow = max(get_recipe(e.recipe).energy_required / own_machines.machine_spec(e.name).crafting_speed for e in entities if e.recipe)
         window = max(WINDOW, min(28_800, int(slow * 60 * 20)))
@@ -919,8 +928,9 @@ def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[
     takes = sorted({*rival_measure.waste(own.rival), own.rival.product, WASTE})
     outs = [{"x": x, "y": y, "kind": p.kind, "name": n, "way": STEP[p.way], "takes": takes} for p in exits for n in p.lanes[:1] for x, y in wide.get((p.x, p.y), [(p.x, p.y)])]
     lit = powered(own, entities)
+    res = research or (research_of(own.cfg) if own.research == "auto" else RESEARCH.get(own.research, RESEARCH["space"]))
     # a beacon without power gives nothing
-    spec = simulator.spec_of(variant(own, [e for e in _piped(own, entities) if e.name != "beacon" or id(e) in lit]), own.cfg, RESEARCH["space"], warmup or own.warmup, window, ports=(ins, outs))
+    spec = simulator.spec_of(variant(own, [e for e in _piped(own, entities) if e.name != "beacon" or id(e) in lit]), own.cfg, res, warmup or own.warmup, window, ports=(ins, outs))
     limits = [own.bp["entities"][e.source].get("override_stack_size") for e in entities if e.role == "inserter"]
     for arm, most in zip(spec["arms"], limits):
         if isinstance(most, (int, float)) and most >= 1:  # anything else is no limit
@@ -931,7 +941,7 @@ def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[
         if id(e) not in lit:
             if e.name not in BURNERS:
                 m["speed"] = 1e-6
-    own_machines.extend(spec, entities, lit, own.rival.product, 1 + RESEARCH["space"].belt_stack)
+    own_machines.extend(spec, entities, lit, own.rival.product, 1 + res.belt_stack)
     spec["trace"] = True
     spec["recipes"] = [e.recipe for e in entities if e.recipe]
     docks = chests.docks(entities)

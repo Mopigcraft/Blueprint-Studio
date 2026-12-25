@@ -242,6 +242,12 @@ def _stub_modules(cores: int) -> None:
 
 def _plain_fastapi() -> None:
     """FastAPI runs ordinary functions in threads (anyio); here they run in place."""
+    import typing_extensions
+
+    # Pyodide v314.0.8 ships an older typing_extensions with `Sentinel` but not `sentinel` (needed by anyio 4.16+)
+    if not hasattr(typing_extensions, "sentinel"):
+        typing_extensions.sentinel = getattr(typing_extensions, "Sentinel", lambda _name: object())  # type: ignore[attr-defined]
+
     import fastapi.concurrency
     import fastapi.routing
     import starlette.concurrency

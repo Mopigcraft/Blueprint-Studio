@@ -259,6 +259,8 @@ I18N["zh-CN"] = {
   ins_tier: "机械臂",
   power_dist: "供电",
   icon_panels: "在出入口用显示器标明数量",
+  add_lamps: "在空位放置照明灯",
+  add_lamps_tip: "在不增加面积的前提下，在工厂内有供电覆盖的空位放置小型照明灯。",
   belt_weaving: "传送带编织（单行2条传送带）",
   long_shapes: "允许狭长布局",
   long_shapes_tip: "只看占地面积：狭长的走廊式布局可能胜过更方正但面积更大的布局。",

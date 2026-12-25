@@ -56,7 +56,7 @@ def _same_openings(a: own_.OwnEntity, name: str) -> bool:
     r = get_recipe(a.recipe or "")
     for side, parts in (("input", r.ingredients), ("output", r.results)):
         if any(k == "fluid" for _, _, k in parts):
-            args = (a.x, a.y, a.direction.value, side)
+            args = (a.x, a.y, a.direction.value, side, a.mirror)
             if get_fluidbox_ports(a.name, *args) != get_fluidbox_ports(name, *args):
                 return False
     return True
@@ -210,7 +210,7 @@ def _beacon_places(o: own_.Own, tier: int) -> list[_Beacon]:
     if not poles:
         return []
     kinds = Counter(e.name for e in poles if e.width == 1)
-    pole_name = kinds.most_common(1)[0][0] if kinds else "medium-electric-pole"
+    pole_name = kinds.most_common(1)[0][0] if kinds else ""
     n = Counter()
     for b in (e for e in o.entities if e.name == "beacon"):
         n.update(id(m) for m in machines if reaches(b, m))
@@ -235,6 +235,8 @@ def _beacon_places(o: own_.Own, tier: int) -> list[_Beacon]:
         mine = set(own_.tiles_of(e))
         need: list[own_.OwnEntity] = []
         if not any(_covers(p, e) for p in poles):
+            if not pole_name:
+                continue
             m = (POLES[pole_name].supply_area_size - 1) // 2
             for y in range(e.y - m, e.y2 + m):
                 for x in range(e.x - m, e.x2 + m):
@@ -428,7 +430,8 @@ def _stacks_in_doubt(o: own_.Own, entities: list[own_.OwnEntity]) -> bool:
     return any(belt(a) and (a in stacked or e.name == "stack-inserter" and len(on.get(a, ())) > 1) for e, a, _ in ends)
 
 
-def _promise(o: own_.Own, entities: list[own_.OwnEntity], plain: float, rate: float, threads: int) -> float:
+def _promise(o: own_.Own, entities: list[own_.OwnEntity], plain: float, rate: float, threads: int,
+             stop: Callable[[], bool] | None = None) -> float:
     """What the player is told the new layout makes."""
     if not _stacks_in_doubt(o, entities):
         return plain
@@ -436,7 +439,10 @@ def _promise(o: own_.Own, entities: list[own_.OwnEntity], plain: float, rate: fl
     for arm in spec["arms"]:
         arm["turn"] *= CAREFUL
         arm["stretch"] *= CAREFUL
-    careful = own_.delivered(o, own_._tries([spec], threads, None)[0], "", entities)
+    try:
+        careful = own_.delivered(o, own_._tries([spec], threads, stop)[0], "", entities)
+    except Stopped:
+        return plain
     return min(careful, plain) if careful > rate * WORTH else plain  # a small gain is not argued away
 
 
@@ -603,7 +609,7 @@ def more(o: own_.Own, rate: float, allowed: dict[str, Any], seconds: float = 30.
     if not plan or have <= rate * WORTH:
         return o.entities, rate, []
     entities = _apply(g, plan)
-    return entities, _promise(o, entities, have, rate, count.threads), changes(o.entities, entities)
+    return entities, _promise(o, entities, have, rate, count.threads, stop), changes(o.entities, entities)
 
 
 # -- for the page --

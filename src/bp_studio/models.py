@@ -116,6 +116,7 @@ class StudioConfig(BaseModel):
     allow_direct_insertion: bool = True
     allow_belt_weaving: bool = True  # Interleave 2 underground belt tiers on 1 row (saves 1 tile height & brings beacons closer!)
     add_io_signposts: bool = True  # Icon-only Factorio 2.1 display-panel (zero text!)
+    add_lamps: bool = False  # Place small-lamps in free powered 1x1 tiles inside the bounding box
     time_limit_sec: float = Field(default=4.0, ge=0.5, le=300.0)
     cpu_workers: int = Field(default=8, ge=1, le=64)
 

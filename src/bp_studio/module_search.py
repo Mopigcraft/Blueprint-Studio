@@ -25,6 +25,7 @@ from bp_studio.oracle import game_notes, ticks_for_rate, verify_variants_in_fact
 from bp_studio.balance import flows
 from bp_studio.pieces import Piece, make_piece
 from bp_studio.planner import DagSolution, _short, solve_production_dag
+from bp_studio.refinery import is_refinery_recipe, refinery_pieces
 from bp_studio.rows_engine import _worker_explore_path
 from bp_studio.scoring import score_variant
 from bp_studio.search_state import (
@@ -131,10 +132,11 @@ def whole_patterns(cfg: StudioConfig) -> list[BlueprintVariant]:
     People build 30 green circuits per second as one block of fifty machines; the search would make modules of it.
     """
     dag = solve_production_dag(cfg)
-    if sum(s.machine_count for s in dag.stages) > WHOLE_PATTERN_MACHINES:
+    if sum(s.machine_count for s in dag.stages) > WHOLE_PATTERN_MACHINES and not is_refinery_recipe(cfg.target_recipe):
         return []
     out = []
-    for piece in own_pieces(dag, cfg):
+    pieces = refinery_pieces(dag.stages[-1], cfg) if is_refinery_recipe(cfg.target_recipe) else own_pieces(dag, cfg)
+    for piece in pieces:
         if not _carries(piece, dag, cfg) or any(f.users_too_many for f in flows(piece.entities, cfg)):
             continue  # belts too small, or machines that would wait for what is made for them
         cell = CellLayout(dag.stages[-1].item_name, 1, piece, cfg.target_items_per_sec, dag.raw_inputs_per_sec, cfg.target_items_per_sec, dag.byproducts_per_sec)

@@ -484,6 +484,12 @@ def test_every_language_has_rocket_unit_and_materials_label(lang: str) -> None:
     _has(lang, "unit_rocket", "materials_lbl")
 
 
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_has_lamps_option_and_mall_has_no_innerhtml(lang: str) -> None:
+    _has(lang, "add_lamps", "add_lamps_tip")
+    assert "innerHTML" not in _read("mall.js")
+
+
 def test_settings_keep_own_prefs_and_saves_restore_furnace() -> None:
     settings = _read("settings.js")
     saves = _read("saves.js")

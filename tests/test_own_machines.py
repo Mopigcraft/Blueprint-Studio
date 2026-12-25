@@ -185,3 +185,51 @@ def test_a_written_loop_says_what_to_put_in_by_hand():
     said = own_machines.fill_note(o.entities)
     assert "put 40 uranium-235 into every centrifuge by hand" in said
     assert said.strip() in decode(own.write(o, o.entities))["blueprint"]["description"]
+
+
+def test_rivals_mixed_machine_tiers_keeps_higher_tier():
+    from bp_studio.rivals import analyse
+    bp_mixed = {
+        "item": "blueprint", "version": 2 << 48,
+        "entities": [
+            {"entity_number": 1, "name": "assembling-machine-3", "position": {"x": 1.5, "y": 1.5}, "recipe": "iron-gear-wheel"},
+            {"entity_number": 2, "name": "assembling-machine-2", "position": {"x": 4.5, "y": 1.5}, "recipe": "iron-gear-wheel"},
+        ],
+    }
+    r = analyse(bp_mixed)
+    assert r.machines["iron-gear-wheel"] == "assembling-machine-3"
+    assert r.recipes["iron-gear-wheel"] == 2
+
+
+def test_own_more_respects_mirror_substation_only_and_stop():
+    from bp_studio import own_more
+    from bp_studio.models import Direction21
+
+    # 1. _same_openings passes a.mirror
+    m = own.OwnEntity(name="assembling-machine-2", x=0, y=0, width=3, height=3,
+                      direction=Direction21.NORTH, recipe="electric-engine-unit", role="primary", mirror=True)
+    assert own_more._same_openings(m, "assembling-machine-3")
+
+    # 2. _beacon_places does not insert medium-electric-pole when blueprint only has substations
+    es = [
+        at("assembling-machine-3", 0, 0, 3, 3, recipe="iron-gear-wheel"),
+        at("substation", 3, 0, 2, 2),
+        at("assembling-machine-3", 18, 0, 3, 3, recipe="iron-gear-wheel"),
+    ]
+    o = own.read(bp(*es))
+    places = own_more._beacon_places(o, 3)
+    assert all(p.name != "medium-electric-pole" for place in places for p in place.poles)
+
+    # 3. own.read(..., research="auto") picks research consistent with inserter/belt tier
+    early_bp = bp(
+        at("assembling-machine-2", 0, 0, 3, 3, recipe="iron-gear-wheel"),
+        arm(1, 3, S, "fast-inserter"),
+        belt(1, 4, E),
+        pole(3, 1),
+    )
+    o_auto = own.read(early_bp, research="auto")
+    spec_auto = own._spec(o_auto, o_auto.entities, o_auto.entries, o_auto.exits)
+    o_space = own.read(early_bp, research="space")
+    spec_space = own._spec(o_space, o_space.entities, o_space.entries, o_space.exits)
+    assert spec_auto["arms"][0]["hand"] == 1  # early: stack bonus 0
+    assert spec_space["arms"][0]["hand"] == 3  # space: stack bonus 2

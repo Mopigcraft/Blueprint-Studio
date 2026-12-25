@@ -12,7 +12,7 @@ import time
 import pytest
 
 from bp_studio import own, paths, simulator
-from bp_studio.rivals import encode
+from bp_studio.rivals import decode, encode
 
 SRC = Path(__file__).parent.parent / "src"
 needs_tools = pytest.mark.skipif(not (simulator.SIM_BIN.is_file() and paths.ENGINE.is_file()), reason="the engine and the simulator are not built")
@@ -95,7 +95,7 @@ def test_handshake_list_and_both_kinds_of_protocol(client: Client) -> None:
     assert client.rpc("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-11-25"
     assert client.rpc("ping")["result"] == {}
     tools = client.rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_status", "stop_design",
+    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_status", "stop_design",
                                           "check_blueprint", "improve_blueprint", "find_recipes"]
     assert all(t["inputSchema"]["additionalProperties"] is False and len(t["description"]) > 80 for t in tools)
 
@@ -155,6 +155,15 @@ def test_recipes_and_plan(client: Client) -> None:
     ("check_blueprint", {"blueprint": "0eJw=", "path": "C:/secret.txt"}, "unknown field"),
     ("improve_blueprint", {"blueprint": "0eJw=", "goal": "prettier"}, "must be one of"),
     ("find_recipes", {"query": "  "}, "empty"),
+    ("plan_factory", {"recipe": "chemical-science-pack", "rate_per_sec": 1, "tech_stage": "early"}, "Not researched"),
+    ("design_blueprint", {"recipe": "iron-plate", "rate_per_sec": 1, "tech_stage": "late"}, "must be one of"),
+    ("design_blueprint", {"recipe": "iron-plate", "rate_per_sec": 1, "researched": ["no-such-thing"]}, "no-such-thing"),
+    ("design_mall", {}, "products"),
+    ("design_mall", {"products": ["inserterr"]}, "inserter"),
+    ("design_mall", {"products": ["inserter"], "fill_minutes": 0}, "at least 1"),
+    ("design_mall", {"products": ["inserter"], "chest": "wooden-chest-9"}, "must be one of"),
+    ("design_mall", {"products": ["inserter"], "max_entities": 10}, "at least 50"),
+    ("design_status", {"job_id": "design_nothing", "max_entities": 6000}, "at most 5000"),
 ])
 def test_wrong_input_says_what_to_change(client: Client, tool: str, args: dict, says: str) -> None:
     assert says in client.refused(tool, **args)
@@ -190,6 +199,80 @@ def test_plan_design_check_improve(client: Client) -> None:
     # the player's saves and settings are left alone
     assert not (client.folder / "saves").exists() or not list((client.folder / "saves").glob("*.json"))
     assert not (client.folder / "settings.json").exists()
+
+
+def things(blueprint: str, dx: float = 0, dy: float = 0) -> list[tuple]:
+    """Every entity of a blueprint, moved so that its top left tile is (dx, dy)."""
+    found = decode(blueprint)["blueprint"]["entities"]
+    return [(e["name"], e["position"]["x"] + dx, e["position"]["y"] + dy, e.get("direction", 0), e.get("recipe")) for e in found]
+
+
+def same_when_put_together(status: dict, most: int) -> None:
+    """The pieces with their offsets are the whole layout: nothing twice, nothing lost."""
+    pieces = status["chunks"]
+    assert len(pieces) > 1 and [p["index"] for p in pieces] == list(range(1, len(pieces) + 1))
+    assert all(p["total"] == len(pieces) and p["entities_count"] <= most for p in pieces)
+    assert sum(p["entities_count"] for p in pieces) == status["best"]["entities_total"]
+    whole = sorted((n, d, r or "") for n, _, _, d, r in things(status["blueprint"]))
+    assert sorted((n, d, r or "") for p in pieces for n, _, _, d, r in things(p["blueprint"])) == whole
+    bought: dict[str, int] = {}
+    for p in pieces:
+        for name, count in p["materials"].items():
+            bought[name] = bought.get(name, 0) + count
+    assert bought == status["best"]["materials"]
+
+
+@needs_tools
+def test_design_for_a_young_base_in_pieces_and_on_small_ground(client: Client) -> None:
+    order = dict(recipe="automation-science-pack", rate_per_sec=1, tech_stage="early")
+    plan = client.tool("plan_factory", **order)
+    assert plan["gear"]["belt"] == "transport-belt" and plan["gear"]["modules"] == "none" and plan["entities_total"] > 0
+    started = client.tool("design_blueprint", max_time_sec=15, **order)
+    assert started["gear"] == plan["gear"]
+    done = client.finish(started["job_id"])
+    best = done["best"]
+    assert done["state"] == "done" and best["reaches_target"] and "chunks" not in done and "not_allowed" not in done
+    assert best["entities_total"] == sum(best["materials"].values()) == len(things(done["blueprint"])) and "modules" not in best
+    assert not {"fast-transport-belt", "assembling-machine-2", "beacon", "stack-inserter"} & set(best["materials"])
+
+    cut = client.tool("design_status", job_id=started["job_id"], max_entities=50)
+    same_when_put_together(cut, 50)
+    assert "chunks" not in client.tool("design_status", job_id=started["job_id"], max_entities=5000)
+
+    small = client.tool("design_status", job_id=started["job_id"], max_width=3, max_height=3)
+    assert small["fits_size"] is False and "smallest is" in small["size_note"]
+    assert client.tool("design_status", job_id=started["job_id"], max_width=500)["fits_size"] is True
+
+
+@needs_tools
+def test_mall_from_order_to_blueprint(client: Client) -> None:
+    products = ["transport-belt", "underground-belt", "splitter", "inserter", "long-handed-inserter", "assembling-machine-1", "pipe"]
+    started = client.tool("design_mall", products=[*products, "sulfuric-acid"], machine="assembling-machine-1", pole="small-electric-pole",
+                          fill_minutes=20, search_sec=2, max_entities=60)
+    assert started["job_id"].startswith("mall_") and "sulfuric-acid" in started["left_out"]
+    done = client.finish(started["job_id"])
+    assert done["state"] == "done" and done["kind"] == "mall", done
+    best = done["best"]
+    assert best["products"] == len(products) <= best["machines"] and best["fill_minutes"] > 0 and "not measured" in best["fill_minutes_source"]
+    assert best["width"] * best["height"] == best["area"] and best["inputs"]
+    placed = things(done["blueprint"])
+    assert best["entities_total"] == len(placed) == sum(best["materials"].values())
+    assert {r for *_, r in placed if r} >= set(products)
+    assert not {"assembling-machine-2", "medium-electric-pole", "fast-transport-belt"} & set(best["materials"])
+    assert done["blocks"] and {p for b in done["blocks"] for p in b["products"]} == set(products)
+    assert all(len(things(b["blueprint"])) == b["entities_total"] for b in done["blocks"])
+    same_when_put_together(done, 60)
+    assert "blueprint" not in client.tool("design_status", job_id=started["job_id"], include_blueprint=False)
+
+
+@needs_tools
+def test_a_mall_waits_in_the_queue_and_can_be_stopped(client: Client) -> None:
+    first = client.tool("design_mall", preset="early", search_sec=60)["job_id"]
+    second = client.tool("design_mall", products=["inserter"], search_sec=0)["job_id"]
+    assert client.tool("design_status", job_id=second)["jobs_ahead"] == 1
+    assert client.tool("stop_design", job_id=first)["state"] in ("stopped", "stopping")
+    assert client.finish(second, 60)["best"]["products"] == 1
+    assert client.tool("design_status", job_id=first)["state"] == "stopped"
 
 
 @needs_tools

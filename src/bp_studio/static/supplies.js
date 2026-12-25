@@ -483,6 +483,7 @@ function buildStudioConfig() {
     allow_long_inserters: true, allow_direct_insertion: true,
     allow_belt_weaving: el("chkWeaving").checked,
     add_io_signposts: el("chkSignposts").checked,
+    add_lamps: el("chkLamps").checked,
     time_limit_sec: 120.0, cpu_workers: parseInt(el("rngWorkers").value, 10),
   };
 }

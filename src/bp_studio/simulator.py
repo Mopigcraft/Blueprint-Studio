@@ -358,7 +358,7 @@ def spec_of(v: BlueprintVariant, cfg: StudioConfig, research: Research, warmup: 
                 "drinks": [[uses.get((i, "input", n), []), a] for n, a, k in r.ingredients if k == "fluid"], "pours": [[uses.get((i, "output", n), []), a] for n, a, k in r.results if k == "fluid"],
                 "gives": left_per_craft(r, target, 1.0) if any(n == target for n, _, _ in r.results) else 0,
                 **({"start": [e.start.get(n, 0) for n, _, k in r.ingredients if k == "item"]} if e.start else {}),
-                **({"kept": [dict(r.catalyst).get(n, 0.0) for n, _, k in r.results if k == "item"]} if loop_items(r) else {}),
+                **({"kept": [dict(r.catalyst).get(n, 0.0) for n, _, k in r.results if k == "item"]} if r.catalyst else {}),
                 **({"back": [dict(r.catalyst).get(n, 0.0) for n, _, k in r.results if k == "fluid"]} if r.catalyst else {}),
             })
             if e.name == SILO:

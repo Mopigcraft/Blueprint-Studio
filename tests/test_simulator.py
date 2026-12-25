@@ -141,3 +141,76 @@ def test_a_splitter_that_deals_two_things_to_two_sides_is_refused():
     ts = {t["id"]: t for t in sim_parts.tests()}
     with pytest.raises(Unsupported):
         run([sim_parts.spec(ts["s/one-slow-out"])])
+
+
+def test_catalyst_ignored_by_productivity_for_non_loop_recipe():
+    """Catalysts (`ignored_by_productivity`) apply to ALL recipes, not just LOOP_OK (e.g. fish-breeding)."""
+    from bp_studio.catalog import RESEARCH
+    from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
+    from bp_studio.simulator import spec_of
+
+    # fish-breeding: 2 raw-fish + 100 nutrients + 100 water -> 3 raw-fish (ignored_by_productivity=2)
+    m = PlacedEntity(name="biochamber", x=0, y=0, width=3, height=3, direction=Direction21.NORTH,
+                     recipe="fish-breeding", role="primary")
+    v = BlueprintVariant(variant_id="t", path_name="t", path_tagline="", strategy_tag="bare",
+                         entities=[m], tile_width=3, tile_height=3, occupied_tiles=9,
+                         items_per_sec=1.0, power_mw=0.5, beacons_avg=0.0, max_belt_load_pct=0.0)
+    cfg = StudioConfig(target_recipe="fish-breeding", target_items_per_sec=1.0)
+    spec = spec_of(v, cfg, RESEARCH["space"], 600, 600, ports=([], []))
+    assert spec["machines"][0]["kept"] == [2.0]
+
+    # Run a direct simulator spec with a catalyst recipe (needs 1, makes 4, kept 1, prod 0.5, speed 2, energy 4 -> 0.5 crafts/s)
+    direct = {
+        "machines": [{
+            "x": 0, "y": 0, "w": 3, "h": 3, "speed": 2.0, "energy": 4.0, "prod": 0.5,
+            "needs": [["iron-plate", 1]], "makes": [["iron-gear-wheel", 4]], "kept": [1.0],
+        }],
+        "arms": [
+            {"x": 1, "y": 3, "dir": 2, "reach": 1, "turn": 0.1, "stretch": 0.1, "hand": 4, "stack": 1, "full": False},
+            {"x": 1, "y": -1, "dir": 2, "reach": 1, "turn": 0.1, "stretch": 0.1, "hand": 4, "stack": 1, "full": False},
+        ],
+        "belts": [
+            {"x": 1, "y": 4, "w": 1, "h": 1, "dir": 1, "kind": "belt", "enter": True, "speed": 8, "span": 0, "name": "transport-belt"},
+            {"x": 1, "y": -2, "w": 1, "h": 1, "dir": 1, "kind": "belt", "enter": True, "speed": 8, "span": 0, "name": "transport-belt"},
+        ],
+        "feeds": [{"x": 1, "y": 4, "item": "iron-plate", "lane": 0}],
+        "exits": [{"x": 1, "y": -2, "way": [1, 0]}],
+        "product": "iron-gear-wheel", "warmup": 1200, "measure": 3600,
+    }
+    rep = run([direct])[0]
+    assert rep["made"] == pytest.approx(2.75, rel=0.02)
+    assert rep["outs"]["iron-gear-wheel"] == pytest.approx(2.75, rel=0.02)
+
+
+def test_round_robin_arms_sharing_same_belt_tile():
+    """Two arms taking from the same belt tile share an under-supplied item stream fairly instead of one starving."""
+    # Yellow belt (15/s) on lane 1 only -> 7.5/s iron-plate at (2, 2).
+    # Two fast assemblers at y=-1..-3 and y=4..6 each want 5/s (total 10/s > 7.5/s), both taking from (2, 2).
+    spec = {
+        "machines": [
+            {"x": 1, "y": -2, "w": 3, "h": 3, "speed": 2.5, "energy": 0.5, "prod": 0.0,
+             "needs": [["iron-plate", 2]], "makes": [["iron-gear-wheel", 1]]},
+            {"x": 1, "y": 4, "w": 3, "h": 3, "speed": 2.5, "energy": 0.5, "prod": 0.0,
+             "needs": [["iron-plate", 2]], "makes": [["iron-gear-wheel", 1]]},
+        ],
+        "arms": [
+            # Both take from belt tile (2, 2)
+            {"x": 2, "y": 1, "dir": 2, "reach": 1, "turn": 0.04, "stretch": 0.07, "hand": 1, "stack": 1, "full": False},
+            {"x": 2, "y": 3, "dir": 0, "reach": 1, "turn": 0.04, "stretch": 0.07, "hand": 1, "stack": 1, "full": False},
+            # Outputs to exit belts
+            {"x": 2, "y": -3, "dir": 2, "reach": 1, "turn": 0.1, "stretch": 0.1, "hand": 4, "stack": 1, "full": False},
+            {"x": 2, "y": 7, "dir": 0, "reach": 1, "turn": 0.1, "stretch": 0.1, "hand": 4, "stack": 1, "full": False},
+        ],
+        "belts": [
+            {"x": 1, "y": 2, "w": 1, "h": 1, "dir": 1, "kind": "belt", "enter": True, "speed": 8, "span": 0, "name": "transport-belt"},
+            {"x": 2, "y": 2, "w": 1, "h": 1, "dir": 1, "kind": "belt", "enter": True, "speed": 8, "span": 0, "name": "transport-belt"},
+            {"x": 2, "y": -4, "w": 1, "h": 1, "dir": 1, "kind": "belt", "enter": True, "speed": 8, "span": 0, "name": "transport-belt"},
+            {"x": 2, "y": 8, "w": 1, "h": 1, "dir": 1, "kind": "belt", "enter": True, "speed": 8, "span": 0, "name": "transport-belt"},
+        ],
+        "feeds": [{"x": 1, "y": 2, "item": "iron-plate", "lane": 1}],
+        "exits": [{"x": 2, "y": -4, "way": [1, 0]}, {"x": 2, "y": 8, "way": [1, 0]}],
+        "product": "iron-gear-wheel", "warmup": 600, "measure": 1800,
+    }
+    rep = run([spec])[0]
+    w0, w1 = rep["working"]
+    assert w0 > 0.2 and w1 > 0.2 and abs(w0 - w1) < 0.05, rep["working"]

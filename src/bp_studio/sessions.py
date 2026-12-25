@@ -22,7 +22,9 @@ from bp_studio.module_search import ModuleSearch, whole_patterns
 from bp_studio.balance import summary
 from bp_studio.modules import choose_copies, module_config, on_side_walls, pull, stack, tidied
 from bp_studio import judge, smelting
+from bp_studio.lamps import add_lamps
 from bp_studio.loops import is_loop
+from bp_studio.refinery import is_refinery_recipe
 from bp_studio.oracle import oracle_available, reaches_rate, game_notes, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.trim import without_wall_lanes
 from bp_studio.planner import careful, settled, solve_production_dag, water_from_outside
@@ -222,7 +224,7 @@ class StudioSessionManager(ModuleSearch, Joining):
         try:
             b_strat = (
                 BeaconStrategy.NONE
-                if req.objective == "minimize_power"
+                if req.objective == "minimize_power" or cfg.beacon_strategy == BeaconStrategy.NONE
                 else (BeaconStrategy.SANDWICH if req.objective == "max_output_beacons" else BeaconStrategy.COMPACT)
             )
             whole = cfg = settled(cfg)
@@ -251,6 +253,8 @@ class StudioSessionManager(ModuleSearch, Joining):
                     module = without_wall_lanes(module, one)  # a single module needs no lanes along its walls
                 beside = preview(module, count, one) if count > 1 and req.modules == "row" else None
                 v = beside or stack(module, count, cfg.pole_type)
+                if whole.add_lamps:
+                    v = add_lamps(v)
                 v = remember(sim, v, module, draft)
                 score_variant(v, req.objective, whole.target_items_per_sec)
                 v.audit = audit_variant(v, whole)
@@ -284,6 +288,8 @@ class StudioSessionManager(ModuleSearch, Joining):
                     self._record(sim, walls, True, 0.0)
             if is_loop(cfg.target_recipe):
                 self._run_loop(sim, whole, walls, finished)
+            elif is_refinery_recipe(cfg.target_recipe):
+                self._run_refinery(sim, whole, walls, finished)
             elif not vlsi_engine_available():
                 sim.skip("block", "no_engine")
             elif rots:
@@ -395,7 +401,7 @@ class StudioSessionManager(ModuleSearch, Joining):
                     else:
                         prev_c["runs"] = runs_n
 
-            looped = is_loop(cfg.target_recipe)
+            looped = is_loop(cfg.target_recipe) or is_refinery_recipe(cfg.target_recipe)
             if looped:
                 pass
             elif any(k.startswith("block") for k in walls):
@@ -577,11 +583,25 @@ class StudioSessionManager(ModuleSearch, Joining):
     @staticmethod
     def _described(sim: ContinuousSimJob, v: BlueprintVariant, whole: StudioConfig) -> BlueprintVariant:
         """Scored and audited as it is: pulling it together would break the shape that lets rows stand under each other."""
+        if whole.add_lamps:
+            v = add_lamps(v)
         v = remember(sim, v, v, v)
         score_variant(v, sim.req.objective, whole.target_items_per_sec)
         v.audit = audit_variant(v, whole)
         v.ai_diagnosis = _diagnose_variant(v)
         return v
+
+    def _run_refinery(self, sim: ContinuousSimJob, whole: StudioConfig, walls: dict[str, BlueprintVariant], finished: Callable[..., BlueprintVariant]) -> None:
+        """3-product oil refinery (`refinery.py`): dedicated row generator with 2 fluid inputs and 3 fluid outputs."""
+        sim.step("whole")
+        found = whole_patterns(whole)
+        if not found:
+            raise ValueError("Could not build a 3-product refinery layout for these settings. Try another pole type.")
+        for i, v in enumerate(found[:2]):
+            walls[f"pattern{i}"] = finished(v, 1)
+            sim.log(f"Refinery row: {v.tile_width}x{v.tile_height}.")
+        with sim.lock:
+            self._record(sim, walls, True, 0.0)
 
     def _run_loop(self, sim: ContinuousSimJob, whole: StudioConfig, walls: dict[str, BlueprintVariant], finished: Callable[..., BlueprintVariant]) -> None:
         """A recipe that takes back a part of what it gives has one shape (`loops.py`): the biggest block that holds, as often as it takes."""

@@ -259,6 +259,8 @@ I18N["de"] = {
   ins_tier: "Greifarm",
   power_dist: "Strom",
   icon_panels: "Anzeigefelder mit Mengen an Ein- und Ausgängen",
+  add_lamps: "Lampen auf freien Feldern",
+  add_lamps_tip: "Setzt kleine Lampen auf freie, versorgte Felder in der Fabrik, ohne die Fläche zu vergrößern.",
   belt_weaving: "Belt Weaving (2 Bänder auf 1 Linie)",
   long_shapes: "Lange, schmale Layouts erlauben",
   long_shapes_tip: "Es zählt nur die Fläche: Ein langer Korridor kann gegen ein quadratischeres, aber größeres Layout gewinnen.",

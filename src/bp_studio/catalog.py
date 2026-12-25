@@ -116,6 +116,8 @@ def made_per_craft(recipe: RecipeSpec, name: str, productivity: float) -> float:
 
 # Recipes that take back a part of what they give and have a block of their own for it (`loops.py`)
 LOOP_OK = frozenset({"kovarex-enrichment-process", "coal-liquefaction"})
+# Multi-fluid-output recipes that have a dedicated layout generator (`refinery.py`)
+MULTI_FLUID_OK = frozenset({"advanced-oil-processing"})
 
 
 def loop_items(recipe: RecipeSpec) -> tuple[str, ...]:
@@ -559,7 +561,7 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
             problem = "nutrients"
         elif names_in & names_out and r_name not in LOOP_OK:
             problem = "loop"
-        elif sum(t == "fluid" for _, _, t in res_list) > 1 and r_name not in LOOP_OK:
+        elif sum(t == "fluid" for _, _, t in res_list) > 1 and r_name not in LOOP_OK | MULTI_FLUID_OK:
             problem = "outputs"
         elif r_name in UNTESTED:
             problem = "untested"
@@ -576,7 +578,7 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
             allow_quality=bool(raw.get("allow_quality", True)),
             problem=problem,
             spoils=perishable,
-            top_only=r_name in BIO_OK | LOOP_OK or "centrifuging" in cats,
+            top_only=r_name in BIO_OK | LOOP_OK | MULTI_FLUID_OK or "centrifuging" in cats,
             catalyst=tuple((str(x["name"]), float(x["ignored_by_productivity"])) for x in raw.get("results") or []
                            if isinstance(x, dict) and x.get("ignored_by_productivity")),
             # made only where there is no gravity (in space), from asteroids, or one of SPACE_THINGS

@@ -543,13 +543,38 @@ function mlProgress(share) {
   if (share != null) box.querySelector("i").style.width = `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`;
 }
 
+// Safe DOM rendering for `{tpl, parts}` where a part may be `{b: text}` (bold) or plain text
+function mlRenderLive(target, msg) {
+  if (typeof msg === "string") { target.textContent = msg; return; }
+  const nodes = [];
+  const parts = msg.parts || {};
+  const re = /\{(\w+)\}/g;
+  let last = 0, m;
+  while ((m = re.exec(msg.tpl)) !== null) {
+    if (m.index > last) nodes.push(document.createTextNode(msg.tpl.slice(last, m.index)));
+    const val = parts[m[1]];
+    if (val && typeof val === "object" && "b" in val) {
+      const b = document.createElement("b");
+      b.textContent = String(val.b);
+      nodes.push(b);
+    } else if (val !== undefined) {
+      nodes.push(document.createTextNode(String(val)));
+    } else {
+      nodes.push(document.createTextNode(m[0]));
+    }
+    last = re.lastIndex;
+  }
+  if (last < msg.tpl.length) nodes.push(document.createTextNode(msg.tpl.slice(last)));
+  target.replaceChildren(...nodes);
+}
+
 // The card over the drawing (and the line under the cogs): what the search found so far; null hides it
 function mlLive(text, canStop = false) {
   const card = el("mlLive");
   card.hidden = !text;
   if (text) {
-    el("mlLiveText").innerHTML = text;
-    el("mlWorkingLive").innerHTML = text;
+    mlRenderLive(el("mlLiveText"), text);
+    mlRenderLive(el("mlWorkingLive"), text);
   }
   const stop = el("mlStopSearch"), game = canStop === "game";
   stop.hidden = !canStop;
@@ -563,9 +588,9 @@ function mlLive(text, canStop = false) {
 
 function mlLiveSearch(s) {
   if (s.state !== "running") return "";
-  if (!s.search_sec || MALL.gear.shape !== "blocks" || s.width == null) return esc(t("ml_building"));
+  if (!s.search_sec || MALL.gear.shape !== "blocks" || s.width == null) return t("ml_building");
   const left = Math.max(0, Math.ceil(s.search_sec * (1 - s.share)));
-  return fill(esc(t("ml_live")), {w: `<b>${s.width ?? "?"}</b>`, n: fmtCount(s.tries || 0), s: left});
+  return {tpl: t("ml_live"), parts: {w: {b: String(s.width ?? "?")}, n: fmtCount(s.tries || 0), s: String(left)}};
 }
 
 // What a search was asked for. The language is left out: it changes the words, not the mall
@@ -655,7 +680,7 @@ async function mlVerify() {
   const t0 = performance.now();
   const tick = () => {
     if (mlSig() !== sig) { mlDropCheck(); mlRender(); return; }  // the test is of a mall nobody asks for now
-    mlLive(fill(esc(t("ml_live_game")), {m: m0, s: `<b>${Math.round((performance.now() - t0) / 1000)}</b>`}), "game");
+    mlLive({tpl: t("ml_live_game"), parts: {m: String(m0), s: {b: String(Math.round((performance.now() - t0) / 1000))}}}, "game");
   };
   const timer = setInterval(tick, 1000);
   tick();

@@ -134,8 +134,10 @@
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
   .layers summary::-webkit-details-marker { display: none; }
   .layers > div { position: absolute; right: 0; bottom: 42px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; display: grid; gap: 8px; white-space: nowrap; }
-  .tick { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-  input[type="checkbox"], input[type="range"] { accent-color: var(--accent); }
+  .tick { display: flex; align-items: center; gap: 8px; cursor: pointer; transition: color var(--calm); }
+  .tick:hover { color: var(--text); }
+  input[type="checkbox"], input[type="range"] { accent-color: var(--accent); transition: transform var(--calm); }
+  input[type="checkbox"]:active { transform: scale(0.92); }
   input[type="range"] { width: 100%; margin: 0; }
 
   .rail { grid-area: rail; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; transition: border-color var(--calm); }

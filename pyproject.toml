@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "blueprint-studio"
-version = "1.4.1"
+version = "1.5.0"
 description = "Factorio 2.1 + Space Age Staged Iterative Blueprint Optimizer (Vanilla Space Age, Zero-Mod, Multi-Core)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,4 +31,4 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
-testpaths = ["tests"]
+testpaths = ["tests", "agent"]

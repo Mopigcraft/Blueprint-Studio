@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 from bp_studio import own_machines
-from bp_studio.catalog import MACHINES, RECIPES
+from bp_studio.catalog import MACHINES, READ_ONLY, RECIPES
 
 BELT_TIERS = ("transport-belt", "fast-transport-belt", "express-transport-belt", "turbo-transport-belt")
 INSERTER_TIERS = ("burner-inserter", "inserter", "long-handed-inserter", "fast-inserter", "bulk-inserter", "stack-inserter")
@@ -188,6 +188,7 @@ def analyse(bp: dict[str, Any], label: str = "") -> Rival:
     mods: Counter[str] = Counter()
     produced: set[str] = set()
     used: set[str] = set()
+    machine_counts: dict[str, Counter[str]] = {}
     for e in ents:
         rec = e.get("recipe")
         if not rec:
@@ -197,9 +198,18 @@ def analyse(bp: dict[str, Any], label: str = "") -> Rival:
             r.problem = f"unknown recipe {rec}"
             return r
         r.recipes[rec] = r.recipes.get(rec, 0) + 1
-        r.machines[rec] = e["name"]
+        machine_counts.setdefault(rec, Counter())[e["name"]] += 1
         produced.update(n for n, _a, _k in own_machines.results(rec))
         used.update(n for n, _a, _k in own_machines.ingredients(rec))
+    for rec, counts in machine_counts.items():
+        r.machines[rec] = max(
+            counts,
+            key=lambda m: (
+                own_machines.machine_spec(m).crafting_speed if m in MACHINES or m in READ_ONLY else 0.0,
+                counts[m],
+                m,
+            ),
+        )
     r.modules = dict(mods)
     blocked = sorted(n for n in names if n in NEEDS_MORE)
     if blocked:

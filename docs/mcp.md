@@ -14,8 +14,9 @@ Serwer MCP pozwala agentowi (Claude Code, Claude Desktop i inne) zaplanować, za
 ### Narzędzia
 | Narzędzie | Co robi |
 |---|---|
-| `plan_factory` | etapy, liczba maszyn, wejścia; od razu |
+| `plan_factory` | etapy, liczba maszyn, wejścia, szacunek materiałów i liczby elementów; od razu |
 | `design_blueprint` | zaczyna szukanie, oddaje `job_id` |
+| `design_mall` | zaczyna projekt malla: wiele przedmiotów, po jednej maszynie na każdy, oddaje `job_id` |
 | `design_status` | postęp, najlepszy wynik, na końcu blueprint, lista materiałów i miejsca wejść |
 | `stop_design` | przerywa zadanie |
 | `check_blueprint` | co robi cudzy blueprint, ile na sekundę, co go ogranicza |
@@ -23,6 +24,29 @@ Serwer MCP pozwala agentowi (Claude Code, Claude Desktop i inne) zaplanować, za
 | `find_recipes` | nazwy receptur i co nie jest obsługiwane, z powodem |
 
 Każdy wynik mówi w polu `rate_source`, skąd jest tempo: `game` (prawdziwa gra) albo `simulator`.
+
+### Tylko to, co już masz (`plan_factory`, `design_blueprint`)
+| Pole | Co robi |
+|---|---|
+| `tech_stage` | etap gry: `early`, `green`, `blue`, `space`, `endgame`. Dobiera maszyny, taśmy, podajniki, słupy, moduły, beacony i premie z badań |
+| `researched` | lista zbadanych technologii albo posiadanych przedmiotów. Dokładniejsza niż etap; gdy są oba pola, decyduje ta lista |
+| `beacon_strategy`, `allow_belt_weaving`, `allow_long_inserters` | jawne przełączniki: beacony, przeplatanie taśm, długie podajniki |
+
+- Zamówienie, które wymaga czegoś niezbadanego, jest odrzucane, a komunikat podaje brakującą technologię.
+- Pola podane wprost (`belt`, `machines`...) mają pierwszeństwo przed sprzętem z etapu, ale też muszą być zbadane.
+- Odpowiedź ma pole `gear`: z czego powstanie układ.
+- Gdy każdy znaleziony układ zawiera coś niedozwolonego, `design_status` podaje `not_allowed` i ostrzeżenie. Takiego układu nie należy stawiać.
+
+### Liczba elementów, paczki i wolny teren (`design_status`)
+- `entities_total` to liczba elementów do postawienia. `materials` to lista zakupów bez modułów, a `modules` podaje moduły osobno. W `plan_factory` liczba elementów jest tylko szacunkiem (zakres w `entities_range`).
+- `max_entities` (50–5000): większy blueprint przychodzi też w paczkach, w polu `chunks`. Każda ma `index`, `total`, `entities_count`, `offset`, `width`, `height`, `blueprint` i `materials`. `offset` to liczba pól od lewego górnego rogu całości do lewego górnego rogu paczki. Tunele nie są przecinane. Przewody między paczkami są w `wire_patch`, a gra i tak sama łączy sąsiednie słupy.
+- `max_width`, `max_height`: najlepszy znaleziony układ, który się mieści. Gdy żaden się nie mieści, `fits_size` ma wartość `false`, a `size_note` podaje najmniejszy.
+
+### Mall (`design_mall`)
+- `products` (nazwy receptur), `preset` (gotowa lista) albo oba pola naraz.
+- Opcjonalnie: `belt`, `inserter`, `machine`, `pole`, `chest`, `fill_minutes`, `search_sec`, `max_entities`.
+- `design_status` podaje wymiary, liczbę maszyn, materiały, `entities_total`, co położyć na której taśmie (`inputs`), całość w `blueprint`, każdy blok osobno w `blocks` i paczki w `chunks`.
+- `fill_minutes` to szacunek, a nie pomiar w grze. `tech_stage` tu nie działa: sprzęt trzeba podać samemu.
 
 ### Claude Code (Windows)
 W poniższym poleceniu podmień dwie ścieżki: do Pythona i do folderu Blueprint Studio. Wpisz je w PowerShell (jedna linia):
@@ -63,8 +87,9 @@ Gdy nie działa: logi są w `%APPDATA%\Claude\logs`, plik `mcp-server-blueprint-
 ### Ograniczenia
 - Szukania idą po jednym; następne czekają w kolejce (najwyżej 5 niedokończonych zadań).
 - Zadania i wyniki znikają po zamknięciu serwera. Blueprint trzeba odebrać wcześniej.
-- Domyślne ustawienia są z końca gry (turbo taśmy, moduły 3, beacony). Agent ma je dopasować do tego, co masz.
-- Nie ma jeszcze: układów pod wymiary wolnego terenu, księgi z bardzo dużej fabryki, mallu, stawiania w grze.
+- Domyślne ustawienia są z końca gry (turbo taśmy, moduły 3, beacony). Agent ma podać `tech_stage` albo `researched`.
+- `max_width` i `max_height` wybierają spośród znalezionych układów. Szukanie nie celuje w podane wymiary.
+- Nie ma jeszcze: wyboru strony wejść i wyjść, stawiania w grze (plan: [etap1-most.md](etap1-most.md)).
 - `check_blueprint` zgaduje, co leży na taśmach wejściowych; przy złym zgadnięciu agent może to podać w `entries`.
 
 ## English
@@ -77,7 +102,30 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - Factorio 2.1 + Space Age is optional. Without it (or with `--no-game`) every rate comes from the simulator.
 
 ### Tools
-`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
+`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
+
+### Only what you have (`plan_factory`, `design_blueprint`)
+| Field | What it does |
+|---|---|
+| `tech_stage` | stage of the game: `early`, `green`, `blue`, `space`, `endgame`. Picks machines, belts, inserters, poles, modules, beacons and research bonuses |
+| `researched` | list of researched technologies or items you have. More exact than a stage; with both fields, this list decides |
+| `beacon_strategy`, `allow_belt_weaving`, `allow_long_inserters` | explicit switches: beacons, belt weaving, long-handed inserters |
+
+- An order that needs something not researched is refused, and the message names the missing technology.
+- Fields you set yourself (`belt`, `machines`...) win over the gear of the stage, but have to be researched too.
+- The answer has `gear`: what the layout will be made with.
+- When every layout found has something that is not allowed, `design_status` gives `not_allowed` and a warning. Do not build such a layout.
+
+### Entity count, pieces and free ground (`design_status`)
+- `entities_total` is the number of things to place. `materials` is the shopping list without modules, `modules` lists those apart. In `plan_factory` the count is only an estimate (range in `entities_range`).
+- `max_entities` (50–5000): a bigger blueprint also comes in pieces, in `chunks`. Each has `index`, `total`, `entities_count`, `offset`, `width`, `height`, `blueprint` and `materials`. `offset` counts tiles from the top left corner of the whole to the top left corner of the piece. Tunnels are never cut. Wires between pieces are in `wire_patch`; the game joins neighbouring poles by itself anyway.
+- `max_width`, `max_height`: the best layout found that fits. When none does, `fits_size` is `false` and `size_note` names the smallest one.
+
+### Mall (`design_mall`)
+- `products` (recipe names), `preset` (a ready list), or both.
+- Optional: `belt`, `inserter`, `machine`, `pole`, `chest`, `fill_minutes`, `search_sec`, `max_entities`.
+- `design_status` gives size, number of machines, materials, `entities_total`, what to put on which belt (`inputs`), the whole in `blueprint`, every block in `blocks`, and pieces in `chunks`.
+- `fill_minutes` is an estimate, not measured in the game. `tech_stage` does not work here: set the gear yourself.
 
 ### Claude Code on Windows
 Replace the two paths (Python and the Blueprint Studio folder), then run in PowerShell, one line:
@@ -113,9 +161,10 @@ Check with `claude mcp list`. Remove with `claude mcp remove blueprint-studio`.
 
 ### Limits
 - Searches run one at a time, others wait (at most 5 unfinished jobs). Jobs are lost when the server ends.
-- Defaults are end game (turbo belts, tier 3 modules, beacons); the agent has to set what the player has.
-- Not yet: fitting a given free area, books for very big factories, the mall, building in the game.
+- Defaults are end game (turbo belts, tier 3 modules, beacons); the agent has to give `tech_stage` or `researched`.
+- `max_width` and `max_height` choose among the layouts found; the search does not aim at a size.
+- Not yet: choosing the side of inputs and outputs, building in the game (plan, in Polish: [etap1-most.md](etap1-most.md)).
 - `check_blueprint` guesses what lies on entry belts; a wrong guess can be corrected with `entries`.
 
 ### Protocol
-JSON-RPC 2.0 over stdio, hand written, no extra dependency. Versions with `initialize`: 2024-11-05, 2025-06-18, 2025-11-25; per request: 2026-07-28 (`server/discover`). Code: `src/bp_studio/mcp_server.py` (protocol), `src/bp_studio/mcp_tools.py` (tools). Tests: `tests/test_mcp.py`.
+JSON-RPC 2.0 over stdio, hand written, no extra dependency. Versions with `initialize`: 2024-11-05, 2025-06-18, 2025-11-25; per request: 2026-07-28 (`server/discover`). Code: `src/bp_studio/mcp_server.py` (protocol), `src/bp_studio/mcp_tools.py` (tools), `tech_filter.py` (research), `chunking.py` (pieces). Tests: `tests/test_mcp.py`, `tests/test_tech_filter.py`, `tests/test_chunking.py`.

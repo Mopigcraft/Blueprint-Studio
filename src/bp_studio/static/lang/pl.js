@@ -280,6 +280,8 @@ I18N["pl"] = {
   ins_tier: "Podajnik",
   power_dist: "Prąd",
   icon_panels: "Tabliczki z ilością przy wejściach i wyjściach",
+  add_lamps: "Lampy w wolnych polach",
+  add_lamps_tip: "Wstawia małe lampy w wolnych polach w zasięgu słupów wewnątrz fabryki, bez zwiększania jej pola.",
   belt_weaving: "Belt Weaving (2 taśmy w 1 linii)",
   long_shapes: "Dopuszczaj długie, wąskie układy",
   long_shapes_tip: "Liczy się tylko pole: długi korytarz może wygrać z bardziej kwadratowym, ale większym układem.",

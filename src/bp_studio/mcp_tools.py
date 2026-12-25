@@ -20,17 +20,18 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import own, own_job, own_more, simulator, smelting
-from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, loop_items
+from bp_studio import chunking, mall, own, own_job, own_more, simulator, smelting, tech_filter
+from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.exporter import export_blueprint_string
 from bp_studio.judge import STRICT, alone, checked
 from bp_studio.loops import first_fill, self_feeding
-from bp_studio.models import BlueprintVariant, MachinePreferences, ModulePreset, QualityTier, StudioConfig, SupplyChoices
+from bp_studio.models import BeaconStrategy, BlueprintVariant, MachinePreferences, ModulePreset, QualityTier, StudioConfig, SupplyChoices
 from bp_studio.oracle import _detect_io_ports, oracle_available, reaches_rate
 from bp_studio.planner import (
-    machine_swaps, planet_conflict, planet_note, settled, solve_production_dag, water_from_outside,
+    StagePlan, machine_swaps, planet_conflict, planet_note, settled, solve_production_dag, water_from_outside,
 )
+from bp_studio.rivals import decode, encode
 from bp_studio.search_state import ContinuousSimJob, SimRequest
 from bp_studio.sessions import SESSION_MANAGER
 
@@ -84,8 +85,21 @@ FACTORY_ARGS: dict[str, Any] = {
         name: _s("string", f"Building for {name} recipes (the default is the Space Age / late one).", enum=_choices(MachinePreferences, name))
         for name in MachinePreferences.model_fields
     }), "description": "Which buildings to use. Early game: assembling-machine-1/2 for assembling and electronics, electric-furnace or assembler for metallurgy."},
+    "tech_stage": _s("string", "Sets realistic gear for a stage of the game in place of the end game defaults: early (red science), green, "
+                     "blue, space (all Nauvis science and space science, before other planets), endgame. Gear named in other fields wins. "
+                     "Recipes that cannot be researched by then are refused.", enum=list(tech_filter.STAGES)),
+    "researched": _s("array", "What the player has really researched: internal names of technologies (e.g. 'automation-2', 'logistics') or of items "
+                     "they unlock. What comes before a technology is added by itself. The best gear among it becomes the default, and an order "
+                     "that needs anything else is refused with the technology to research. More exact than tech_stage; with both, the list decides.",
+                     items={"type": "string", "maxLength": 80}, maxItems=600),
+    "beacon_strategy": _s("string", "auto (default), none: no beacons, compact: a few close by, sandwich: rows of beacons on both sides.",
+                          enum=[b.value for b in BeaconStrategy]),
+    "allow_belt_weaving": _s("boolean", "Default true: underground belts of two speeds may share one row (saves space, needs both kinds)."),
+    "allow_long_inserters": _s("boolean", "Default true: long-handed inserters may be used. Without them some compact shapes are not possible."),
 }
-JOB_ID = _s("string", "The job_id returned by design_blueprint, check_blueprint or improve_blueprint.", maxLength=40)
+MAX_ENTITIES = _s("integer", "The most entities your way of building places at once (bridges to the game often allow 300). A bigger layout also comes "
+                  "as `chunks`: pieces with their offset, to be built one after another.", minimum=50, maximum=5000)
+JOB_ID = _s("string", "The job_id returned by design_blueprint, design_mall, check_blueprint or improve_blueprint.", maxLength=40)
 BLUEPRINT_ARGS: dict[str, Any] = {
     "blueprint": _s("string", "A Factorio blueprint string (starts with '0'), as 'Export to string' gives it. A book is accepted: see number.",
                     maxLength=MAX_BLUEPRINT),
@@ -180,16 +194,96 @@ def _check_recipe(name: str) -> None:
         raise ToolError(f"'{name}' is not supported yet: {_problem(name)}. Plan its ingredients instead, or choose another recipe.")
 
 
-def _config(args: dict[str, Any], threads: int) -> StudioConfig:
+def _config(args: dict[str, Any], threads: int) -> tuple[StudioConfig, tech_filter.Known | None]:
+    """The settings of an order, and what is researched (None: nobody said)."""
     _check_recipe(args["recipe"])
     items = {n for r in RECIPES.values() for n, _, _ in (*r.ingredients, *r.results)}
     if odd := [n for n in args.get("external_items", []) if n not in items]:
         raise ToolError(f"external_items: unknown item names: {', '.join(odd)[:200]}.")
+    named = [args[k] for k in ("belt", "inserter", "quality") if k in args] + list(args.get("machines", {}).values())
+    named += tech_filter.gear_items(args.get("pole", ""), args.get("modules", ""), args.get("beacon_strategy", ""))
+    try:
+        gear, known = tech_filter.choose(args.get("tech_stage"), args.get("researched"), named)
+    except tech_filter.UnknownName as exc:
+        raise ToolError(f"researched: {exc}") from exc
+    machines = {**gear.pop("machines", {}), **args.get("machines", {})}
+    if {"belt", "inserter"} & set(args) and known is not None and known.stage:
+        gear.pop("research", None)  # better gear than usual for the stage: its own bonuses (`catalog.research_of`)
     supply = SupplyChoices(external_items=args.get("external_items", []), **({"planet_preset": args["supply"]} if "supply" in args else {}))
-    more = {field: args[name] for name, field in (("modules", "module_preset"), ("belt", "belt_tier"), ("inserter", "inserter_tier"),
-                                                  ("pole", "pole_type"), ("quality", "quality")) if name in args}
-    return StudioConfig(target_recipe=args["recipe"], target_items_per_sec=args["rate_per_sec"], supply=supply,
-                        machines=MachinePreferences(**args.get("machines", {})), cpu_workers=threads, **more)
+    asked = {field: args[name] for name, field in (
+        ("modules", "module_preset"), ("belt", "belt_tier"), ("inserter", "inserter_tier"), ("pole", "pole_type"), ("quality", "quality"),
+        ("beacon_strategy", "beacon_strategy"), ("allow_belt_weaving", "allow_belt_weaving"), ("allow_long_inserters", "allow_long_inserters"),
+    ) if name in args}
+    cfg = StudioConfig(target_recipe=args["recipe"], target_items_per_sec=args["rate_per_sec"], supply=supply,
+                       machines=MachinePreferences(**machines), cpu_workers=threads, **{**gear, **asked})
+    return cfg, known
+
+
+def _planned(cfg: StudioConfig) -> StudioConfig:
+    """The settings the plan is made with: water and what is made from the product come from outside."""
+    if water_from_outside(cfg.target_recipe, cfg.supply):
+        cfg = cfg.model_copy(update={"supply": cfg.supply.model_copy(update={"water_source": "water_pipe"})})
+    return settled(cfg)
+
+
+def _order(args: dict[str, Any], threads: int) -> tuple[StudioConfig, tech_filter.Known | None]:
+    """`_config`, refused when it needs something that is not researched."""
+    cfg, known = _config(args, threads)
+    if known is None:
+        return cfg, known
+    plan = _planned(cfg)
+    if smelting.burns(plan.target_recipe, plan.machines):
+        stages = [(plan.target_recipe, plan.machines.furnace, tech_filter.LONG, "")]
+    else:
+        stages = [(s.recipe.name, s.machine.name, s.machine_module, s.beacon_module if s.beacon_strategy_effective != BeaconStrategy.NONE else "")
+                  for s in solve_production_dag(plan).stages]
+    lacks = [*tech_filter.missing_gear(cfg, known), *tech_filter.missing_in_plan(stages, cfg.target_recipe, known)]
+    if lacks:
+        how = (f"tech_stage '{known.stage}' does not have it yet: take a later stage, or give `researched` if the player is further on."
+               if known.stage else "Research it first, ask for something simpler, or add to `researched` what is missing there.")
+        raise ToolError(f"Not researched: {'; '.join(lacks[:8])}{' and more' if len(lacks) > 8 else ''}. {how}")
+    return cfg, known
+
+
+def _gear(cfg: StudioConfig) -> dict[str, Any]:
+    """What a layout will be made with, told back when it was chosen from the research."""
+    return {
+        "belt": cfg.belt_tier, "inserter": cfg.inserter_tier, "pole": cfg.pole_type, "modules": cfg.module_preset.value,
+        "beacon_strategy": cfg.beacon_strategy.value, "machines": cfg.machines.model_dump(),
+        "inserter_bonuses": next(name for name, r in RESEARCH.items() if r is research_of(cfg)),
+    }
+
+
+# How many things a layout has, fitted to the 17 factories of benchmarks/suite 1.4.0 (each case left out once): the truth
+# lay between 0.6 and 2.2 times the estimate. Belts depend on the shape, which only a search finds.
+PER_ARM, PER_LINE, PER_FLUID = 2.4, 7.3, 1.0
+LEAST, MOST = 0.6, 2.2
+
+
+def _expected(stages: list[StagePlan]) -> dict[str, Any]:
+    """What can be said about size and materials before there is a layout."""
+    things: Counter[str] = Counter()
+    modules: Counter[str] = Counter()
+    arms: Counter[str] = Counter()
+    lines = fluid = 0
+    for s in stages:
+        n = s.machine_count
+        things[s.machine.name] += n
+        if s.machine_module and s.machine.module_slots:
+            modules[s.machine_module] += n * s.machine.module_slots
+        for _, count, name in s.inserters_in:
+            arms[name] += n * count
+        if s.inserter_out_count:
+            arms[s.inserter_out_name] += n * s.inserter_out_count
+        lines += len(s.item_inputs_each) + len(s.fluid_inputs_each) + 1
+        fluid += n * s.machine.width * len(s.fluid_inputs_each)
+    total = max(sum(things.values()) + arms.total(), round(PER_ARM * arms.total() + PER_LINE * lines + PER_FLUID * fluid))
+    return {
+        "entities_total": total, "entities_range": [round(total * LEAST), round(total * MOST)],
+        "materials_estimate": dict((things + arms).most_common()), **({"modules_estimate": dict(modules.most_common())} if modules else {}),
+        "estimate_note": "entities_total is a rough guess; materials_estimate has machines and inserters only. Belts, pipes, poles and beacons "
+                         "are known once there is a layout (design_status).",
+    }
 
 
 def _warnings(cfg: StudioConfig, made: list[str]) -> list[str]:
@@ -221,6 +315,9 @@ class Job:
         self.work: Callable[[], None] = lambda: None
         self.sim: ContinuousSimJob | None = None  # design
         self.cfg: StudioConfig | None = None
+        self.known: tech_filter.Known | None = None  # what is researched, when the agent said so
+        self.mall: mall.MallJob | None = None
+        self.max_entities: int | None = None
         self.own: own_job.OwnJob | None = None  # check and improve
         self.game: dict[str, Any] | None = None  # check: measured in Factorio
 
@@ -288,6 +385,8 @@ class Studio:
             SESSION_MANAGER.stop_sim(job.sim.sim_id)
         if job.own is not None:
             job.own.ask_stop()
+        if job.mall is not None:
+            job.mall.ask_stop()
 
     def stop_all(self) -> None:
         with self.lock:
@@ -325,10 +424,9 @@ class Studio:
         }
 
     def plan_factory(self, args: dict[str, Any], _: threading.Event) -> dict[str, Any]:
-        cfg = _config(args, self.threads)
-        if water_from_outside(cfg.target_recipe, cfg.supply):
-            cfg.supply = cfg.supply.model_copy(update={"water_source": "water_pipe"})
-        cfg = settled(cfg)
+        cfg, known = _order(args, self.threads)
+        cfg = _planned(cfg)
+        gear = {"gear": _gear(cfg)} if known is not None or "tech_stage" in args else {}
         if smelting.burns(cfg.target_recipe, cfg.machines):
             row = smelting.full_row(cfg.target_recipe, cfg.machines.furnace, cfg)
             rows, _ = smelting.split_into_rows(cfg.target_items_per_sec, row.per_sec)
@@ -337,6 +435,8 @@ class Studio:
             made = round(row.per_sec * rows, 3)
             ore_s = round(row.ore_per_sec * rows, 4)
             fuel_s = round(row.fuel_per_sec * rows, 4)
+            layout = smelting.rows_for(cfg)
+            assert layout is not None  # `burns` said so
             return {
                 "recipe": cfg.target_recipe, "rate_per_sec": cfg.target_items_per_sec,
                 "stages": [{
@@ -349,6 +449,7 @@ class Studio:
                 "input_belts": {ore: round(ore_s / belt, 2), row.fuel: round(fuel_s / belt, 2)},
                 "warnings": _warnings(cfg, [row.recipe.name]),
                 "furnace_rows": {"rows": rows, "per_row": row.furnaces, "actual_per_sec": made},
+                "entities_total": len(_placed(layout, cfg)), "materials": _materials(layout, cfg)[0], **gear,
                 "basis": "calculation only: full rows of fuel-burning furnaces, one under another.",
             }
         dag = solve_production_dag(cfg)
@@ -363,20 +464,21 @@ class Studio:
             "byproducts_per_sec": dag.byproducts_per_sec,
             "input_belts": {b.item_name: b.belts_needed for b in dag.belt_loads},
             "warnings": _warnings(cfg, [s.recipe.name for s in dag.stages]),
+            **_expected(dag.stages), **gear,
             **({"feeds_itself": f"It sends its own {', '.join(loop_items(dag.stages[-1].recipe)[:1])} back to the machines and only the surplus leaves. Tell the player: "
                 f"before it can start, every machine needs {first_fill(dag.stages[-1].recipe)} by hand, once."} if loop_items(dag.stages[-1].recipe) else {}),
             "basis": "calculation only: nothing was laid out or measured. A layout may use a slightly different number of machines.",
         }
 
     def design_blueprint(self, args: dict[str, Any], _: threading.Event) -> dict[str, Any]:
-        cfg = _config(args, self.threads)
+        cfg, known = _order(args, self.threads)
         if not checked():
             raise ToolError("Neither Factorio 2.1 nor the simulator (rust_sim) is available, so no layout could be checked. Build rust_sim.")
         game = oracle_available() and args.get("verify_in_game", True)
         req = SimRequest(config=cfg, max_time_sec=args.get("max_time_sec", 120), save_result=False, auto_verify_oracle=game,
                          simulator_only=not game, allow_long_shapes=args.get("allow_long_shapes", False))
         job = Job("design")
-        job.cfg = cfg
+        job.cfg, job.known = cfg, known
 
         def work() -> None:
             job.sim = SESSION_MANAGER.get_sim(SESSION_MANAGER.start_simulation(req))
@@ -393,7 +495,42 @@ class Studio:
             "job_id": job.id, "state": job.state, "max_time_sec": req.max_time_sec, "threads": self.threads,
             "next": "Call design_status with this job_id and wait_sec (e.g. 30) until state is 'done'.",
             **({} if game else {"checked_by": "simulator only"}),
+            **({"gear": _gear(cfg)} if known is not None or "tech_stage" in args else {}),
         }
+
+    def design_mall(self, args: dict[str, Any], _: threading.Event) -> dict[str, Any]:
+        wanted = list(args.get("products", []))
+        for name in wanted:
+            if name not in RECIPES:
+                near = difflib.get_close_matches(name, RECIPES, 5, 0.5)
+                raise ToolError(f"products: unknown recipe '{name}'." + (f" Close names: {', '.join(near)}." if near else "") + " Use find_recipes to search.")
+        # as on the page: a ready list leaves out what no assembler makes
+        wanted += [n for n in mall.PRESETS.get(args.get("preset", ""), []) if mall._assembler_can(n, "assembling-machine-3", fluids=True)]
+        if not wanted:
+            raise ToolError("Say what the mall should make: products (recipe names), a preset, or both.")
+        fields = {k: args[k] for k in ("belt", "inserter", "machine", "pole", "chest", "fill_minutes", "search_sec") if k in args}
+        req = mall.MallRequest(products=[mall.MallProduct(recipe=n) for n in dict.fromkeys(wanted)], **fields)
+        left_out = _left_out(mall.problems(req), req.machine)
+        if len(left_out) == len(req.products):
+            raise ToolError("The mall can make none of these: " + "; ".join(f"{n} {why}" for n, why in left_out.items()) + ".")
+        job = Job("mall")
+        job.max_entities = args.get("max_entities")
+        builder = job.mall = mall.MallJob(req, job.id)
+
+        def work() -> None:
+            builder.started = time.monotonic()  # not when it was asked for: it may have waited
+            limit_cores(self.threads, job.id)
+            try:
+                builder.run()
+                shown = builder.picture
+                job.error = builder.error or ("" if shown and shown.get("ok") else "No layout holds this list. Try fewer products.")
+            finally:
+                release_cores(job.id)
+
+        job.work = work
+        self._add(job, queued=True)
+        return {"job_id": job.id, "state": job.state, "products": len(req.products) - len(left_out), **({"left_out": left_out} if left_out else {}),
+                "next": "Call design_status with this job_id and wait_sec (e.g. 30) until state is 'done'."}
 
     def design_status(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
         job = self.job(args["job_id"])
@@ -406,9 +543,14 @@ class Studio:
                 ahead = [j for j in self.jobs.values() if not j.over.is_set() and j.created < job.created]
             out["jobs_ahead"] = len(ahead)
         elif job.kind == "design":
-            out |= self._design_report(job, args.get("include_blueprint"))
+            out |= self._design_report(job, args.get("include_blueprint"), args.get("max_width"), args.get("max_height"))
+        elif job.kind == "mall":
+            out |= self._mall_report(job, args.get("include_blueprint"), args.get("max_width"), args.get("max_height"))
         else:
             out |= self._own_report(job, args.get("include_blueprint"))
+        most = args.get("max_entities", job.max_entities)
+        if most and "blueprint" in out:
+            out |= _chunks(out["blueprint"], most)
         return out
 
     def stop_design(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
@@ -421,7 +563,7 @@ class Studio:
             **({"note": "It had already finished."} if already else {"next": "design_status gives the best result found until now."}),
         }
 
-    def _design_report(self, job: Job, include: bool | None) -> dict[str, Any]:
+    def _design_report(self, job: Job, include: bool | None, max_width: int | None = None, max_height: int | None = None) -> dict[str, Any]:
         sim = job.sim
         if sim is None:
             return {}
@@ -439,15 +581,58 @@ class Studio:
                                "or pole=auto_substation.")
                 out["log"] = events[-5:]
             return out
-        v = variants[0]
-        out["best"] = _variant_summary(v, sim.req.config)
+        cfg = sim.req.config
+        v, more = _pick(variants, cfg, job.known, max_width, max_height)
+        out |= more
+        own_cfg = sim.block_cfgs.get(v.variant_id, cfg)
+        out["best"] = _variant_summary(v, cfg)
         if not over:
             out["best"]["note"] = "still searching; may change"
         if include if include is not None else over:
-            out["blueprint"] = export_blueprint_string(v, sim.block_cfgs.get(v.variant_id, sim.req.config))
+            out["blueprint"] = export_blueprint_string(v, own_cfg)
         if over:
-            out["best"]["materials"] = _materials(v)
-            out["best"]["ports"] = _ports(v, sim.block_cfgs.get(v.variant_id, sim.req.config))
+            materials, modules = _materials(v, cfg)
+            out["best"]["materials"] = materials
+            if modules:
+                out["best"]["modules"] = modules
+            out["best"]["ports"] = _ports(v, own_cfg)
+        return out
+
+    def _mall_report(self, job: Job, include: bool | None, max_width: int | None = None, max_height: int | None = None) -> dict[str, Any]:
+        builder = job.mall
+        assert builder is not None
+        over = job.over.is_set()
+        now = builder.status()
+        out: dict[str, Any] = {"elapsed_sec": round(job.seconds, 1) if over else now["seconds"]}
+        if not over:
+            out["progress"] = now["share"]
+        built = now["result"]
+        if not built or not built.get("ok"):
+            out["best"] = None
+            return out
+        whole = decode(built["whole"])["blueprint"]
+        materials, modules = chunking.count_things(whole["entities"])
+        left_out = _left_out(built["problems"], builder.req.machine)
+        out["best"] = {
+            "width": built["width"], "height": built["height"], "area": built["area"],
+            "products": sum(not m["head"] and not m["helper"] for m in built["machines"]), "machines": len(built["machines"]),
+            "fill_minutes": built["fill_minutes"], "fill_minutes_source": "estimate: minutes until the last chest is full; not measured in the game",
+            "entities_total": len(whole["entities"]), "materials": materials, **({"modules": modules} if modules else {}),
+            # a belt an agent has to feed: which item on which lane, '' for a lane that the mall fills itself or leaves empty
+            "inputs": [{"x": int(k.split(",")[0]), "y": int(k.split(",")[1]), "north_lane": lanes[0], "south_lane": lanes[1]} for k, lanes in built["entries"].items()],
+            **({"fluid_inputs": [{"x": f["x"], "y": f["y"], "item": f["name"]} for f in built["fluids"]]} if built.get("fluids") else {}),
+            **({"requester_items": built["chest_items"], "requester_note": "These come on no belt: robots bring them to the requester chests, "
+                "or the player puts them there by hand."} if built["chest_items"] else {}),
+            **({"left_out": left_out} if left_out else {}),
+            **({"layout_note": "The blocks could not hold this list, so it is one long strip."} if built.get("fell_back") else {}),
+        }
+        if not over:
+            out["best"]["note"] = "still searching; may get narrower"
+        if max_width or max_height:
+            out |= _size_note([(built["width"], built["height"])], max_width, max_height)
+        if include if include is not None else over:
+            out["blueprint"] = built["whole"]
+            out["blocks"] = _blocks(built)
         return out
 
     def check_blueprint(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
@@ -556,6 +741,7 @@ class Studio:
                 out["improved"]["changes"] = after["changes"]
             if after.get("game_error"):
                 out["improved"]["game_error"] = after["game_error"]
+            out["improved"]["entities_total"] = len(decode(after["blueprint"])["blueprint"]["entities"])
             if include is None or include:
                 out["blueprint"] = after["blueprint"]
         return out
@@ -610,19 +796,95 @@ def _variant_summary(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]:
         "reaches_target": None if rate is None else (
             rate > 0 and rate >= target * STRICT if source == "simulator" else reaches_rate(rate, target, cfg.target_recipe)
         ),
-        "power_mw": round(v.power_mw, 1), "inputs_per_sec": v.raw_inputs_per_sec,
+        "entities_total": len(_placed(v, cfg)), "power_mw": round(v.power_mw, 1), "inputs_per_sec": v.raw_inputs_per_sec,
         **({"feeds_itself": {**fill, "tell_the_player": "Put `each` of `item` into every machine by hand, once. The surplus usually starts to leave within about `minutes`."}}
            if (fill := self_feeding(v)) else {}),
         **({"byproducts_per_sec": v.byproducts_per_sec} if v.byproducts_per_sec else {}),
     }
 
 
-def _materials(v: BlueprintVariant) -> dict[str, int]:
-    """What it takes to build it by hand."""
-    count = Counter(e.name for e in v.entities)
-    for e in v.entities:
-        count.update(e.modules)
-    return dict(count.most_common())
+def _placed(v: BlueprintVariant, cfg: StudioConfig) -> list[Any]:
+    """The entities that are in the blueprint string (the panels can be left out of it, `exporter`)."""
+    return [e for e in v.entities if cfg.add_io_signposts or e.name != tech_filter.DISPLAY]
+
+
+def _materials(v: BlueprintVariant, cfg: StudioConfig) -> tuple[dict[str, int], dict[str, int]]:
+    """What it takes to build it by hand: (entities, modules that go into them)."""
+    placed = _placed(v, cfg)
+    modules: Counter[str] = Counter()
+    for e in placed:
+        modules.update(e.modules)
+    return dict(Counter(e.name for e in placed).most_common()), dict((+modules).most_common())
+
+
+def _fits(size: tuple[int, int], width: int | None, height: int | None) -> bool:
+    return (not width or size[0] <= width) and (not height or size[1] <= height)
+
+
+def _size_note(sizes: list[tuple[int, int]], width: int | None, height: int | None) -> dict[str, Any]:
+    if any(_fits(s, width, height) for s in sizes):
+        return {"fits_size": True}
+    w, h = min(sizes, key=lambda s: (s[0] * s[1], s))
+    turned = next((s for s in sizes if _fits((s[1], s[0]), width, height)), None)
+    return {"fits_size": False, "size_note": f"Nothing found fits {width or 'any'}x{height or 'any'} tiles; the smallest is {w}x{h}."
+            + (f" {turned[0]}x{turned[1]} would fit turned by 90 degrees." if turned else " Try a lower rate, a longer search or allow_long_shapes.")}
+
+
+def _pick(variants: list[BlueprintVariant], cfg: StudioConfig, known: tech_filter.Known | None, width: int | None,
+          height: int | None) -> tuple[BlueprintVariant, dict[str, Any]]:
+    """The best layout (they come best first) that has nothing in it that was ruled out, and that fits the ground."""
+    clean = [v for v in variants if not tech_filter.not_allowed(v, cfg, known)]
+    out: dict[str, Any] = {}
+    if not clean:
+        out["not_allowed"] = tech_filter.not_allowed(variants[0], cfg, known)
+        out["warning"] = "Every layout found uses things you ruled out or have not researched (not_allowed). Do not build it as it is."
+        if "beacon" in out["not_allowed"]:
+            out["warning"] += " To get one without beacons, order again with modules=nauvis_tier1 or modules=none."
+    pool = clean or variants
+    if width or height:
+        out |= _size_note([(v.tile_width, v.tile_height) for v in pool], width, height)
+        fitting = [v for v in pool if _fits((v.tile_width, v.tile_height), width, height)]
+        pool = fitting or sorted(pool, key=lambda v: v.area)
+    return pool[0], out
+
+
+def _chunks(text: str, most: int) -> dict[str, Any]:
+    """The blueprint in pieces, when it has more entities than can be placed at once."""
+    try:
+        total = len(decode(text)["blueprint"]["entities"])
+        if total <= most:
+            return {}
+        pieces = chunking.split(text, most)
+    except ValueError as exc:
+        return {"chunks_error": str(exc)}
+    patch = chunking.seams(text, pieces)
+    return {
+        "chunks": pieces,
+        "chunks_note": "Build them in order. offset: tiles from the top left corner of the whole layout to the top left corner of the piece "
+                       "(a bridge that places a blueprint by its middle needs offset + half of width and height). Give the machines `modules` where listed.",
+        **({"wire_patch": {**patch, "note": "Wires between the pieces. The game joins neighbouring poles by itself; paste this over the finished "
+                                            "layout only when some part has no power."}} if patch else {}),
+    }
+
+
+def _left_out(problems: dict[str, str], machine: str) -> dict[str, str]:
+    words = {"fluid": "needs a fluid that the mall cannot bring in", "machine": f"cannot be made in {machine}", "no_room": "found no room",
+             "unknown": "is not a recipe"}
+    return {name: words.get(why, why) for name, why in problems.items()}
+
+
+def _blocks(built: dict[str, Any]) -> list[dict[str, Any]]:
+    """The blocks of a mall one by one; each works alone when the belts of the bus pass through it."""
+    out = []
+    pages = decode(built["book"])["blueprint_book"]["blueprints"][1:]
+    for k, (page, about) in enumerate(zip(pages, built["segments"]), 1):
+        bp = page["blueprint"]
+        # the machines are told by their place in the whole mall: the first one says how far its block was moved
+        here = min(e["position"]["x"] for e in bp["entities"] if e["name"] in MACHINES) - 1.5
+        out.append({"index": k, "products": about["products"], **({"parts_made": about["heads"]} if about["heads"] else {}), "width": about["width"],
+                    "offset": {"x": round(min(m["x"] for m in about["machines"]) - here), "y": 0},
+                    "entities_total": len(bp["entities"]), "blueprint": encode({"blueprint": bp})})
+    return out
 
 
 def _ports(v: BlueprintVariant, cfg: StudioConfig) -> list[dict[str, Any]]:
@@ -659,7 +921,8 @@ TOOLS = [
           "Calculate, instantly, what a factory needs: production stages, number of machines, inputs per second and input belts. "
           "Lays out nothing. Use it first to choose a sensible rate and settings, then design_blueprint with the same arguments. "
           "IMPORTANT: the defaults are end game (turbo belts, stack inserters, tier 3 modules, beacons, electromagnetic plants); "
-          "set modules, belt, inserter and machines to what the player has researched.",
+          "say what the player has with tech_stage or researched, or set modules, belt, inserter and machines yourself. "
+          "entities_total and the materials are estimates here.",
           _object(FACTORY_ARGS, ("recipe", "rate_per_sec")), True),
     _tool("design_blueprint", "Design a blueprint",
           "Start searching for a compact blueprint (vanilla Factorio 2.1 + Space Age) that makes recipe at rate_per_sec. Returns a "
@@ -672,15 +935,34 @@ TOOLS = [
                    "verify_in_game": _BOOL("Default true: measure the result in the real Factorio when it is installed (hidden, "
                                            "in a temporary folder). false: skip that last check.")},
                   ("recipe", "rate_per_sec")), False),
+    _tool("design_mall", "Design a mall",
+          "Start building a mall: many building items (belts, inserters, machines...) in small amounts, one machine for each into its own chest, "
+          "fed by a bus of belts. Returns a job_id at once; design_status gives its size, materials, what to put on which belt, the "
+          "blueprint of the whole and of every block. Give products, a preset, or both. Set belt, inserter, machine, pole and chest to what "
+          "the player has. The fill time is an estimate, not a measurement in the game. Not for making one item in bulk: that is design_blueprint.",
+          _object({"products": _s("array", "Recipe names of what the mall should make, e.g. ['transport-belt', 'inserter'].",
+                                  items={"type": "string", "maxLength": 80}, maxItems=mall.MAX_PRODUCTS // 2),
+                   "preset": _s("string", "A ready list, added to products. early: what a new base needs.", enum=list(mall.PRESETS)),
+                   "belt": _s("string", "Belt of the mall (default transport-belt).", enum=BELT_NAMES),
+                   "inserter": _s("string", "Default inserter. Long-handed inserters are used beside it.", enum=["inserter", "fast-inserter", "bulk-inserter"]),
+                   "machine": _s("string", "Default assembling-machine-2. Express belts and other things with a fluid need 2 or 3.", enum=list(mall.MALL_MACHINES)),
+                   "pole": _s("string", "Default medium-electric-pole.", enum=list(mall.MALL_POLES)),
+                   "chest": _s("string", "Chest for the products (default iron-chest).", enum=list(mall.CHESTS)),
+                   "fill_minutes": _s("number", "How fast an empty mall should fill its chests, minutes (default 10). Shorter needs more belts.", minimum=1, maximum=120),
+                   "search_sec": _s("integer", "How long to look for a narrower layout (default 15).", minimum=0, maximum=60),
+                   "max_entities": MAX_ENTITIES}), False),
     _tool("design_status", "Status of a job",
-          "Progress and result of a job of design_blueprint, improve_blueprint or check_blueprint. rate_source says whether a rate "
+          "Progress and result of a job of design_blueprint, design_mall, improve_blueprint or check_blueprint. rate_source says whether a rate "
           "was measured in the real game ('game') or only by the built-in simulator ('simulator'): tell the player which one. "
           "When a design is done the answer has the blueprint string, the materials needed and where each input and output is "
-          "(ports, tiles from the top left corner).",
+          "(ports, tiles from the top left corner). entities_total counts what has to be placed; modules are listed apart from materials.",
           _object({"job_id": JOB_ID,
                    "wait_sec": _s("integer", "Wait up to this long for the job to finish before answering (default 0).", minimum=0, maximum=60),
                    "include_blueprint": _BOOL("The blueprint string is included when the job is done. true: also the best one so far; "
-                                              "false: never (it is long).")},
+                                              "false: never (it is long)."),
+                   "max_entities": MAX_ENTITIES,
+                   "max_width": _s("integer", "Free ground, tiles: gives the best layout found that is not wider, or says how small the smallest is.", minimum=1, maximum=2000),
+                   "max_height": _s("integer", "The same for the height.", minimum=1, maximum=2000)},
                   ("job_id",)), True),
     _tool("stop_design", "Stop a job",
           "Stop a running or queued job. The best result found until then stays available through design_status.",

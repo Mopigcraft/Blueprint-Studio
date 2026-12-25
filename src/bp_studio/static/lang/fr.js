@@ -259,6 +259,8 @@ I18N["fr"] = {
   ins_tier: "Bras robotisé",
   power_dist: "Électricité",
   icon_panels: "Panneaux avec quantités aux entrées et sorties",
+  add_lamps: "Lampes dans les cases libres",
+  add_lamps_tip: "Place des petites lampes sur les cases libres alimentées de l'usine sans agrandir sa surface.",
   belt_weaving: "Tressage (2 convoyeurs sur 1 ligne)",
   long_shapes: "Autoriser les agencements longs et étroits",
   long_shapes_tip: "Seule la surface compte : un long couloir peut l'emporter sur un agencement plus carré mais plus grand.",

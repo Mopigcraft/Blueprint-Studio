@@ -206,7 +206,7 @@ impl Rocket {
     }
 }
 
-struct Machine { shares: bool, rocket: Option<Rocket>, rot: Rot, fuel: Option<Fuel>, drinks: Vec<Tank>, pours: Vec<Tank>, ticks: f64, prod: f64, needs: Vec<(Item, u32)>, makes: Vec<(Item, f64)>, kept: Vec<f64>, room: Vec<f64>, have: Vec<u32>, made: Vec<f64>, limit: u32, left: f64, busy: bool, bonus: f64, crafts: f64, worked: u32 }
+struct Machine { shares: bool, rocket: Option<Rocket>, rot: Rot, fuel: Option<Fuel>, drinks: Vec<Tank>, pours: Vec<Tank>, ticks: f64, prod: f64, needs: Vec<(Item, u32)>, makes: Vec<(Item, f64)>, kept: Vec<f64>, room: Vec<f64>, have: Vec<u32>, made: Vec<f64>, limit: u32, left: f64, busy: bool, bonus: f64, crafts: f64, bonus_crafts: f64, worked: u32 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum End { Nothing, Machine(usize), Belt([usize; 2]), Chest(usize) }
@@ -263,11 +263,12 @@ impl Machine {
         if let Some(r) = &mut self.rocket { r.parts += times }
         for (k, (i, a)) in self.makes.iter().enumerate() {
             if self.rocket.is_some() { break }
+            let added = (a * times - if extra { self.kept[k] } else { 0.0 }).max(0.0);
             let life = life[*i as usize];
-            if life.is_finite() { self.rot.made[k] = mean(self.made[k], self.rot.made[k], a * times, now + life * (1.0 - self.rot.part)) }
-            self.made[k] += a * times - if extra { self.kept[k] } else { 0.0 };
+            if life.is_finite() && added > 0.0 { self.rot.made[k] = mean(self.made[k], self.rot.made[k], added, now + life * (1.0 - self.rot.part)) }
+            self.made[k] += added;
         }
-        for t in &mut self.pours { t.has += t.amount * times - if extra { t.back } else { 0.0 } }
+        for t in &mut self.pours { t.has += (t.amount * times - if extra { t.back } else { 0.0 }).max(0.0) }
     }
     /// How far the ingredients of the next craft are spoiled, 0 to 1.
     fn age(&self, now: f64, life: &[f64]) -> f64 {
@@ -496,7 +497,7 @@ impl<'a> World<'a> {
                 room: m.makes.iter().map(|(n, a)| { let a = a.max(1.0); spec.stacks.get(n).map_or(a * limit as f64, |s| s.max(a) - a + 1e-9) }).collect(),
                 shares: m.shares,
                 kept: (0..m.makes.len()).map(|k| m.kept.get(k).copied().unwrap_or(0.0)).collect(),
-                have: (0..m.needs.len()).map(|k| m.start.get(k).copied().unwrap_or(0)).collect(), made: vec![0.0; m.makes.len()], limit, left: 0.0, busy: false, bonus: 0.0, crafts: 0.0, worked: 0,
+                have: (0..m.needs.len()).map(|k| m.start.get(k).copied().unwrap_or(0)).collect(), made: vec![0.0; m.makes.len()], limit, left: 0.0, busy: false, bonus: 0.0, crafts: 0.0, bonus_crafts: 0.0, worked: 0,
             }
         }).collect();
         // ---- chests
@@ -547,9 +548,18 @@ impl<'a> World<'a> {
                 filters: a.filters.iter().map(|f| id(f)).collect(), dies: f64::INFINITY,
             }
         }).collect();
-        // chests, and machines that an arm empties into a chest: the arms that take from them take in turns (see `arms`)
+        // chests, machines that an arm empties into a chest, and belt tiles shared by multiple arms: take in turns (see `arms`)
         let stored: Vec<usize> = arms.iter().filter_map(|a| match (a.from, a.to) { (End::Machine(m), End::Chest(_)) => Some(m), _ => None }).collect();
-        let shares = arms.iter().map(|a| match a.from { End::Machine(m) => stored.contains(&m), End::Chest(_) => true, _ => false }).collect();
+        let mut belt_takers: HashMap<usize, usize> = HashMap::new();
+        for a in &arms {
+            if let End::Belt(ls) = a.from { *belt_takers.entry(ls[0]).or_insert(0) += 1 }
+        }
+        let shares = arms.iter().map(|a| match a.from {
+            End::Machine(m) => stored.contains(&m),
+            End::Chest(_) => true,
+            End::Belt(ls) => belt_takers.get(&ls[0]).copied().unwrap_or(0) > 1,
+            End::Nothing => false,
+        }).collect();
         let turns = (0..arms.len()).collect();
         let nets = spec.nets.iter().map(|n| Net { volume: n.volume, has: n.start.min(n.volume), source: n.source, sink: n.sink }).collect();
         let mut list = vec![String::new(); names.len()];
@@ -706,7 +716,10 @@ impl<'a> World<'a> {
                 let times = done as u32 as f64 + extra as u32 as f64;
                 if times > 0.0 {
                     m.finish(done, extra, self.now, &self.life);
-                    if self.counting { m.crafts += times }
+                    if self.counting {
+                        m.crafts += times;
+                        if extra { m.bonus_crafts += 1.0 }
+                    }
                 }
             }
             if self.counting && worked { m.worked += 1 }
@@ -787,7 +800,11 @@ impl<'a> World<'a> {
                         self.take_made(k, m);
                         if self.shares[k] && self.arms[k].n > had { served.push(k) }
                     }
-                    End::Belt(ls) => self.take_lying(k, ls),
+                    End::Belt(ls) => {
+                        let had = self.arms[k].n;
+                        self.take_lying(k, ls);
+                        if self.shares[k] && self.arms[k].n > had { served.push(k) }
+                    }
                     End::Chest(c) => {
                         let had = self.arms[k].n;
                         self.take_stored(k, c);
@@ -1031,7 +1048,19 @@ impl<'a> World<'a> {
     }
 
     fn made(&self, spec: &Spec) -> f64 {
-        self.machines.iter().zip(&spec.machines).map(|(m, s)| m.crafts * s.gives.unwrap_or_else(|| s.makes.iter().filter(|(n, _)| *n == spec.product).map(|(_, a)| *a).sum())).sum()
+        self.machines.iter().zip(&spec.machines).map(|(m, s)| {
+            let normal = m.crafts - m.bonus_crafts;
+            let per_done = s.gives.unwrap_or_else(|| s.makes.iter().filter(|(n, _)| *n == spec.product).map(|(_, a)| *a).sum());
+            let per_extra = if s.makes.iter().any(|(n, _)| *n == spec.product) {
+                s.makes.iter().enumerate().filter(|(_, (n, _))| *n == spec.product)
+                    .map(|(k, (_, a))| (a - s.kept.get(k).copied().unwrap_or(0.0)).max(0.0)).sum()
+            } else if s.pours.len() == 1 && (s.pours[0].1 - per_done).abs() < 1e-6 {
+                (per_done - s.back.first().copied().unwrap_or(0.0)).max(0.0)
+            } else {
+                per_done
+            };
+            normal * per_done + m.bonus_crafts * per_extra
+        }).sum()
     }
 
     fn outs(&self, sec: f64) -> HashMap<String, f64> {
@@ -1051,7 +1080,7 @@ impl<'a> World<'a> {
     fn standstill(&mut self, spec: &Spec) -> After {
         self.counting = false;
         self.out.clear();
-        for m in &mut self.machines { m.crafts = 0.0; m.worked = 0 }
+        for m in &mut self.machines { m.crafts = 0.0; m.bonus_crafts = 0.0; m.worked = 0 }
         self.shut = true;
         let (half, more) = (spec.standstill / 2, spec.standstill * 3 / 4);
         self.ticks(half);

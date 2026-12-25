@@ -280,6 +280,8 @@ I18N["en"] = {
   ins_tier: "Inserter",
   power_dist: "Power",
   icon_panels: "Panels with amounts at inputs and exits",
+  add_lamps: "Lamps in free tiles",
+  add_lamps_tip: "Places small lamps in free powered tiles inside the factory without increasing its area.",
   belt_weaving: "Belt Weaving (2 belts on 1 line)",
   long_shapes: "Allow long, narrow layouts",
   long_shapes_tip: "Only the area counts: a long corridor may win over a squarer but bigger layout.",

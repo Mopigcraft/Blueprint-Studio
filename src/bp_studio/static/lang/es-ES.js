@@ -259,6 +259,8 @@ I18N["es-ES"] = {
   ins_tier: "Insertador",
   power_dist: "Electricidad",
   icon_panels: "Paneles con cantidades en entradas y salidas",
+  add_lamps: "Lámparas en casillas libres",
+  add_lamps_tip: "Coloca lámparas pequeñas en casillas libres con energía dentro de la fábrica sin aumentar su área.",
   belt_weaving: "Entrelazado de cintas (2 cintas en 1 línea)",
   long_shapes: "Permitir diseños largos y estrechos",
   long_shapes_tip: "Solo cuenta el área: un pasillo largo puede ganar a un diseño más cuadrado pero más grande.",

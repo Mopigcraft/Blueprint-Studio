@@ -259,6 +259,8 @@ I18N["pt-BR"] = {
   ins_tier: "Insersor",
   power_dist: "Energia",
   icon_panels: "Painéis com quantidades nas entradas e saídas",
+  add_lamps: "Lâmpadas em espaços livres",
+  add_lamps_tip: "Coloca pequenas lâmpadas em espaços livres com energia dentro da fábrica sem aumentar a área.",
   belt_weaving: "Belt Weaving (2 esteiras em 1 linha)",
   long_shapes: "Permitir layouts longos e estreitos",
   long_shapes_tip: "Só a área conta: um corredor longo pode vencer um layout mais quadrado, porém maior.",

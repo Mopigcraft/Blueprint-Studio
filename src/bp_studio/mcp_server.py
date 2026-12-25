@@ -23,7 +23,8 @@ MOST_CALLS = 16  # tool calls at the same time
 INSTRUCTIONS = (
     "Blueprint Studio designs, checks and improves Factorio 2.1 + Space Age blueprints on this computer. "
     "Typical use: find_recipes (exact name) -> plan_factory -> design_blueprint -> design_status until done -> give the player "
-    "the blueprint string. Defaults are end game: set modules, belt, inserter and machines to what the player has. "
+    "the blueprint string. Defaults are end game: say what the player has with tech_stage or researched. "
+    "design_mall makes a mall (many building items in small amounts). With max_entities, design_status cuts a big layout into pieces. "
     "Always say whether a rate was measured in the game or only in the simulator."
 )
 

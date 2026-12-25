@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.5.0]
+3-product oil refineries, optional lamps in free tiles, MCP 2.0 tooling, and a browser startup fix.
+
+**3-product oil refinery (`advanced-oil-processing`)**
+- Advanced oil processing is now unlocked and built with a dedicated row layout: water and crude oil on the left, heavy oil, light oil and petroleum gas on three separate lines on the right, with optional modules and beacons.
+- Verified in real Factorio 2.1 at 50/s and 200/s with and without beacons (100%+ of planned rate, zero fluid mixing).
+
+**Lamps & UI**
+- New **Lamps in free tiles** option (off by default): places small lamps in free powered 1×1 tiles inside the factory without increasing its area or blocking inputs/outputs.
+- Translated into all 8 languages and hardened mall live status rendering without `innerHTML`.
+
+**Browser version fix**
+- Fixed a startup error in the browser edition (`cannot import name 'sentinel' from 'typing_extensions'`) with Pyodide and `anyio 4.16`.
+
+**Simulator, "Your own blueprint" & MCP**
+- Catalyst (`ignored_by_productivity`) support now applies to all recipes in the simulator, and inserters sharing the same belt tile take turns fairly.
+- Improved accuracy in "Your own blueprint" (mirrored fluidboxes, substation-only layouts, mixed machine tiers, and configurable research level) and fixed `beacon_strategy=none` in searches.
+- MCP server now supports `design_mall`, technology-stage filtering (`tech_stage` / `researched`), and splitting large blueprints into `max_entities` chunks.
+
 ## [1.4.1]
 A maintenance release with fixes for the browser page, FactorioLab imports, MCP, and reliability.
 
