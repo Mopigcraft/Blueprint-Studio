@@ -17,7 +17,7 @@ import tempfile
 import time
 from typing import Any
 
-from bp_studio.catalog import BELTS, Research, get_recipe, research_of, spoil_ticks
+from bp_studio.catalog import BELTS, MODULES, Research, get_recipe, research_of, spoil_ticks
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
 from bp_studio.planner import WASTE
 from bp_studio.procs import GAMES, remove_dir, run_stoppable
@@ -74,6 +74,17 @@ def game_check() -> dict[str, Any]:
     return {"found": True, "version": version, "space_age": space_age, "problem": problem}
 
 
+def over_tunnel(sign: PlacedEntity, at: dict[tuple[int, int], PlacedEntity]) -> bool:
+    """Does this panel stand over the tunnel through which its line comes in? Then the entry is on its left, on the edge."""
+    ends = [at.get((sign.x + dx, sign.y)) for dx in (-1, 1)]
+    if sign.x != 1 or any(e is None or e.name not in {*UNDERGROUND_NAMES, "pipe-to-ground"} for e in ends):
+        return False
+    a, b = ends
+    if a.name == "pipe-to-ground":
+        return a.direction == Direction21.WEST and b.direction == Direction21.EAST
+    return a.direction == b.direction == Direction21.EAST and a.io_type == "input" and b.io_type == "output"
+
+
 def _detect_io_ports(
     variant: BlueprintVariant,
     cfg: StudioConfig,
@@ -118,6 +129,8 @@ def _detect_io_ports(
         enters = below is not None and below.direction == Direction21.EAST
         sides = ((0, 1), (1, 0), (-1, 0), (0, -1)) if sp.x == 0 and (sp.y > 0 or enters) else ((1, 0), (0, 1), (-1, 0), (0, -1))
         around = [(sp.x + dx, sp.y + dy) for dx, dy in sides]
+        if is_raw and over_tunnel(sp, lookup):
+            around = [(sp.x - 1, sp.y)]
         around = [c for c in around if c in lookup and (itype != "fluid" or lookup[c].fluid_name in (None, iname))]
         if not around:
             continue
@@ -190,7 +203,7 @@ RECOVERY_TICKS = 18_000  # five minutes to get going again before the second mea
 STANDSTILL_TICKS = 7_200  # how long the block lasts when nobody says otherwise
 
 
-def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research, block_ticks: int = 0) -> str:
+def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research, block_ticks: int = 0, quality: bool = False) -> str:
     return f"""
 local variants = require("variants_data")
 
@@ -199,6 +212,7 @@ local MEASURE_TICKS = {measure_ticks}
 local END_TICK = WARMUP_TICKS + MEASURE_TICKS
 local BLOCK_TICKS = {block_ticks}
 local RECOVERY_TICKS = {RECOVERY_TICKS if block_ticks else 0}
+local QUALITY = {str(quality).lower()}  -- quality modules are in the layout: without the research they would do nothing
 -- With a standstill test a second measurement follows the block and the recovery
 local AFTER = BLOCK_TICKS + RECOVERY_TICKS  -- from the end of the first measurement to the start of the second
 local END_AFTER = MEASURE_TICKS + (BLOCK_TICKS > 0 and AFTER + MEASURE_TICKS or 0)
@@ -225,13 +239,21 @@ local function rot(surf)
 end
 -- A factory that makes its planned amount in two windows in a row is warm: it is measured right away. Others get all of WARMUP_TICKS.
 
+-- How many of an item, in every quality the layout can make: asked by name only, the game counts the normal ones
+local QUALITIES = QUALITY and {{"normal", "uncommon", "rare", "epic", "legendary"}} or {{"normal"}}
+local function of_any_quality(count, name)
+  local n = 0
+  for _, q in ipairs(QUALITIES) do n = n + count({{name = name, quality = q}}) end
+  return n
+end
+
 local function get_prod_count(force, surface, name, kind)
   if kind == "fluid" then
     local stats = force.get_fluid_production_statistics(surface)
     return stats.get_input_count(name)
   else
     local stats = force.get_item_production_statistics(surface)
-    return stats.get_input_count(name)
+    return of_any_quality(stats.get_input_count, name)
   end
 end
 
@@ -267,6 +289,9 @@ local function setup_all()
   local force = game.forces["player"]
   -- Enable all vanilla + Space Age recipes (without infinite productivity research inflation!)
   force.enable_all_recipes()
+  if QUALITY then
+    for _, q in ipairs({{"uncommon", "rare", "epic", "legendary"}}) do force.unlock_quality(q) end
+  end
   -- What the chosen stage of the game has researched for inserters and belts
   force.inserter_stack_size_bonus = {research.stack}
   force.bulk_inserter_capacity_bonus = {research.bulk}
@@ -434,11 +459,15 @@ local function setup_all()
 
     -- Attach sinks, so that nothing backs up. What falls into the chests is counted and taken away.
     local sinks = {{}}
+    local drains = {{}}  -- pipes that take a fluid product away
     for _, outp in ipairs(v.outputs) do
       if outp.dx then
         if outp.kind == "fluid" then
           local ip = feed({{name = "infinity-pipe", position = {{outp.x + 0.5 + outp.dx, outp.y + 0.5 + outp.dy}}, force = force}})
-          if ip then ip.set_infinity_pipe_filter({{name = outp.name, percentage = 0.0, mode = "at-most"}}) end
+          if ip then
+            ip.set_infinity_pipe_filter({{name = outp.name, percentage = 0.0, mode = "at-most"}})
+            drains[#drains + 1] = {{ent = ip, name = outp.name}}
+          end
         else
           feed({{
             name = v.loader_name or "turbo-loader", position = {{outp.x + 0.5 + 1.5 * outp.dx, outp.y + 0.5 + 1.5 * outp.dy}},
@@ -455,6 +484,7 @@ local function setup_all()
         }})
         if ip then
           ip.set_infinity_pipe_filter({{name = outp.name, percentage = 0.0, mode = "at-most"}})
+          drains[#drains + 1] = {{ent = ip, name = outp.name}}
         end
       else
         -- Place loader (2x1 facing EAST, type="input") at (outp.x + 2.0, outp.y + 0.5)
@@ -484,6 +514,7 @@ local function setup_all()
       failed_names = failed_names,
       machines = machines,
       sinks = sinks,
+      drains = drains,
       wants = v.wants,
       plan = v.plan or 0,
       window = v.window,
@@ -523,9 +554,15 @@ script.on_event(defines.events.on_tick, function(event)
         for _, s in ipairs(st.sinks) do
           if s.ent.valid and s.name == st.target_item then s.ent.get_inventory(defines.inventory.chest).set_bar(1) end
         end
+        for _, s in ipairs(st.drains or {{}}) do  -- without a filter it is a pipe with no way out: it fills up
+          if s.ent.valid and s.name == st.target_item then s.ent.set_infinity_pipe_filter(nil) end
+        end
       elseif at == math.floor(BLOCK_TICKS / 2) or at == math.floor(BLOCK_TICKS * 3 / 4) then
         rot(game.surfaces[st.surface_name])
       elseif at == BLOCK_TICKS then
+        for _, s in ipairs(st.drains or {{}}) do
+          if s.ent.valid then s.ent.set_infinity_pipe_filter({{name = s.name, percentage = 0.0, mode = "at-most"}}) end
+        end
         for _, s in ipairs(st.sinks) do
           if s.ent.valid then  -- what spoiled in the chest itself says nothing about the layout
             local inside = s.ent.get_inventory(defines.inventory.chest)
@@ -548,12 +585,16 @@ script.on_event(defines.events.on_tick, function(event)
       for _, s in ipairs(st.sinks) do
         if s.ent.valid then
           local inside = s.ent.get_inventory(defines.inventory.chest)
-          if st.start and tick > st.start and tick <= st.start + MEASURE_TICKS then s.count = s.count + inside.get_item_count(s.name) end
+          if st.start and tick > st.start and tick <= st.start + MEASURE_TICKS then
+            local n = of_any_quality(inside.get_item_count, s.name)
+            s.count = s.count + n
+            if QUALITY and s.name == st.target_item then st.better = (st.better or 0) + n - inside.get_item_count(s.name) end
+          end
           if at and BLOCK_TICKS > 0 then
             -- spoilage that leaves by the product exit
             if s.name == st.target_item then st.fouled = (st.fouled or 0) + inside.get_item_count("spoilage") end
             if s.name == "spoilage" then st.cleared = (st.cleared or 0) + inside.get_item_count("spoilage") end
-            if at > AFTER and at <= AFTER + MEASURE_TICKS then s.after = (s.after or 0) + inside.get_item_count(s.name) end
+            if at > AFTER and at <= AFTER + MEASURE_TICKS then s.after = (s.after or 0) + of_any_quality(inside.get_item_count, s.name) end
           end
           inside.clear()
         end
@@ -670,6 +711,7 @@ script.on_event(defines.events.on_tick, function(event)
         variant_id = st.variant_id,
         target_item = st.target_item,
         produced_in_window = produced,
+        better_quality = st.better,  -- of the product that arrived, how much is above normal
         measure_seconds = MEASURE_TICKS / 60.0,
         real_items_per_sec = real_ips,
         machine_count = #st.machines,
@@ -703,6 +745,10 @@ def _settled(f: Path) -> bool:
         return True
     except (OSError, ValueError):
         return False
+
+
+def has_quality_modules(variants: list[BlueprintVariant]) -> bool:
+    return any(MODULES[m].quality for v in variants for e in v.entities for m, n in e.modules.items() if n and m in MODULES)
 
 
 def surface_for(v: BlueprintVariant) -> list[dict[str, Any]]:
@@ -989,7 +1035,7 @@ def _verify_once(
         scen_dir = sandbox / "scenarios" / "bp_oracle"
         scen_dir.mkdir(parents=True, exist_ok=True)
         (scen_dir / "variants_data.lua").write_text("return " + _to_lua_value(payload) + "\n", encoding="utf-8")
-        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg), standstill), encoding="utf-8")
+        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg), standstill, has_quality_modules(variants)), encoding="utf-8")
 
         cfg_ini = sandbox / "config.ini"
         write_data_fwd = str(sandbox).replace("\\", "/")
@@ -1063,10 +1109,11 @@ def _verify_once(
                     "status_breakdown": r.get("status_breakdown", {}),
                     "warm_ticks": r.get("warm_ticks"),
                     "blocked": blocked,
+                    **({"better_quality_per_sec": round(r["better_quality"] / (measure_ticks / 60.0), 3)} if r.get("better_quality") else {}),
                     "failed_placements": int(r.get("failed_placements", 0)),
                     "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],
                     "passed": real_ips >= c.target_items_per_sec * 0.85 and int(r.get("failed_placements", 0)) == 0,
-                    **({"after_standstill_per_sec": round(min(r["after"]["made"], r["after"]["arrived"] / ARRIVES), 3),
+                    **({"after_standstill_per_sec": round(r["after"]["made"] if get_recipe(c.target_recipe).results[0][2] == "fluid" else min(r["after"]["made"], r["after"]["arrived"] / ARRIVES), 3),  # a fluid leaves by a pipe: nothing arrives in a chest
                         "spoilage_in_product": int(r["after"]["spoilage_in_product"]), "spoilage_out": int(r["after"]["spoilage_out"])} if r.get("after") else {}),
                 }
             )

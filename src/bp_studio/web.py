@@ -28,7 +28,7 @@ from typing import Any, Callable
 JOBS: collections.deque[threading.Thread] = collections.deque()
 ENGINE: Callable[[str], str] | None = None  # task text -> what the engine prints
 DATA = Path("/data")  # files made from the game when the page was built (names/<lang>.json, engine_tag.txt)
-JOB_THREADS = {"mall-build"}  # names of threads that are searches
+JOB_THREADS = {"mall-build", "own-blueprint"}  # names of threads that are searches
 JOB_TARGETS = {"_run_continuous_sim"}
 
 

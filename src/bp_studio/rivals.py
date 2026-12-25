@@ -33,11 +33,30 @@ NEEDS_MORE = {
 RENAMED = {"filter-inserter": "fast-inserter", "stack-filter-inserter": "bulk-inserter", "stack-inserter": "bulk-inserter"}
 
 
+# Science packs had numbers before the game gave them names (0.15 and 0.16)
+OLD_RECIPES = {
+    "science-pack-1": "automation-science-pack", "science-pack-2": "logistic-science-pack",
+    "science-pack-3": "chemical-science-pack", "high-tech-science-pack": "utility-science-pack",
+}
+# Items and recipes that got another name in 2.0 (the game's own list, data/base/migrations); it writes them over by itself
+_CHESTS = {f"logistic-chest-{k}": f"{k}-chest" for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}
+_MODULES = {f"effectivity-module{k}": f"efficiency-module{k}" for k in ("", "-2", "-3")}
+OLD_ITEMS = {**RENAMED, **_CHESTS, **_MODULES, "empty-barrel": "barrel"}
+MOST_BYTES = 50_000_000  # unpacked; the biggest books people share are a few million
+
+
 def decode(text: str) -> dict[str, Any]:
     text = text.strip()
     if not text or text[0] != "0":
         raise ValueError("Not a Factorio blueprint string.")
-    return json.loads(zlib.decompress(base64.b64decode(text[1:])).decode("utf-8"))
+    # A few million characters can unpack to gigabytes: stop at the limit instead of filling the memory
+    unpack = zlib.decompressobj()
+    raw = unpack.decompress(base64.b64decode(text[1:]), MOST_BYTES)
+    if unpack.unconsumed_tail or len(raw) >= MOST_BYTES:
+        raise ValueError("The blueprint string is too big.")
+    if not unpack.eof:
+        raise ValueError("The blueprint string is cut off.")
+    return json.loads(raw.decode("utf-8"))
 
 
 def encode(data: dict[str, Any]) -> str:
@@ -91,6 +110,23 @@ def _modules(e: dict[str, Any]) -> Counter[str]:
             if "module" in name:
                 out[name] += sum(int(s.get("count", 1)) for s in (plan.get("items") or {}).get("in_inventory") or [{}])
     return out
+
+
+def today(bp: dict[str, Any]) -> dict[str, Any]:
+    """The same blueprint with today's names of recipes, modules and filters, to read it. Not to be given to the game: it
+    changes the names of an old blueprint once more, and `stack-inserter` and `bulk-inserter` changed places."""
+    if int(bp.get("version") or 0) >= (2 << 48):
+        return bp
+
+    def names(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {OLD_ITEMS.get(k, k): names(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [names(x) for x in v]
+        return OLD_ITEMS.get(v, v) if isinstance(v, str) else v
+
+    settings = ("recipe", "items", "filters", "filter", "request_filters", "control_behavior")
+    return {**bp, "entities": [{k: names(x) if k in settings else x for k, x in e.items()} for e in bp.get("entities") or []]}
 
 
 @dataclass

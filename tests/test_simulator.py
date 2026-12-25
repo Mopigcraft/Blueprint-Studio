@@ -75,10 +75,11 @@ def test_belts_from_the_side_agree_with_the_game():
 
 
 def test_heavy_oil_leaves_a_refinery_by_one_opening():
-    from bp_studio.simulator import _openings
+    from bp_studio.catalog import port_fluids
 
-    assert _openings("simple-coal-liquefaction", "output") == {"heavy-oil": 0}
-    assert _openings("basic-oil-processing", "output") == {"petroleum-gas": 2}
+    assert port_fluids("simple-coal-liquefaction", "output") == {0: "heavy-oil"}
+    assert port_fluids("basic-oil-processing", "output") == {2: "petroleum-gas"}
+    assert port_fluids("basic-oil-processing", "input") == {1: "crude-oil"}
 
 
 def test_single_inserters_agree_with_the_game():
@@ -102,3 +103,41 @@ def test_a_hand_at_the_first_tile_of_a_belt_waits_for_things_to_ride_in() -> Non
     ts = [t for t in sim_near.tests() if t["id"].startswith(("bulk-inserter", "long-handed"))]
     for t, o in zip(ts, run([sim_near.spec(t, "space") for t in ts])):
         assert o["moved"][0] == pytest.approx(truth[t["id"]], rel=0.03), t["id"]
+
+
+def test_quality_splitters_and_hand_limits_agree_with_the_game():
+    """Small layouts for one rule each (tools/sim_parts.py): quality of machines, inserters, beacons and modules, splitters
+    that join, prefer or filter, and hand limits. Only a splitter that deals different things to two sides is refused."""
+    import sim_parts
+
+    truth = json.loads(sim_parts.OUT.read_text(encoding="utf-8"))
+    got = sim_parts.compare(sim_parts.tests(), truth)
+    for t, e, _ in got:
+        if e is None:  # two ways out, two things coming in, no filter
+            items = {f["item"] for f in t["feeds"]}
+            assert len(t["exits"]) == 2 and len(items) > 1 and not any("filter" in x for x in t["entities"]), t["id"]
+    far = {t["id"]: round(e, 3) for t, e, _ in got if e is not None and e > (0.1 if t["group"] in ("quality", "beacons", "modules") else 0.03)}
+    assert not far, far
+
+
+def test_speeds_of_better_machines_and_inserters_are_the_games():
+    import sim_parts
+
+    by = {r["id"]: r for r in json.loads(sim_parts.OUT.read_text(encoding="utf-8"))["tests"]}
+    for t in sim_parts.tests():
+        if t["group"] in ("quality", "beacons", "modules"):
+            spec, game = sim_parts.spec(t), by[t["id"]]
+            for mine, real in zip(spec["machines"], game["machines"]):
+                assert (mine["speed"], mine["prod"]) == pytest.approx((real["speed"], real["prod"]), abs=1e-3), t["id"]
+            for mine, real in zip(spec["arms"], game["arms"]):
+                assert (mine["turn"], mine["stretch"]) == pytest.approx((real["turn"], real["stretch"])), t["id"]
+
+
+def test_a_splitter_that_deals_two_things_to_two_sides_is_refused():
+    import sim_parts
+
+    from bp_studio.simulator import Unsupported
+
+    ts = {t["id"]: t for t in sim_parts.tests()}
+    with pytest.raises(Unsupported):
+        run([sim_parts.spec(ts["s/one-slow-out"])])

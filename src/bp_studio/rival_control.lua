@@ -16,6 +16,8 @@ local SAMPLE = 120
 local FILL_EVERY = settings.fill_every or 60
 local STOP_WHEN_FULL = settings.stop_when_full or false
 
+local QUALITIES = {"normal", "uncommon", "rare", "epic", "legendary"}
+
 local function set_of(list)
   local s = {}
   for _, n in ipairs(list or {}) do s[n] = true end
@@ -104,13 +106,14 @@ end
 
 -- Parts of crafts of the product that are under way: counted at both ends of the window, so a short window does not
 -- jump by whole crafts (12 machines of 32 s crafts measured 0.783/s in 2 minutes where 0.75/s is the most)
-local function progress(st)
+local function progress(st, target)
+  target = target or st.target
   local made = 0
   for _, m in ipairs(st.machines) do
     if m.ent.valid then
       local recipe = m.ent.get_recipe()
       for _, p in pairs(recipe and recipe.products or {}) do
-        if p.name == st.target then
+        if p.name == target then
           local amount = (p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2) * (p.probability or 1)
           made = made + ((m.ent.crafting_progress or 0) + (m.ent.bonus_progress or 0)) * amount
         end
@@ -133,6 +136,9 @@ local function wanted_along(start, pickers, droppers, external)
       if droppers[e.unit_number] and not taken then inner = true end
       for _, ins in ipairs(pickers[e.unit_number] or {}) do
         taken = true
+        -- an arm that moves things from one belt to another: what lies here goes on there
+        local onto = ins.surface.find_entities_filtered({position = ins.drop_position, type = {"transport-belt", "underground-belt", "splitter"}})[1]
+        if onto then queue[#queue + 1] = onto end
         local target = ins.surface.find_entities_filtered({position = ins.drop_position, type = {"assembling-machine", "furnace"}})[1]
         local recipe = target and target.valid and target.type ~= "furnace" and target.get_recipe()
         for _, ing in pairs(recipe and recipe.ingredients or {}) do
@@ -148,12 +154,16 @@ local function wanted_along(start, pickers, droppers, external)
   return list, inner
 end
 
--- Authors often mark an entry with a constant combinator next to it that shows the item
+-- Authors often mark an entry with a constant combinator along a side of it that shows the item; one that only
+-- touches a corner is about the belt next to it
 local function hint(e, external)
   local box = e.bounding_box
   local found = {}
   for _, cc in ipairs(e.surface.find_entities_filtered({type = "constant-combinator",
       area = {{box.left_top.x - 1, box.left_top.y - 1}, {box.right_bottom.x + 1, box.right_bottom.y + 1}}})) do
+    local beside = (cc.position.x > box.left_top.x - 0.5 and cc.position.x < box.right_bottom.x + 0.5)
+      or (cc.position.y > box.left_top.y - 0.5 and cc.position.y < box.right_bottom.y + 0.5)
+    if not beside then goto continue end
     local cb = cc.get_control_behavior()
     for _, section in ipairs(cb and cb.sections or {}) do
       for _, f in ipairs(section.filters or {}) do
@@ -161,6 +171,7 @@ local function hint(e, external)
         if name and external[name] and #found < 2 then found[#found + 1] = name end
       end
     end
+    ::continue::
   end
   if #found == 0 then return nil end
   return {found[1], found[2] or found[1]}
@@ -181,7 +192,11 @@ local function setup_one(idx, r, force)
   surf.set_tiles(tiles)
 
   local st = {id = r.id, surface = surf.name, target = r.target, kind = r.kind or "item", failed = 0, failed_names = {},
-              feeds = {}, sinks = {}, chests = {}, requesters = {}, machines = {}, wet = {}, dry = {}, samples = 0, c0 = 0}
+              feeds = {}, sinks = {}, chests = {}, requesters = {}, machines = {}, wet = {}, dry = {}, samples = 0, c0 = 0,
+              -- a blueprint that makes several things: each is counted (the player's own blueprint)
+              products = r.products,
+              -- better quality in the blueprint of a player: what is fed, and every quality is counted and taken away
+              any_quality = r.any_quality, feed_quality = r.feed_quality}
   storage.state[idx] = st
 
   local inv = game.create_inventory(1)
@@ -262,10 +277,20 @@ local function setup_one(idx, r, force)
   local source = surf.create_entity({name = "electric-energy-interface", position = {st.x0 - 6, st.y0 - 6}, force = force})
   local pole = surf.create_entity({name = "medium-electric-pole", position = {st.x0 - 8.5, st.y0 - 8.5}, force = force})
   local copper = defines.wire_connector_id.pole_copper
-  if biggest then
+  if r.power_at and #r.power_at > 0 then  -- a player's blueprint: the player joins every group of poles
+    for _, at in ipairs(r.power_at) do
+      local p = surf.find_entities_filtered({position = {st.x0 + at.x + 0.5, st.y0 + at.y + 0.5}, type = "electric-pole"})[1]
+      if p then pole.get_wire_connector(copper, true).connect_to(p.get_wire_connector(copper, true), false) end
+    end
+  elseif biggest and not r.power_at then
     pole.get_wire_connector(copper, true).connect_to(poles_of[biggest].get_wire_connector(copper, true), false)
   end
-  local _ = source
+  st.charge = {}
+  for _, at in ipairs(r.power_free or {}) do  -- ... and gives power to what no pole of the blueprint reaches
+    for _, e in ipairs(surf.find_entities_filtered({position = {st.x0 + at.x + 0.5, st.y0 + at.y + 0.5}, force = force})) do
+      if e.electric_buffer_size and e.electric_buffer_size > 0 then st.charge[#st.charge + 1] = e end
+    end
+  end
 
   local external = set_of(r.external)
   local waste = set_of(r.waste)
@@ -309,37 +334,89 @@ local function setup_one(idx, r, force)
     return b.left_top.x < st.x0 + 0.99 or b.left_top.y < st.y0 + 0.99
       or b.right_bottom.x > st.x0 + st.width - 0.99 or b.right_bottom.y > st.y0 + st.height - 0.99
   end
-  local scanned, failed = 0, 0
   for _, e in ipairs(all) do
-    -- Asking a belt or a chest for its fluidbox raises an error, so every entity is asked on its own
-    local ok, boxes = pcall(function() return e.valid and touches_edge(e) and e.fluidbox or nil end)
-    if ok and boxes and #boxes > 0 then
-      for i = 1, #boxes do
-        local good, seg = pcall(boxes.get_fluid_segment_id, i)
-        if good then
-          scanned = scanned + 1
-          if seg then edge_segments[seg] = true end
-        else
-          failed = failed + 1
-        end
+    -- A belt or a chest has no fluid storage; every entity is asked on its own. (2.1 has no LuaEntity.fluidbox any
+    -- more: asking for it failed for everything, and every machine got its fluid, joined to the edge or not)
+    local ok, why = pcall(function()
+      if not (e.valid and touches_edge(e)) then return end
+      for i = 1, e.fluids_count or 0 do
+        if e.has_fluid_segment(i) then edge_segments[e.get_fluid_segment_id(i)] = true end
       end
+    end)
+    if not ok then checked, st.unfed_error = false, tostring(why) end  -- the check no longer works: say so
+  end
+  -- An underground pipe with no other end whose tunnel leads out of the layout: the other end stands outside
+  for _, e in ipairs(all) do
+    if e.valid and e.type == "pipe-to-ground" and e.has_fluid_segment(1) then
+      local alone = false
+      for _, c in ipairs(e.get_fluid_box_pipe_connections(1)) do
+        if c.connection_type == "underground" and not c.target then alone = true end
+      end
+      -- it faces its open mouth; the tunnel goes the other way
+      local x, y = math.floor(e.position.x) - st.x0, math.floor(e.position.y) - st.y0
+      local way = ({[0] = st.height - 1 - y, [4] = x, [8] = y, [12] = st.width - 1 - x})[e.direction]
+      if alone and way and way < 10 then edge_segments[e.get_fluid_segment_id(1)] = true end
     end
   end
-  if failed > 0 and scanned == 0 then checked = false end
+  -- Pipes that end inside the layout and that the caller says are joined from outside
+  for _, at in ipairs(r.fluid_ends or {}) do
+    local p = surf.find_entities_filtered({position = {st.x0 + at.x + 0.5, st.y0 + at.y + 0.5}, type = {"pipe", "pipe-to-ground", "storage-tank", "pump"}})[1]
+    local seg = p and p.has_fluid_segment(1) and p.get_fluid_segment_id(1)
+    if seg then edge_segments[seg] = true end
+  end
+  -- A pump hands the fluid of the pipes behind it to the ones in front of it, which are another segment
+  local pumps = {}
+  for _, e in ipairs(all) do
+    if e.valid and e.type == "pump" then pumps[#pumps + 1] = e end
+  end
+  for _ = 1, #pumps do
+    for _, p in ipairs(pumps) do
+      local behind, front = false, nil
+      pcall(function()
+        if not p.is_connected_to_electric_network() then return end
+        for _, c in ipairs(p.get_fluid_box_pipe_connections(1)) do
+          local t, i = c.target, c.target_fluidbox_index
+          local seg = t and t.has_fluid_segment(i) and t.get_fluid_segment_id(i)
+          if c.flow_direction == "output" then front = seg
+          elseif (seg and edge_segments[seg]) or (not t and touches_edge(p)) then behind = true end
+        end
+      end)
+      if behind and front then edge_segments[front] = true end
+    end
+  end
   local function fed_from_edge(ent, name)
     if not checked then return true end
     if touches_edge(ent) then return true end
+    -- A machine's own box is in no fluid segment: what it is joined to is asked through its connections, also from
+    -- one machine to the next when pipes are let through them
     local ok, found = pcall(function()
-      for i = 1, #ent.fluidbox do
-        local locked = ent.fluidbox.get_locked_fluid(i)
-        local seg = ent.fluidbox.get_fluid_segment_id(i)
-        if (locked == nil or locked == name) and seg and edge_segments[seg] then return true end
+      local seen, todo = {}, {}
+      for i = 1, ent.fluids_count do todo[#todo + 1] = {ent, i} end
+      while #todo > 0 do
+        local e, i = todo[#todo][1], todo[#todo][2]
+        todo[#todo] = nil
+        local id = e.unit_number .. ":" .. i
+        if not seen[id] then
+          seen[id] = true
+          if e.has_fluid_segment(i) then
+            local seg = e.get_fluid_segment_id(i)
+            local only = e.get_fluid_segment_filter(i)
+            only = type(only) == "table" and only.name or only
+            if type(only) == "userdata" then only = only.name end
+            if (only == nil or only == name) and edge_segments[seg] then return true end
+          else
+            if e ~= ent and touches_edge(e) then return true end
+            for _, c in ipairs(e.get_fluid_box_pipe_connections(i)) do
+              if c.target then todo[#todo + 1] = {c.target, c.target_fluidbox_index} end
+            end
+          end
+        end
       end
       return false
     end)
+    if not ok then checked = false; st.unfed_error = tostring(found) end  -- said in the report, so that a check that stops working does not pass
     return (not ok) or found
   end
-  st.fluid_check = checked and "edge" or "skipped"
   st.unfed = {}
   for _, m in ipairs(st.machines) do
     local recipe = m.ent.get_recipe()
@@ -356,15 +433,33 @@ local function setup_one(idx, r, force)
       if p.type == "fluid" and waste[p.name] then st.dry[#st.dry + 1] = {ent = m.ent, name = p.name} end
     end
   end
+  st.fluid_check = checked and "edge" or ("skipped " .. tostring(st.unfed_error))
+
+  -- The player's own blueprint says what each chest does (`own_job._chests`); robots are taken as fast enough
+  if r.chests then
+    st.own = {}
+    local at = {}
+    for i, c in ipairs(r.chests) do
+      local found = surf.find_entities_filtered({position = {st.x0 + c.x + 0.5, st.y0 + c.y + 0.5}, type = {"container", "logistic-container"}})[1]
+      if found then
+        local inv = found.get_inventory(defines.inventory.chest)
+        -- what is always there must fit
+        if #c.holds > 0 and inv.supports_bar() then inv.set_bar() end
+        at[i] = {inv = inv, ent = found, holds = c.holds, wants = c.wants, offers = set_of(c.offers), away = c.away, keep = set_of(c.keep)}
+        st.own[#st.own + 1] = at[i]
+      end
+    end
+  end
 
   local overrides = r.overrides or {}
   for _, e in ipairs(all) do
     if e.valid and (e.type == "transport-belt" or e.type == "underground-belt" or e.type == "splitter") then
       local bx, by = math.floor(e.position.x) - st.x0, math.floor(e.position.y) - st.y0
       local edge = bx == 0 or by == 0 or bx == st.width - 1 or by == st.height - 1
-      local starts = e.type ~= "underground-belt" or e.belt_to_ground_type == "input"
+      -- A tunnel exit without its entrance is a start only when it is set by hand
+      local starts = e.type ~= "underground-belt" or e.belt_to_ground_type == "input" or overrides[key(bx, by)] ~= nil
       -- A start set by hand (overrides) is fed wherever it is; the others only when a belt can reach them from outside
-      if starts and not has_input(e) and (overrides[key(bx, by)] or edge or reachable(e, st)) then
+      if starts and not has_input(e) and (overrides[key(bx, by)] or not r.only_set and (edge or reachable(e, st))) then
         local want, inner = wanted_along(e, pickers, droppers, external)
         local fixed = overrides[key(bx, by)] or (#want > 0 and hint(e, external)) or nil
         local lanes, how = nil, "auto"
@@ -386,7 +481,7 @@ local function setup_one(idx, r, force)
       if not r.keep_belts and #next_belts(e) == 0 and not (e.type == "underground-belt" and e.belt_to_ground_type == "input") then
         st.sinks[#st.sinks + 1] = e
       end
-    elseif e.valid and CONTAINERS[e.type] then
+    elseif e.valid and CONTAINERS[e.type] and not r.chests then
       local requests = {}
       if e.type == "logistic-container" and e.get_requester_point then
         local point = e.get_requester_point()
@@ -413,7 +508,7 @@ local function feed(st)
           -- A splitter takes in on its first four lines: two belts, two lanes each
           for _, i in ipairs(f.ent.type == "splitter" and {lane, lane + 2} or {lane}) do
             local line = f.ent.get_transport_line(i)
-            if line.can_insert_at_back() then line.insert_at_back({name = item, count = 1}) end
+            if line.can_insert_at_back() then line.insert_at_back({name = item, count = 1, quality = st.feed_quality or "normal"}) end
           end
         end
       end
@@ -424,8 +519,10 @@ local function feed(st)
       for lane = 1, s.get_max_transport_line_index() do
         local line = s.get_transport_line(lane)
         for name in pairs(st.waste) do
-          local n = line.get_item_count(name)
-          if n > 0 then line.remove_item({name = name, count = n}) end
+          for _, q in ipairs(st.any_quality and QUALITIES or {"normal"}) do
+            local n = line.get_item_count({name = name, quality = q})
+            if n > 0 then line.remove_item({name = name, count = n, quality = q}) end
+          end
         end
       end
     end
@@ -435,6 +532,15 @@ end
 -- Take a fluid product out of a machine. remove_fluid changed between game versions, so the ways are tried in turn and
 -- the first that works is kept; the last resort empties the machine (its inputs come back right after, in refill)
 local DRAIN = {
+  -- 2.1 takes the number of the fluid box first. Without this the last resort below ran, which also emptied the inputs:
+  -- a machine that gives a fluid and drinks one made inside then stood (measured 0 where 15/s is right)
+  function(e, name)
+    for i = 1, e.fluids_count do
+      local f = e.get_fluid(i)
+      if f and f.name == name then e.remove_fluid(i, {name = name, amount = 100000}) end
+    end
+    return 0
+  end,
   function(e, name) return e.remove_fluid({name = name, amount = 100000}) end,
   function(e, name) return e:remove_fluid({name = name, amount = 100000}) end,
   function(e, name) return e.remove_fluid(name, 100000) end,
@@ -457,6 +563,9 @@ local function refill(st)
   for _, w in ipairs(st.wet) do
     if w.ent.valid then w.ent.insert_fluid({name = w.name, amount = 1000}) end
   end
+end
+
+local function restock(st)
   for _, rq in ipairs(st.requesters) do
     if rq.ent.valid then
       for _, q in ipairs(rq.requests) do
@@ -470,26 +579,72 @@ local function refill(st)
       local inv = c.get_inventory(defines.inventory.chest)
       if inv then
         for name in pairs(st.waste) do
-          local n = inv.get_item_count(name)
-          if n > 0 then inv.remove({name = name, count = n}) end
+          for _, q in ipairs(st.any_quality and QUALITIES or {"normal"}) do
+            local n = inv.get_item_count({name = name, quality = q})
+            if n > 0 then inv.remove({name = name, count = n, quality = q}) end
+          end
         end
       end
     end
   end
 end
 
-local function count(st)
+local function robots(st)
+  for _, c in ipairs(st.own) do
+    if c.ent.valid then
+      for _, q in ipairs(c.holds) do
+        local have = c.inv.get_item_count(q.name)
+        if have < q.count then c.inv.insert({name = q.name, count = q.count - have}) end
+      end
+      for _, q in ipairs(c.wants) do
+        for _, from in ipairs(st.own) do
+          if from ~= c and from.offers[q.name] then
+            local need = math.min(q.count - c.inv.get_item_count(q.name), from.inv.get_item_count(q.name))
+            if need > 0 then
+              local put = c.inv.insert({name = q.name, count = need})
+              if put > 0 then from.inv.remove({name = q.name, count = put}) end
+            end
+          end
+        end
+      end
+    end
+  end
+  for _, c in ipairs(st.own) do
+    if c.ent.valid and c.away then
+      for _, have in ipairs(c.inv.get_contents()) do
+        if not c.keep[have.name] then c.inv.remove({name = have.name, quality = have.quality, count = have.count}) end
+      end
+    end
+  end
+end
+
+local function count(st, target)
   local surf = game.surfaces[st.surface]
   if not surf then return 0 end
   local force = game.forces["player"]
-  if st.kind == "fluid" then return force.get_fluid_production_statistics(surf).get_input_count(st.target) end
-  return force.get_item_production_statistics(surf).get_input_count(st.target)
+  local fluid = st.kind == "fluid"
+  if target then fluid = not prototypes.item[target] end
+  target = target or st.target
+  if fluid then return force.get_fluid_production_statistics(surf).get_input_count(target) end
+  local stats = force.get_item_production_statistics(surf)
+  -- asked by name only, the game counts the normal ones
+  if not st.any_quality then return stats.get_input_count(target) end
+  local n = 0
+  for _, q in ipairs(QUALITIES) do n = n + stats.get_input_count({name = target, quality = q}) end
+  return n
 end
 
 local function setup_all()
   storage.state = {}
   local force = game.forces["player"]
   force.enable_all_recipes()
+  -- without the research quality modules and recipes of better quality do nothing
+  for _, r in ipairs(rivals) do
+    if r.any_quality then
+      for _, q in ipairs({"uncommon", "rare", "epic", "legendary"}) do force.unlock_quality(q) end
+      break
+    end
+  end
   force.inserter_stack_size_bonus = 2
   force.bulk_inserter_capacity_bonus = 10
   force.belt_stack_size_bonus = 3
@@ -510,7 +665,13 @@ script.on_event(defines.events.on_tick, function(event)
   for _, st in ipairs(storage.state) do
     if not st.error then
       feed(st)
-      if tick % 30 == 0 then refill(st) end
+      for _, e in ipairs(st.charge or {}) do
+        if e.valid then e.energy = e.electric_buffer_size end
+      end
+      -- a real pipe never pauses: every 30 ticks a quick machine drank its share and waited
+      if tick % 2 == 0 then refill(st) end
+      if tick % 30 == 0 then restock(st) end
+      if st.own then robots(st) end
       if tick % FILL_EVERY == 0 then
         for _, f in ipairs(st.fill or {}) do
           if f.full < 0 and f.ent and f.ent.valid then
@@ -524,6 +685,8 @@ script.on_event(defines.events.on_tick, function(event)
       if tick == WARMUP then
         st.c0 = count(st)
         st.p0 = progress(st)
+        st.each = {}
+        for _, name in ipairs(st.products or {}) do st.each[name] = {count(st, name), progress(st, name)} end
       end
       if tick > WARMUP and tick <= END_TICK and tick % SAMPLE == 0 then
         st.samples = st.samples + 1
@@ -572,7 +735,14 @@ script.on_event(defines.events.on_tick, function(event)
           }
         end
       end
+      local rates = nil
+      if st.products and st.each and not st.error then
+        rates = {}
+        local seconds = math.max(1, math.min(MEASURE, tick - WARMUP)) / 60.0
+        for name, was in pairs(st.each) do rates[name] = (count(st, name) - was[1] + progress(st, name) - was[2]) / seconds end
+      end
       out[#out + 1] = {
+        rates = rates,
         id = st.id, error = st.error or "",
         rate = (st.error or not st.c0) and 0 or (count(st) - st.c0 + progress(st) - (st.p0 or 0)) / (math.max(1, math.min(MEASURE, tick - WARMUP)) / 60.0),
         stopped_at = tick,

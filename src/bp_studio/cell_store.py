@@ -19,7 +19,7 @@ from bp_studio.simulator import SIM_BIN
 from bp_studio.vlsi_bridge import RUST_BIN
 from bp_studio.paths import HOME
 
-VERSION = 6  # raise it when the cells should be forgotten for a reason the engine code does not show
+VERSION = 7  # raise it when the cells should be forgotten for a reason the engine code does not show
 MAX_LAYOUTS = 4
 STORE = Path(os.environ.get("BP_STUDIO_CELLS") or HOME / "cache" / "cells")  # a measurement gives each run its own, empty folder
 

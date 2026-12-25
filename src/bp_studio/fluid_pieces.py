@@ -13,7 +13,8 @@ below; one belt per plant, with both things on it, saves the row.
 
 from __future__ import annotations
 
-from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports
+from bp_studio.catalog import BELTS, get_fluidbox_ports
+from bp_studio.layout import gap_pole
 from bp_studio.models import Direction21, PlacedEntity, StudioConfig
 from bp_studio.pieces import Piece, Port
 from bp_studio.planner import StagePlan, choose_inserter
@@ -62,6 +63,8 @@ def fluid_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
         for bx in (b0, b1):
             entities.append(PlacedEntity(name=belt.belt_name, x=bx, y=5, direction=way, role="in_belt"))
         inputs += [Port(i, "item", (b0, 5), way.value, False) for i, _ in items]  # b0: the end on the edge
-    pole = POLES["medium-electric-pole"]
+    pole = gap_pole(cfg.pole_type)
+    if pole is None:
+        return []
     entities.append(PlacedEntity(name=pole.name, x=2, y=4, role="pole"))
     return [cropped(entities, inputs, outputs)]

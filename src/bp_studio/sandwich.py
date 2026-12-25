@@ -287,7 +287,7 @@ def _build(kind: str, stages: list[StagePlan], cfg: StudioConfig, n_h: int, n_c:
     for x in range(begin, width):
         plan.entities.append(PlacedEntity(name=belt.belt_name, x=x, y=U, direction=EAST, role="out_belt"))
     plan.outputs.append(Port(last.item_name, "item", (width - 1, U), EAST.value, False))
-    _power(plan)
+    _power(plan, cfg)
     return cropped(plan.entities, plan.inputs, plan.outputs)
 
 

@@ -150,5 +150,5 @@ def _build(
     for item in t_more:
         plan.inputs.append(Port(item, "item", (0, 23), EAST.value, False))
     plan.outputs.append(Port(t.item_name, "item", (width - 1, 24), EAST.value, False))
-    _power(plan)
+    _power(plan, cfg)
     return cropped(plan.entities, plan.inputs, plan.outputs)

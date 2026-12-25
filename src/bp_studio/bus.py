@@ -23,6 +23,7 @@ from random import Random
 
 import numpy as np
 
+from bp_studio.assemble import link_pole
 from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports
 from bp_studio.flow import check_fluids, one_lane_entries
 from bp_studio.layout import validate_factory_physical
@@ -41,6 +42,7 @@ MAX_PIPE = 230  # a pipeline may be 320 tiles long with its branches; then a pum
 PUMP_RATE = 1200.0
 ORDERS = 6  # shuffles tried before an empty row is added
 MAX_TRIES = 60  # orders of the lines, when none of them works
+ENTRY = 3  # columns of an entry: tunnel in, panel, tunnel out
 MAX_MARGIN = 5  # rows on each side of the bus for branches that have to step aside
 SHIFTS = (0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6)
 
@@ -279,9 +281,8 @@ def _build(
     margin = max(p.margin for p in patterns)
     top, bottom = -2 - margin, count + 1 + margin  # first rows of the modules above and below the bus
 
-    # The lines come in two rows apart, with room for their panels, and move together before the first module
-    start = [2 * k - count // 2 if sides == 2 else 2 * k + 1 for k in range(count)]
-    left = max((abs(y - k) for k, y in enumerate(start)), default=0) + 2
+    # Every line comes in on its own row: into a tunnel, under its panel, and out again. So the entries lie next to each other
+    left = ENTRY + 2
 
     entities: list[PlacedEntity] = []
     taps: dict[int, list[int]] = {k: [] for k in range(count)}
@@ -311,7 +312,7 @@ def _build(
                 blocked[y].add(x)
     for k, line in enumerate(lines):
         if line.item:
-            entities += _lay(k, start[k], line, taps[k], blocked[k], cfg)
+            entities += _lay(k, line, taps[k], blocked[k], cfg)
 
     if parts is not None:
         parts.append(len(entities))
@@ -324,7 +325,7 @@ def _build(
     entities += lanes
     if parts is not None:
         parts.append(len(entities))
-    signs += [(0, start[k] - 1, t.item, t.fluid, t.rate * len(taps[k])) for k, t in enumerate(lines) if t.item]
+    signs += [(1, k, t.item, t.fluid, t.rate * len(taps[k])) for k, t in enumerate(lines) if t.item]
     if full < 1e6 and any(not fluid and rate > belt.items_per_sec * 1.005 for _, _, _, fluid, rate in signs):
         raise _No
     for x, y, item, fluid, rate in signs:
@@ -340,8 +341,8 @@ def _build(
     if len(tiles) != len(set(tiles)):
         raise _No
     width, height = max(e.x2 for e in entities), max(e.y2 for e in entities)
-    _power_pumps(entities)
-    if not link_poles(entities, width, height):
+    _power_pumps(entities, cfg.pole_type)
+    if not link_poles(entities, width, height, cfg.pole_type):
         raise _No
     if not validate_factory_physical(entities)[0] or check_fluids(entities):
         raise _No
@@ -557,17 +558,14 @@ def _route(blocked: set[int], cuts: set[int], a: int, b: int, span: int, pipe: b
     return [(a, a), *reversed(steps)]
 
 
-def _lay(k: int, start: int, line: _Line, taps: list[int], blocked: set[int], cfg: StudioConfig) -> list[PlacedEntity]:
-    """A line of the bus from the left edge to its last branch."""
+def _lay(k: int, line: _Line, taps: list[int], blocked: set[int], cfg: StudioConfig) -> list[PlacedEntity]:
+    """A line of the bus from the left edge, under its panel, to its last branch."""
     belt = BELTS[cfg.belt_tier]
-    turn = abs(start - k)
 
     def plain(x: int, y: int, way: Direction21) -> PlacedEntity:
         return _pipe(x, y, line.item) if line.fluid else _belt(belt.belt_name, x, y, way)
 
-    out = [plain(x, start, EAST) for x in range(turn)]
-    step = 1 if k > start else -1
-    out += [plain(turn, y, SOUTH if step > 0 else NORTH) for y in range(start, k, step)]
+    out = _tunnel(line.item, line.fluid, (0, k), (ENTRY - 1, k), EAST, cfg)
     cuts = set(taps) if line.fluid else {x - 1 for x in taps}
     pumps: set[int] = set()
     if line.fluid:
@@ -579,7 +577,7 @@ def _lay(k: int, start: int, line: _Line, taps: list[int], blocked: set[int], cf
             begin = room[0]
             pumps.add(begin)
     surface = cuts | pumps | {x + 1 for x in pumps}
-    way = _route(blocked, surface, turn, max(cuts), PIPE_SPAN if line.fluid else belt.max_underground_gap + 1, line.fluid)
+    way = _route(blocked, surface, ENTRY, max(cuts), PIPE_SPAN if line.fluid else belt.max_underground_gap + 1, line.fluid)
     if way is None:
         raise _No
     for a, b in way:
@@ -741,27 +739,40 @@ def _collect(
     return out, signs
 
 
-def _power_pumps(entities: list[PlacedEntity]) -> None:
+def _power_pumps(entities: list[PlacedEntity], choice: str) -> None:
+    pole = link_pole(entities, choice)
+    margin = (pole.supply_area_size - pole.width) // 2
     taken = {t for e in entities for t in tiles_of(e)}
     for p in [e for e in entities if e.name == "pump"]:
-        spot = next(((p.x + dx, p.y + dy) for dy in (1, -1, 2, -2, 3, -3) for dx in (0, 1, -1, 2, -2, 3, -3, 4) if (p.x + dx, p.y + dy) not in taken), None)
+        spot = next(
+            (
+                (x, y) for dy in (1, -1, 2, -2, 3, -3) for dx in (0, 1, -1, 2, -2, 3, -3, 4) for x, y in [(p.x + dx, p.y + dy)]
+                if x - margin < p.x2 and x + pole.width + margin > p.x and y - margin < p.y2 and y + pole.height + margin > p.y
+                and not any((x + i, y + j) in taken for i in range(pole.width) for j in range(pole.height))
+            ),
+            None,
+        )
         if spot is None:
             raise _No
-        taken.add(spot)
-        entities.append(PlacedEntity(name="medium-electric-pole", x=spot[0], y=spot[1], role="pole"))
+        taken.update((spot[0] + i, spot[1] + j) for i in range(pole.width) for j in range(pole.height))
+        entities.append(PlacedEntity(name=pole.name, x=spot[0], y=spot[1], width=pole.width, height=pole.height, role="pole"))
 
 
-def link_poles(entities: list[PlacedEntity], width: int, height: int) -> bool:
+def link_poles(entities: list[PlacedEntity], width: int, height: int, choice: str | None = None) -> bool:
     """Join separate power grids with extra poles. Made for factories with hundreds of poles."""
     taken = np.zeros((width, height), dtype=bool)
     for e in entities:
         taken[e.x : e.x2, e.y : e.y2] = True
-    link = POLES["medium-electric-pole"]
-    free = np.argwhere(~taken)
+    link = link_pole(entities, choice)
+    room = ~taken
+    if link.width == 2:  # top left corners of free 2x2 squares
+        room = room[:-1, :-1] & room[1:, :-1] & room[:-1, 1:] & room[1:, 1:]
+    free = np.argwhere(room)
+    mid = link.width / 2
     poles = [(e.x + e.width / 2, e.y + e.height / 2, POLES[e.name].wire_reach) for e in entities if e.role == "pole"]
     if not poles:
         return False
-    far = np.array([np.hypot(free[:, 0] + 0.5 - px, free[:, 1] + 0.5 - py) for px, py, _ in poles], dtype=np.float32)
+    far = np.array([np.hypot(free[:, 0] + mid - px, free[:, 1] + mid - py) for px, py, _ in poles], dtype=np.float32)
     reach = [min(r, link.wire_reach) for _, _, r in poles]
     for _ in range(300):
         p = np.array(poles)
@@ -788,9 +799,9 @@ def link_poles(entities: list[PlacedEntity], width: int, height: int) -> bool:
             return False
         best = int(np.argmin(np.where(ok, others, 1e9)))
         x, y = int(free[best][0]), int(free[best][1])
-        entities.append(PlacedEntity(name=link.name, x=x, y=y, role="pole"))
-        poles.append((x + 0.5, y + 0.5, link.wire_reach))
+        entities.append(PlacedEntity(name=link.name, x=x, y=y, width=link.width, height=link.height, role="pole"))
+        poles.append((x + mid, y + mid, link.wire_reach))
         reach.append(link.wire_reach)
-        far = np.vstack([far, np.hypot(free[:, 0] + 0.5 - x - 0.5, free[:, 1] - y)])
-        far[:, best] = 1e6
+        far = np.vstack([far, np.hypot(free[:, 0] - x, free[:, 1] - y)])
+        far[:, (np.abs(free[:, 0] - x) < link.width) & (np.abs(free[:, 1] - y) < link.height)] = 1e6
     return False

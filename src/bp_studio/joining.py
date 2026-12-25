@@ -14,10 +14,11 @@ from bp_studio.book import block_label, plan_book
 from bp_studio.bus import LOOSE, ways_along_bus
 from bp_studio.long_rows import TRIES, LongRows
 from bp_studio.models import BlueprintVariant, StudioConfig
-from bp_studio.modules import arrange, module_config, pull, tidied
+from bp_studio.modules import arrange, module_config, pull, tidied, uncrowded
 from bp_studio import judge
 from bp_studio.judge import too_slow, worth_testing
 from bp_studio.oracle import oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
+from bp_studio.planner import careful, solve_production_dag
 from bp_studio.repeat import TESTED, repeatable, side_by_side
 from bp_studio.scoring import score_variant
 from bp_studio.search_state import LONG_WARMUP_TICKS, PROOF_TICKS, PULL_SEC, WARMUP_TICKS, ContinuousSimJob, SearchBase, _diagnose_variant
@@ -29,6 +30,7 @@ PARTS_AT_ONCE = 3
 JOIN_SEC = 120.0  # for wiring the parts
 LONG_ROWS_SEC = 90.0  # big factories: joining long rows, after the copies of a module
 ARRANGE_SEC = 40.0
+MORE_GAIN = 1.02  # a second round of more machines only when the first one gave more than noise
 MORE_MIN_SEC = 20.0  # without the game: with less of the time limit left, no second search with more machines
 MAX_FREE_MODULES = 12  # more are only placed along a bus
 MUCH_WASTE = 0.4  # of the modules' own area, spent on joining them: worth another try, and a word to the user
@@ -52,6 +54,7 @@ class Joining(SearchBase):
     def _more_machines(self, sim: ContinuousSimJob, whole: StudioConfig) -> None:
         """Every layout makes too little: belts or inserters cannot feed the machines fast enough. Try with more machines."""
         goal, headroom = whole.target_items_per_sec, whole.headroom
+        apart = 1 if careful(solve_production_dag(whole).stages) else uncrowded(whole)
         for _ in range(2):
             real = max((judge.rate_of(v) or 0.0 for v in sim.variants), default=0.0)
             if sim.stop_requested or judge.reaches(real, goal) or not sim.variants:
@@ -65,12 +68,17 @@ class Joining(SearchBase):
                     sim.log(f"Only {real}/s in the simulator, and no time left to try with more machines.")
                     return
                 own = {"max_time_sec": left}
-            headroom = min(8.0, headroom * more_for(real, goal))
-            sim.log(f"Only {real}/s in {judge.place()}. Trying again with {headroom:.1f} times the machines.")
+            split = apart > sim.copies  # more machines on the same full belt would give nothing
+            if split:
+                sim.log(f"Only {real}/s in {judge.place()}. A belt inside is too full: trying again with {apart} modules.")
+            else:
+                headroom = min(8.0, headroom * more_for(real, goal))
+                sim.log(f"Only {real}/s in {judge.place()}. Trying again with {headroom:.1f} times the machines.")
             sim.engine_used = "More machines"
             own |= {"config": whole.model_copy(update={"headroom": round(headroom, 2)}), "save_result": False, "warm_start": False}
             child = ContinuousSimJob(f"{sim.sim_id}_more", sim.req.model_copy(update=own))
             child.is_part = True
+            child.least_copies = apart if split else sim.least_copies
             with ThreadPoolExecutor(1) as pool:
                 job = pool.submit(self._run_continuous_sim, child)
                 while not job.done():
@@ -81,10 +89,16 @@ class Joining(SearchBase):
             some = good or [v for v in child.variants if (judge.rate_of(v) or 0.0) > real]
             if some:
                 for v in some:
-                    v.variant_id += f" x{headroom:.1f}"
+                    v.variant_id += f" {apart} modules" if split else f" x{headroom:.1f}"
                 with sim.lock:
                     sim.variants = [*some, *sim.variants][:8]
                     sim.version += 1
+            best = max((judge.rate_of(v) or 0.0 for v in child.variants), default=0.0)
+            if split:
+                apart = 1  # tried once
+            elif child.variants and best <= real * MORE_GAIN and not sim.stop_requested:
+                sim.log(f"More machines do not help ({best}/s): something else holds this factory back, such as a full belt.")
+                return
 
     @staticmethod
     def _make_piece(sim: ContinuousSimJob, whole: StudioConfig) -> None:

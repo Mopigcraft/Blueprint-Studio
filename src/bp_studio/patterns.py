@@ -24,7 +24,7 @@ from ortools.sat.python import cp_model
 
 from bp_studio.beacons import share, thinned
 from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports, inserter_speed
-from bp_studio.layout import _place_beacons
+from bp_studio.layout import _place_beacons, gap_pole
 from bp_studio.models import Direction21, PlacedEntity, StudioConfig
 from bp_studio.pieces import Piece, Port, Tile, tiles_of
 from bp_studio.planner import StagePlan, choose_inserter
@@ -205,7 +205,7 @@ def _build(
         plan.entities = fewer
     if any(s.beacons_per_machine_est > 0 for s in planned) and share(plan.entities, planned, cfg) < 1.0:
         raise _No
-    _power(plan)
+    _power(plan, cfg)
     return cropped(plan.entities, plan.inputs, plan.outputs)
 
 
@@ -518,15 +518,18 @@ def _lay_belt(
             plan.inputs.append(Port(item, "item", (x, y + dy), turn.value, False))
 
 
-def _power(plan: _Plan) -> None:
+def _power(plan: _Plan, cfg: StudioConfig | None = None) -> None:
     """The fewest poles in the gaps that are left anyway."""
+    pole = gap_pole(cfg.pole_type) if cfg else POLE
+    if pole is None:
+        raise _No  # substations only: they do not fit into the gaps of these rows
     taken = {t for e in plan.entities for t in tiles_of(e)}
     if len(taken) != sum(e.width * e.height for e in plan.entities):
         raise _No  # two things on one tile
     users = [e for e in plan.entities if e.role in ("primary", "inserter", "beacon")]
     x0, x1 = min(e.x for e in plan.entities), max(e.x2 for e in plan.entities)
     y0, y1 = min(e.y for e in plan.entities), max(e.y2 for e in plan.entities)
-    reach = (POLE.supply_area_size - 1) // 2
+    reach = (pole.supply_area_size - 1) // 2
     spots: list[Tile] = [(x, y) for x in range(x0, x1) for y in range(y0, y1) if (x, y) not in taken]
     m = cp_model.CpModel()
     use = {t: m.new_bool_var("") for t in spots}
@@ -546,14 +549,14 @@ def _power(plan: _Plan) -> None:
     while True:
         group = [poles[0]]
         for a in group:
-            group += [b for b in poles if b not in group and math.dist(a, b) <= POLE.wire_reach]
+            group += [b for b in poles if b not in group and math.dist(a, b) <= pole.wire_reach]
         if len(group) == len(poles):
             break
         others = [p for p in poles if p not in group]
-        links = [t for t in spots if t not in poles and any(math.dist(t, a) <= POLE.wire_reach for a in group)]
+        links = [t for t in spots if t not in poles and any(math.dist(t, a) <= pole.wire_reach for a in group)]
         if not links:
             raise _No
         poles.append(min(links, key=lambda t: min(math.dist(t, b) for b in others)))
         if len(poles) > len(users):
             raise _No
-    plan.entities += [PlacedEntity(name=POLE.name, x=x, y=y, role="pole") for x, y in poles]
+    plan.entities += [PlacedEntity(name=pole.name, x=x, y=y, role="pole") for x, y in poles]

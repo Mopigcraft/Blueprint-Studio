@@ -140,5 +140,5 @@ def _build(a: StagePlan, b: StagePlan, prod: StagePlan, cons: StagePlan, steel: 
     for item in others:
         plan.inputs.append(Port(item, "item", (0, c1), EAST.value, False))
     plan.outputs.append(Port(cons.item_name, "item", (width - 1, c2), EAST.value, False))
-    _power(plan)
+    _power(plan, cfg)
     return cropped(plan.entities, plan.inputs, plan.outputs)

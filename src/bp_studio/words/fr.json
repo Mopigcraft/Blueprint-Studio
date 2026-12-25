@@ -27,5 +27,12 @@
   "belt": "Convoyeur",
   "fluid_in": "{f} arrive par un tuyau au bord est, case {y} depuis le haut",
   "fluid_in_south": "{f} arrive par le sud : un tuyau souterrain sous la case {x} depuis l'ouest"
+ },
+ "mall_blocks": {
+  "empty": "La liste ne contient aucun produit.",
+  "none": "Aucun produit de la liste ne peut être fabriqué : ",
+  "unknown": "recette inconnue",
+  "fluid": "nécessite un fluide",
+  "machine": "nécessite une autre machine"
  }
 }

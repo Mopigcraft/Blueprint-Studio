@@ -95,9 +95,23 @@ def compute_score(
     )
 
 
+def measured_rate(v: BlueprintVariant) -> float | None:
+    """What the game measured, or else the simulator; None while the layout is only planned."""
+    return v.real_items_per_sec if v.real_items_per_sec is not None else v.simulated_items_per_sec
+
+
 def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
-    """(Re)score a finished blueprint in place from its final entity list."""
+    """(Re)score a finished blueprint in place from its final entity list.
+
+    A layout that was measured and misses its rate counts with the measured rate. One that reaches it counts with the plan:
+    what is left is the chance of the measurement.
+    """
     from bp_studio.feeds import extra_belts  # feeds needs the oracle, which needs this module
+    from bp_studio.oracle import reaches_rate
+
+    rate, got = v.items_per_sec, measured_rate(v)
+    if got is not None and not reaches_rate(got, min(target, rate)):
+        rate = got
 
     b = compute_score(
         objective=objective,
@@ -106,7 +120,7 @@ def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
         height=v.tile_height,
         transport_tiles=sum(e.width * e.height for e in v.entities if e.role in ("in_belt", "out_belt", "pipe")),
         power_mw=v.power_mw,
-        items_per_sec=v.items_per_sec,
+        items_per_sec=rate,
         target=target,
         extra_belts=extra_belts(v),
     )

@@ -7,7 +7,7 @@ import time
 from typing import Any, Literal
 
 from bp_studio.auditor import audit_variant
-from bp_studio.flow import check_flow, check_fluids
+from bp_studio.flow import check_flow, check_fluids, in_and_out
 from bp_studio.layout import StageLayout, pack_stages_into_factory, synthesize_direct_insertion_pair, synthesize_stage_row, validate_factory_physical
 from bp_studio.models import BeaconStrategy, BlueprintVariant, StageReport, StudioConfig
 from bp_studio.planner import solve_production_dag
@@ -243,7 +243,7 @@ def _build_variant_once(
     avg_beac = round(sum(s.beacons_avg for s in stage_layouts) / max(1, len(stage_layouts)), 2)
     max_belt_pct = max((s.max_belt_load_pct for s in stage_reports), default=0.0)
     fed_share, flow_problems = check_flow(ents, raw_entries)
-    leaks = check_fluids(ents)
+    leaks = [*check_fluids(ents), *in_and_out(dag.raw_inputs_per_sec, dag.byproducts_per_sec, ents)]
     if leaks:
         fed_share, flow_problems = 0.0, [*flow_problems, *leaks]
     final_ips = effective_rate(stage_layouts[-1].actual_per_sec, cfg.target_items_per_sec, stage_ratios) * fed_share

@@ -19,9 +19,11 @@ from bp_studio.catalog import (
     QUALITY_MULT,
     inserter_speed,
     get_fluidbox_ports,
+    made_per_craft,
+    port_fluids,
     scaled_module_effects,
 )
-from bp_studio.flow import check_flow, check_fluids, inserter_share
+from bp_studio.flow import check_flow, check_fluids, in_and_out, inserter_share
 from bp_studio.layout import _machine_dir_for_south_fluid
 from bp_studio.models import (
     BeaconStrategy,
@@ -42,6 +44,11 @@ RUST_BIN = Path(os.environ.get("BP_STUDIO_ENGINE") or ENGINE)
 
 def vlsi_engine_available() -> bool:
     return RUST_BIN.is_file()
+
+
+def _opening(recipe: str, side: str, fluid: str) -> int:
+    """The number of the connection where a machine takes in or gives this fluid."""
+    return next((k for k, name in port_fluids(recipe, side).items() if name == fluid), 0)
 
 
 def _build_problem_spec(
@@ -163,19 +170,15 @@ def _build_problem_spec(
     for sp in dag.stages:
         m_ids = stage_machine_ids[sp.item_name]
         # Results (primary + byproducts)
-        fl_out_i = 0
-        for res_name, res_amt, res_type in sp.recipe.results:
+        for res_name, _, res_type in sp.recipe.results:
             net = _get_net(res_name, res_type)
-            net["rate_per_sec"] = max(net["rate_per_sec"], sp.crafts_per_sec_each * res_amt * sp.effective_productivity * sp.exact_machines)
+            net["rate_per_sec"] = max(net["rate_per_sec"], sp.crafts_per_sec_each * made_per_craft(sp.recipe, res_name, sp.effective_productivity) * sp.exact_machines)
             for mid in m_ids:
                 if mid not in net["src_machines"]:
                     net["src_machines"].append(mid)
                 if res_type == "fluid":
-                    net["src_fluid_port_idx"][str(mid)] = fl_out_i
-            if res_type == "fluid":
-                fl_out_i += 1
+                    net["src_fluid_port_idx"][str(mid)] = _opening(sp.recipe.name, "output", res_name)
         # Ingredients
-        fl_in_i = 0
         for ing_name, ing_amt, ing_type in sp.recipe.ingredients:
             net = _get_net(ing_name, ing_type)
             net["rate_per_sec"] += sp.crafts_per_sec_each * ing_amt * sp.exact_machines
@@ -183,9 +186,7 @@ def _build_problem_spec(
                 if mid not in net["dst_machines"]:
                     net["dst_machines"].append(mid)
                 if ing_type == "fluid":
-                    net["dst_fluid_port_idx"][str(mid)] = fl_in_i
-            if ing_type == "fluid":
-                fl_in_i += 1
+                    net["dst_fluid_port_idx"][str(mid)] = _opening(sp.recipe.name, "input", ing_name)
 
     # Convert dict keys to int-keyed JSON-compatible dicts (serde_json accepts string keys for HashMap<usize, usize>!)
     nets_json = list(nets_map.values())
@@ -234,7 +235,7 @@ def _apply_flow_check(v: BlueprintVariant) -> None:
     if entries:
         share, v.flow_problems = check_flow(v.entities, entries, allow_side_entry=True)  # 2-lane merges rely on it
         v.items_per_sec *= share
-    leaks = check_fluids(v.entities)
+    leaks = [*check_fluids(v.entities), *in_and_out(v.raw_inputs_per_sec, v.byproducts_per_sec, v.entities)]
     if leaks:
         v.flow_problems = [*v.flow_problems, *leaks]
         v.items_per_sec = 0.0

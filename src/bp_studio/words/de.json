@@ -27,5 +27,12 @@
   "belt": "Fließband",
   "fluid_in": "{f} kommt über ein Rohr am Ostrand herein, Feld {y} von oben",
   "fluid_in_south": "{f} kommt von Süden: ein unterirdisches Rohr unter Feld {x} von Westen"
+ },
+ "mall_blocks": {
+  "empty": "Die Liste enthält keine Produkte.",
+  "none": "Kein Produkt der Liste lässt sich herstellen: ",
+  "unknown": "unbekanntes Rezept",
+  "fluid": "braucht eine Flüssigkeit",
+  "machine": "braucht eine andere Maschine"
  }
 }

@@ -18,12 +18,12 @@
     </nav>
     <div class="ask" role="group" data-i18n-label="ask_lbl">
     <button class="btn product" type="button" data-i18n-title="find_hint" onclick="openDlg('dlgProduct')"><span id="selectedTargetBadge">Electronic Circuit</span></button>
-    <div class="rate"><input id="numRate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="8" data-i18n-label="target_rate" data-i18n-title="rate_hint"/><button id="btnUnit" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n-title="unit_hint"></button><div id="unitMenu" class="menu down" role="menu"></div></div>
+    <div class="rate"><input id="numRate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="8" data-i18n-label="target_rate" data-i18n-title="rate_hint"/><button id="btnUnit" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n-title="unit_hint"></button><div id="unitMenu" class="menu down" role="menu"></div><span id="rateNote" class="rate-note" role="status"></span></div>
     </div>
     <b id="lblRateMin" class="count rate-min"></b>
     <div class="seg" role="group" data-i18n-label="seg_lbl">
-    <button class="btn" type="button" onclick="openDlg('dlgInputs')"><span data-i18n="b_inputs">Surowce</span> <span id="stagePreviewBadge" class="count"></span></button>
-    <button data-i18n-title="saves_hint" class="btn" type="button" onclick="openDlg('dlgSaves')"><span data-i18n="b_saves">Zapisane</span> <span id="savesCount" class="count"></span></button>
+    <button class="btn" type="button" onclick="openDlg('dlgInputs')"><span data-i18n="b_inputs">Parameters</span> <span id="stagePreviewBadge" class="count"></span></button>
+    <button data-i18n-title="saves_hint" class="btn" type="button" onclick="openDlg('dlgSaves')"><span data-i18n="b_saves">Saved</span> <span id="savesCount" class="count"></span></button>
     </div>
     <div class="grow"></div>
     <button id="btnTips" class="btn icon tips-btn" type="button" onclick="openTips()" data-i18n-title="tips_title" data-i18n-label="tips_title"><svg class="bulb" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2V16h5v-.1c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg></button>
@@ -58,10 +58,10 @@
       <button id="findSaved" class="find-saved" type="button" hidden></button>
     </div>
     <div class="view">
-      <details class="layers"><summary class="btn" data-i18n="look">Wygląd</summary>
+      <details class="layers"><summary class="btn" data-i18n="look">Look</summary>
         <div>
-          <label class="tick"><input id="ovBeacon" type="checkbox"/> <span data-i18n="ov_beacon">Nadajniki</span></label>
-          <label class="tick"><input id="ovPower" type="checkbox"/> <span data-i18n="ov_power">Prąd</span></label>
+          <label class="tick"><input id="ovBeacon" type="checkbox"/> <span data-i18n="ov_beacon">Beacon range</span></label>
+          <label class="tick"><input id="ovPower" type="checkbox"/> <span data-i18n="ov_power">Power</span></label>
           <label class="tick"><input id="lkArrows" type="checkbox" checked/> <span data-i18n="lk_arrows"></span></label>
           <label class="tick"><input id="lkInserters" type="checkbox" checked/> <span data-i18n="lk_inserters"></span></label>
           <label class="tick"><input id="lkFluids" type="checkbox" checked/> <span data-i18n="lk_fluids"></span></label>
@@ -74,19 +74,23 @@
       </details>
       <button class="btn square" type="button" onclick="zoomCanvas(0.8)" data-i18n-label="b_zoom_out">−</button>
       <button class="btn square" type="button" onclick="zoomCanvas(1.25)" data-i18n-label="b_zoom_in">+</button>
-      <button id="btnFit" class="btn" type="button" data-i18n="btn_fit">Dopasuj</button>
+      <button id="btnFit" class="btn" type="button" data-i18n="btn_fit">Fit</button>
     </div>
   </main>
 
   <aside class="rail">
     <div id="resultHead" class="result-head hidden"></div>
     <div id="pathCards"><div class="rail-empty" data-i18n="rail_empty"></div></div>
+    <div id="notes" class="notes">
+      <div id="aquiloNote" class="planet-note" role="status"><div><p id="aquiloNoteText"></p></div></div>
+      <div id="copyNote" class="planet-note" role="status"><div><p id="copyNoteText"></p></div></div>
+    </div>
     <div id="railActions" class="rail-actions hidden">
-      <button class="btn" type="button" onclick="openDlg('dlgDetails')" data-i18n="b_details">Szczegóły</button>
-      <button id="btnSave" class="btn" type="button" data-i18n="b_save">Zapisz</button>
-      <button id="btnVerifyOracle" class="btn hidden" type="button" onclick="verifyInFactorioOracle()" data-i18n="btn_verify_oracle">Sprawdź w grze</button>
+      <button class="btn" type="button" onclick="openDlg('dlgDetails')" data-i18n="b_details">Details</button>
+      <button id="btnSave" class="btn" type="button" data-i18n="b_save">Save</button>
+      <button id="btnVerifyOracle" class="btn hidden" type="button" onclick="verifyInFactorioOracle()" data-i18n="btn_verify_oracle">Measure in Factorio</button>
       <div class="split">
-        <button id="btnCopyBp" class="btn soft" type="button" data-i18n="btn_copy_bp">Kopiuj blueprint</button>
+        <button id="btnCopyBp" class="btn soft" type="button" data-i18n="btn_copy_bp">Copy blueprint</button>
         <button id="btnCopyMore" class="btn soft" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n-label="copy_more"><svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 7l5-5 5 5"/></svg></button>
         <div id="copyMenu" class="menu" role="menu">
           <button type="button" role="menuitem" data-copy="string"><span data-i18n="cp_string"></span><small data-i18n="cp_string_d"></small></button>
@@ -104,10 +108,10 @@
     <span id="etaLbl" class="nums"></span>
     <div class="gauges" aria-hidden="true"><div class="gauge"><span id="cpuMini">CPU</span><div class="meter"><div data-bar="cpu"></div></div></div><div class="gauge"><span id="ramMini">RAM</span><div class="meter"><div data-bar="ram"></div></div></div></div>
     <button id="btnAlgo" class="btn" type="button" onclick="openDlg('dlgAlgo')"></button>
-    <button class="btn" type="button" onclick="toggleChart()"><span data-i18n="b_chart">Wykres</span><svg id="spark" class="spark hidden" viewBox="0 0 48 16" aria-hidden="true"><title></title><polyline/></svg></button>
+    <button class="btn" type="button" onclick="toggleChart()"><span data-i18n="b_chart">Chart</span><svg id="spark" class="spark hidden" viewBox="0 0 48 16" aria-hidden="true"><title></title><polyline/></svg></button>
   </footer>
 
-  <dialog id="dlgProduct" style="--w:760px"><div class="dlg-head"><h2 data-i18n="sec1"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgProduct" style="--w:760px"><div class="dlg-head"><h2 data-i18n="sec1"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
       <input id="txtRecipeSearch" type="text" data-i18n-placeholder="search_ph"/>
       <div id="catPills" class="chips"></div>
@@ -116,7 +120,7 @@
       <label class="field"><span><span data-i18n="target_rate"></span>: <output id="outRate" class="rate-now"></output></span><input id="rngRate" type="range" min="0" max="1000" step="1" value="442"/></label>
     </div></dialog>
 
-  <dialog id="dlgInputs" style="--w:1080px"><div class="dlg-head"><h2 data-i18n="sec2"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgInputs" style="--w:1080px"><div class="dlg-head"><h2 data-i18n="sec2"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body two">
       <section>
         <h3 data-i18n="sec_supply"></h3>
@@ -141,11 +145,13 @@
       </section>
       <section>
         <h3 data-i18n="sec_tech"></h3>
+        <button id="btnHave" class="btn" type="button" data-i18n="wl_have"></button>
         <div id="wrapGame" class="field hidden"><label for="selGameSave" data-i18n="gs_lbl"></label>
           <div class="bar-row nowrap"><select id="selGameSave"></select><button id="btnGameSave" class="btn" type="button"></button></div>
           <p id="gameNote" class="count" role="status"></p></div>
         <div class="field"><span data-i18n="set_lbl"></span><div id="gearSets" class="chips"></div><span id="gearNote" class="count"></span><span id="researchNote" class="count"></span></div>
         <label class="field"><span data-i18n="mod_preset"></span><select id="selModulePreset"></select></label>
+        <div id="qualityNote" class="planet-note quiet" role="status"><div><p data-i18n="quality_last"></p></div></div>
         <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="count" data-i18n="speed_note"></span></div>
         <div class="cols">
           <label class="field"><span data-i18n="mach_elec"></span><select id="selMachElec"></select></label>
@@ -164,6 +170,7 @@
             <option value="repeat" data-i18n="mod_repeat"></option>
           </select></label>
         </div>
+        <div id="machineNote" class="planet-note quiet" role="status"><div><p id="machineNoteText"></p></div></div>
         <form id="gearSave" class="bar-row"><input id="txtGearName" type="text" maxlength="24" data-i18n-placeholder="set_name" data-i18n-label="set_name"/><button class="btn" type="submit" data-i18n="set_save"></button></form>
         <label class="tick"><input id="chkSignposts" type="checkbox" checked/> <span data-i18n="icon_panels"></span></label>
         <label class="tick"><input id="chkWeaving" type="checkbox" checked/> <span data-i18n="belt_weaving"></span></label>
@@ -184,7 +191,7 @@
       </section>
     </div></dialog>
 
-  <dialog id="dlgTips" style="--w:880px"><div class="dlg-head"><h2 class="tips-h"><svg class="bulb" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2V16h5v-.1c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span data-i18n="tips_title"></span></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgTips" style="--w:880px"><div class="dlg-head"><h2 class="tips-h"><svg class="bulb" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2V16h5v-.1c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span data-i18n="tips_title"></span></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body tips-body">
       <nav id="tipsList" class="tips-list" role="tablist" aria-orientation="vertical"></nav>
       <article id="tipsShown" class="tips-shown" role="tabpanel" aria-live="polite"></article>
@@ -196,6 +203,14 @@
     <div class="dlg-body welcome-body">
       <h2 id="welcomeTitle" data-i18n="wl_title"></h2>
       <p data-i18n="wl_what"></p>
+      <div id="wlHave" class="wl-have" role="group" aria-labelledby="wlHaveTitle" tabindex="-1" hidden>
+        <h3 id="wlHaveTitle" data-i18n="wl_have"></h3>
+        <p id="wlReplaces" class="wl-replaces" data-i18n="wl_replaces" hidden></p>
+        <button class="btn" type="button" data-have="start"><b data-i18n="wl_start"></b><small data-i18n="wl_start_d"></small></button>
+        <button class="btn" type="button" data-have="mid"><b data-i18n="wl_mid"></b><small data-i18n="wl_mid_d"></small></button>
+        <button class="btn" type="button" data-have="late"><b data-i18n="wl_late"></b><small data-i18n="wl_late_d"></small></button>
+        <button class="btn" type="button" data-have="space"><b data-i18n="wl_space"></b><small data-i18n="wl_space_d"></small></button>
+      </div>
       <p data-i18n="wl_made"></p>
       <p data-i18n="wl_open"></p>
       <p class="welcome-fan" data-i18n="wl_fan"></p>
@@ -216,7 +231,7 @@
         <button id="btnIconsOk" class="btn primary" type="button" data-i18n="ic_ok"></button>
       </div>
     </div></dialog>
-  <dialog id="dlgOptions" style="--w:640px"><div class="dlg-head"><h2 data-i18n="b_options"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgOptions" style="--w:640px"><div class="dlg-head"><h2 data-i18n="b_options"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
       <h3 data-i18n="op_proof"></h3>
       <label class="tick"><input id="chkAutoOracle" type="checkbox" checked/> <span data-i18n="auto_oracle"></span></label>
@@ -243,7 +258,7 @@
       </div>
     </div></dialog>
 
-  <dialog id="dlgDetails" style="--w:1280px"><div class="dlg-head"><h2 data-i18n="b_details"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgDetails" style="--w:1280px"><div class="dlg-head"><h2 data-i18n="b_details"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
       <div class="kpis">
         <div><span data-i18n="kpi_dim"></span><b id="kpiDim">—</b></div><div><span data-i18n="kpi_rate"></span><b id="kpiRate">—</b></div>
@@ -258,14 +273,14 @@
         <button class="tab-btn" type="button" onclick="openTab('tabBp', this)" data-i18n="tab_bp"></button>
       </div>
       <div id="tabGraph" class="tab-page"><div id="graphBox" class="scroll-x"></div><p class="score-note" data-i18n="g_hint"></p></div>
-      <div id="tabStages" class="tab-page hidden"><div id="busSummary" class="score-note"></div>
+      <div id="tabStages" class="tab-page hidden"><div id="busSummary" class="score-note"></div><p id="stagesNote" class="score-note hidden" data-i18n="stages_measured"></p>
         <div class="scroll-x"><table><thead><tr><th>#</th><th data-i18n="th_rec"></th><th data-i18n="th_bld"></th><th data-i18n="th_req"></th><th data-i18n="th_act"></th><th data-i18n="th_mach"></th><th data-i18n="th_belt"></th><th data-i18n="th_ins"></th><th data-i18n="th_pwr"></th></tr></thead><tbody id="stagesTbody"></tbody></table></div></div>
       <div id="tabAi" class="tab-page hidden"><div id="scoreBox"></div><div id="aiDiagList"></div><div id="auditList"></div></div>
       <div id="tabBp" class="tab-page hidden"><textarea id="txtBlueprint" readonly data-i18n-placeholder="bp_ph"></textarea>
         <button id="btnCopyBook" class="btn" type="button" data-i18n="btn_copy_book"></button></div>
     </div></dialog>
 
-  <dialog id="dlgSaves" style="--w:900px"><div class="dlg-head"><h2 data-i18n="b_saves"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgSaves" style="--w:900px"><div class="dlg-head"><h2 data-i18n="b_saves"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
       <div class="save-bar">
         <input id="txtSaveSearch" type="text" data-i18n-placeholder="sv_search" data-i18n-label="sv_search"/>
@@ -284,12 +299,12 @@
     </div></dialog>
 
 
-  <dialog id="dlgAlgo" style="--w:900px"><div class="dlg-head"><h2 data-i18n="algorithms"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgAlgo" style="--w:900px"><div class="dlg-head"><h2 data-i18n="algorithms"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body"><div id="flow" class="flow"></div><div id="flowNow" class="flow-now" aria-live="polite"><b></b><p></p><small></small></div>
       <details class="flow-more"><summary data-i18n="flow_details"></summary><ol id="route" class="route"></ol></details>
       <details><summary data-i18n="when_algos"></summary><div id="algoList" class="field"></div><span class="count" id="algoRule"></span></details></div></dialog>
 
-  <dialog id="dlgChart" style="--w:960px"><div class="dlg-head"><h2 data-i18n="chart_title"></h2><button class="btn" type="button" data-close data-i18n="b_close">Zamknij</button></div>
+  <dialog id="dlgChart" style="--w:960px"><div class="dlg-head"><h2 data-i18n="chart_title"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
     <div class="dlg-body">
       <div class="bar-row">
         <div class="grow"></div>
@@ -408,6 +423,56 @@
     </footer>
   </section>
 
+  <section id="ownView" class="mall own hidden" data-i18n-label="md_own">
+    <div class="own-body">
+      <aside class="ml-side">
+        <label class="ow-field"><span data-i18n="ow_text"></span><textarea id="owText" rows="4" spellcheck="false" autocomplete="off" data-i18n-placeholder="ow_text_ph"></textarea></label>
+        <label id="owBookBox" class="ow-field ow-fold folded"><span data-i18n="ow_book"></span><select id="owBook"></select></label>
+        <div id="owAskBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="ow_ask"></span><div id="owAsk" class="ow-ask"></div></div>
+        <button id="owRead" class="btn" type="button" data-i18n="ow_read"></button>
+        <div id="owResult" class="ow-result hidden">
+          <h3 id="owWhat" class="ml-name"></h3>
+          <ul id="owAlso" class="ow-list ow-also"></ul>
+          <label id="owProductBox" class="ow-field ow-fold folded"><span data-i18n="ow_product"></span><select id="owProduct"></select></label>
+          <div id="owKpis" class="ml-kpis"></div>
+          <p id="owLimit" class="ow-limit"></p>
+          <ul id="owNotes" class="ow-notes"></ul>
+          <h4 data-i18n="ow_goal"></h4>
+          <div id="owGoal" class="chips" role="group">
+            <button class="om-btn" type="button" data-goal="smaller" data-i18n="ow_smaller"></button>
+            <button class="om-btn" type="button" data-goal="faster" data-i18n="ow_faster"></button>
+          </div>
+          <p id="owGoalWhat" class="ml-muted"></p>
+          <label id="owTimeBox" class="ow-field ow-fold"><span data-i18n="ow_time"></span><select id="owTime"><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option></select></label>
+          <div id="owMoreBox" class="ow-more ow-fold ow-tall"><label class="ow-field"><span data-i18n="ow_top"></span><select id="owBelt"><option value="" data-i18n="ow_keep_belts"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option><option value="turbo-transport-belt"></option></select></label>
+            <label class="ow-field"><span data-i18n="ow_top_arm"></span><select id="owArm"><option value="" data-i18n="ow_keep_arms"></option><option value="fast-inserter"></option><option value="bulk-inserter"></option><option value="stack-inserter"></option></select></label>
+            <label class="ow-field"><span data-i18n="ow_top_machine"></span><select id="owMachine"><option value="" data-i18n="ow_keep_machines"></option><option value="assembling-machine-2"></option><option value="assembling-machine-3"></option></select></label>
+            <label class="ow-field"><span data-i18n="ow_mods"></span><select id="owMods"><option value="0" data-i18n="ow_keep_mods"></option><option value="1"></option><option value="2"></option><option value="3"></option></select></label>
+            <label class="ow-check"><input id="owBeacons" type="checkbox"><span data-i18n="ow_beacons"></span></label>
+            <label class="ow-check"><input id="owSwap" type="checkbox"><span data-i18n="ow_swap"></span></label></div>
+          <button id="owGo" class="btn primary" type="button" data-i18n="ow_go"></button>
+          <p id="owSaid" class="ow-said" role="status"></p>
+          <div id="owChangesBox" class="ow-fold ow-tall folded"><h4 data-i18n="ow_changes"></h4><ul id="owChanges" class="ow-list"></ul></div>
+          <button id="owCopy" class="btn soft hidden" type="button" data-i18n="ow_copy"></button>
+          <h4 data-i18n="ow_stages"></h4><ul id="owStages" class="ow-list"></ul>
+          <h4 data-i18n="ow_needs"></h4><ul id="owNeeds" class="ow-list"></ul>
+          <details id="owWays" class="ow-ways"><summary data-i18n="ow_ways"></summary><div class="ow-ways-in"><p class="ml-muted" data-i18n="ow_ways_d"></p><ul id="owWaysList" class="ow-list"></ul><button id="owWaysAuto" class="btn soft hidden" type="button" data-i18n="ow_ways_auto"></button></div></details>
+        </div>
+      </aside>
+      <div class="ow-right">
+        <div id="owSwitch" class="chips ow-switch folded" role="group"><button class="om-btn" type="button" data-show="before" data-i18n="ow_before"></button><button class="om-btn" type="button" data-show="after" data-i18n="ow_after"></button></div>
+        <p id="owEmpty" class="ow-empty" data-i18n="ow_empty"></p>
+        <div id="owStageSlot" class="ml-stage" role="img" data-i18n-label="ow_drawing"></div>
+      </div>
+    </div>
+    <footer class="mall-foot">
+      <span id="owStatus" class="ml-muted" role="status"></span>
+      <div id="owBar" class="ml-progress ow-bar-run" aria-hidden="true"><i></i></div>
+      <div class="grow"></div>
+      <button id="owStop" class="btn stop hidden" type="button" data-i18n="ow_stop"></button>
+    </footer>
+  </section>
+
   <div id="modePick" class="mode-pick hidden" role="dialog" aria-modal="true" data-i18n-label="md_title">
     <div class="mode-box">
       <h2 data-i18n="md_title"></h2>
@@ -418,6 +483,9 @@
         <button class="mode-card" type="button" data-mode="mall">
           <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22h40M4 26h40"/><rect x="5" y="8" width="9" height="9" rx="1.5"/><rect x="19" y="8" width="9" height="9" rx="1.5"/><rect x="33" y="8" width="9" height="9" rx="1.5"/><rect x="5" y="31" width="9" height="9" rx="1.5"/><rect x="19" y="31" width="9" height="9" rx="1.5"/><rect x="33" y="31" width="9" height="9" rx="1.5"/></svg>
           <b data-i18n="md_mall"></b><span data-i18n="md_mall_d"></span></button>
+        <button class="mode-card" type="button" data-mode="own">
+          <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="38" height="38" rx="3" stroke-dasharray="4 5"/><rect x="5" y="17" width="26" height="26" rx="3"/><path d="M42 6L33 15M33 8v7h7"/></svg>
+          <b data-i18n="md_own"></b><span data-i18n="md_own_d"></span></button>
       </div>
     </div>
   </div>
@@ -428,14 +496,16 @@
      still show the page from its memory) it waits for the app; on GitHub Pages (BP_HELPER names the app) it asks the reader
      to start the helper, then loads the page with the helper's settings. It runs before every other script, so it works
      even when they fail; the English words stand here too, in case the language files are missing. -->
+<div id="saveWarn" class="save-warn" role="alert"><span></span><button class="btn" type="button" onclick="closeSaveWarn()" data-i18n="b_close">Close</button></div>
+<div id="haveUndo" class="save-warn have-undo" role="status"><span></span><button class="btn soft" type="button" onclick="undoHave()" data-i18n="wl_undo">Undo</button><button class="btn" type="button" onclick="dropUndo()" data-i18n="b_close">Close</button></div>
 <div id="offline" class="offline" role="alertdialog" aria-modal="true" aria-labelledby="offlineTitle" hidden>
   <div class="offline-box">
     <b id="offlineTitle" class="app-only" data-i18n="off_title">The Blueprint Studio server is not running</b>
     <p class="app-only" data-i18n="off_why">The page has no connection to the program, for example after a restart of the computer. What you see is an old copy of the page from the browser's memory.</p>
-    <p class="app-only" data-i18n="off_how">Start the server with the command bp-studio (see the README). The page connects on its own when the server is back.</p>
+    <p class="app-only" data-i18n="off_how">Start the server with the command bp-studio (see the README). The page connects by itself when the server is back.</p>
     <b class="web-only" data-i18n="off_web_title">Start the Blueprint Studio helper</b>
     <p class="web-only" data-i18n="off_web_why">This page designs blueprints on your own computer: a small helper program does the work and tests the layouts in your copy of Factorio. Nothing is sent anywhere else.</p>
-    <p class="web-only" data-i18n="off_web_how">Download the helper and start it. If the browser asks whether this page may reach apps on this device, allow it. The page connects on its own.</p>
+    <p class="web-only" data-i18n="off_web_how">Download the helper and start it. If the browser asks whether this page may reach apps on this device, allow it. The page connects by itself.</p>
     <p class="web-only off-old" data-i18n="off_web_old" hidden>Your helper is an older version than this page. Download the new one; until then some things may not work.</p>
     <span class="web-only off-act"><a class="btn primary" href="https://github.com/Mopigcraft/Blueprint-Studio/releases/latest" target="_blank" rel="noopener" data-i18n="off_web_get">Download the helper</a><button id="offGo" class="btn" type="button" data-i18n="off_web_go" hidden>Continue anyway</button></span>
     <span class="offline-wait"><i aria-hidden="true"></i><span data-i18n="off_wait">Checking every 2 seconds…</span></span>
@@ -515,6 +585,7 @@ if (API) {
 <script src="/static/canvas.js?v=__V__"></script>
 <script src="/static/app.js?v=__V__"></script>
 <script src="/static/mall.js?v=__V__"></script>
+<script src="/static/own.js?v=__V__"></script>
 <script src="/static/find.js?v=__V__"></script>
 <script src="/static/tips.js?v=__V__"></script>
 <script src="/static/flow.js?v=__V__"></script>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 
 import pytest
 
@@ -10,6 +11,7 @@ from bp_studio.catalog import MACHINES, POLES
 from bp_studio.mall import PRESETS, MallProduct, MallRequest, build, uses, verify
 from bp_studio.mall_blocks import BELT_Y, NoLayout, lay_out
 from bp_studio.oracle import oracle_available
+from mall_trace import starving
 
 EVERYTHING = [n for k in ("belts", "inserters", "power", "fluids", "production", "chests", "trains", "circuits", "military", "robots", "modules")
               for n in PRESETS[k]]
@@ -104,7 +106,7 @@ def test_a_slow_machine_with_a_helper_sets_the_time() -> None:
     big = build(_req(EVERYTHING))
     turret = next(m for m in big["machines"] if m["recipe"] == "flamethrower-turret")
     assert any(m["helper"] and m["recipe"] == "engine-unit" for m in big["machines"]), "the engines come from a helper"
-    assert turret and big["fill_minutes"] >= 65  # measured: the last chest full after 73.7 minutes
+    assert turret and abs(big["fill_minutes"] / 73.7 - 1) <= 0.2  # measured: the last chest full after 73.7 minutes
 
 
 @pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
@@ -310,3 +312,154 @@ def test_a_short_time_target_brings_the_plates_faster_on_a_taller_bus() -> None:
     assert fast["pace"] and fast["pace"]["planned"] < fast["pace"]["asked"]
     assert fast["height"] > slow["height"] and fast["fill_minutes"] < slow["fill_minutes"] - 5
     assert not fast["moved_to_chest"]
+
+
+ORDINARY = ["transport-belt", "underground-belt", "splitter", "inserter", "long-handed-inserter", "fast-inserter",
+            "assembling-machine-1", "assembling-machine-2", "small-electric-pole", "medium-electric-pole", "pipe", "pipe-to-ground"]
+
+
+def _lists_to_follow() -> list[list[str]]:
+    rng = random.Random(2026)
+    every = sorted({n for names in PRESETS.values() for n in names})
+    return [["small-lamp", "power-switch"], ORDINARY, *PRESETS.values(), *(rng.sample(every, rng.randint(6, 15)) for _ in range(40))]
+
+
+def test_no_machine_of_a_mall_waits_for_an_empty_lane() -> None:
+    """A part made in the mall got two lanes but one machine: the second lane stayed empty and whoever took from it stood
+    still (the lamp never got cable: 4 of the 13 ready lists)."""
+    bad = {}
+    for names in _lists_to_follow():
+        built = build(_req(names, search_sec=0))
+        if idle := starving(built):
+            bad[tuple(names)] = idle
+    assert not bad, (len(bad), list(bad.items())[:3])
+
+
+def test_the_lubricant_pipe_of_one_express_product_does_not_stand_on_itself() -> None:
+    """With nothing under the lubricant pipe (express belts alone), both ends of its way south went on one tile."""
+    for name in ("express-transport-belt", "express-splitter"):
+        lay = lay_out(_req([name], search_sec=0))
+        tiles = [t for e in lay["entities"] for t in _tiles(e)]
+        assert len(tiles) == len(set(tiles)), name
+
+
+def test_a_list_nothing_can_be_made_of_says_why() -> None:
+    """The page showed "min() iterable argument is empty"."""
+    with pytest.raises(ValueError, match="Express Transport Belt.*needs another machine"):
+        build(_req(["express-transport-belt"], machine="assembling-machine-1"))
+    with pytest.raises(ValueError, match="nie ma żadnego produktu"):
+        build(_req([], lang="pl"))
+
+
+@pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
+def test_an_ordinary_list_fills_every_chest_in_the_game() -> None:
+    """12 everyday products: the two assembler chests stayed empty, no gears on the lane they took from."""
+    req = _req(ORDINARY)
+    res = verify(build(req), req.fill_minutes)
+    assert res["ok"] and res["all_full_min"] is not None, [m for m in res["machines"] if m["full_min"] is None and not m["head"]]
+
+
+def test_a_game_that_does_not_end_is_answered_in_words(monkeypatch) -> None:
+    """After 900 s the page showed a bare "500 Internal Server Error"."""
+    import subprocess
+
+    from bp_studio import rival_measure
+
+    def never(*_a, **_kw):
+        raise subprocess.TimeoutExpired("factorio", 900)
+
+    monkeypatch.setattr(rival_measure, "measure", never)
+    out = build(_req(PRESETS["circuits"], search_sec=0))
+    assert verify(out) == {"ok": False, "error": "timeout", "machines": []}
+
+
+def test_the_result_says_what_robots_bring_and_why() -> None:
+    """Steel used by two products, and a part marked "made here" that its maker's chest cannot hand over, came by robots
+    without a word (verify-mall P1)."""
+    names = ["steel-furnace", "assembling-machine-1", "assembling-machine-2"]
+    out = build(_req(names, search_sec=0, sources={"assembling-machine-1": "made"}))
+    got = {r["item"]: r for r in out["by_robots"]}
+    assert set(got) == set(out["chest_items"])
+    assert got["steel-plate"]["why"] == "few" and got["steel-plate"]["used"] == 2
+    assert got["steel-plate"]["for"] and set(got["steel-plate"]["for"]) <= set(names)
+
+
+def test_the_result_says_how_much_to_bring_each_second() -> None:
+    out = build(_req(PRESETS["early"], search_sec=0))
+    bring = {(b["item"], b["by"]): b["per_sec"] for b in out["bring"]}
+    lanes = sum(1 for belt in out["bus"] for item, made in zip(belt["lanes"], belt["made"]) if item == "iron-plate" and not made)
+    assert 0 < bring[("iron-plate", "belt")] <= lanes * 7.5  # never more than the lanes of yellow belts carry
+    assert not any(item == "iron-gear-wheel" for item, _by in bring)  # made in the mall: nothing to bring
+    wet = build(_req(["express-transport-belt"], search_sec=0))
+    assert {b["item"]: b["per_sec"] for b in wet["bring"] if b["by"] == "pipe"} == {"lubricant": 30.0}  # 20 in 0.5 s at speed 0.75
+
+
+def test_the_time_shown_is_near_what_the_game_measures() -> None:
+    """The page said 17.6 minutes where the game took 7.5, and 17.5 where it took 38 (verify-mall P4). The measured
+    times are of 2026-12-24, the last chest full."""
+    for names, game in ((PRESETS["early"], 19.3), (PRESETS["circuits"], 4.4), (PRESETS["power"], 38.1)):
+        out = build(_req(list(names), search_sec=0))
+        assert abs(out["fill_minutes"] / game - 1) <= 0.3, (out["fill_minutes"], game)
+
+
+def test_a_part_that_cannot_have_a_machine_for_every_lane_gives_up_a_lane_not_the_blocks() -> None:
+    """A machine forced for every lane did not fit, and the list fell to the long strip without a word
+    (verify-naprawa-2): 8 products, own sources, 120 minutes to fill a chest."""
+    names = ["cryogenic-plant", "space-platform-starter-pack", "speed-module-2", "personal-laser-defense-equipment",
+             "rail-ramp", "heat-exchanger", "small-lamp", "landing-pad-unloading-bay"]
+    src = {"copper-cable": "made", "electric-engine-unit": "made", "iron-plate": "belt", "lithium-plate": "belt",
+           "low-density-structure": "belt", "rail": "belt", "refined-concrete": "made", "speed-module": "made",
+           "superconductor": "belt"}
+    out = build(_req(names, sources=src, fill_minutes=120.0, search_sec=0))
+    assert out["layout"] == "blocks" and not out.get("fell_back")
+    assert starving(out) == []
+
+
+def test_the_long_strip_taken_for_blocks_says_so_and_leaves_out_what_needs_lubricant(monkeypatch) -> None:
+    """The fallback built express belts without lubricant and nobody was told."""
+    from bp_studio import mall_blocks
+
+    def never(*_a, **_kw):
+        raise NoLayout("no column works")
+
+    monkeypatch.setattr(mall_blocks, "lay_out", never)
+    out = build(_req(["transport-belt", "express-transport-belt", "inserter"], search_sec=0, target_minutes=0))
+    assert out["layout"] == "strip" and out["fell_back"] is True
+    assert out["problems"] == {"express-transport-belt": "fluid"}
+    assert not build(_req(["transport-belt"], layout="strip")).get("fell_back")
+
+
+def _game(monkeypatch, built, of):
+    """The test in the game without the game: `of(machine) -> (crafts made, what it waits for)`; returns the game ticks asked."""
+    from bp_studio import rival_measure
+
+    asked = {}
+
+    def measure(items, warmup, measure_ticks, **kwargs):
+        asked["ticks"] = warmup + measure_ticks
+        seen = []
+        for piece in built["segments"]:
+            for m in piece["machines"]:
+                made, short = of(m)
+                seen.append({"x": m["x"] + 1, "y": m["y"] + 1, "made": made, "short": {s: 1 for s in short}})
+        return {"ok": True, "results": [{"machines": seen}]}
+
+    monkeypatch.setattr(rival_measure, "measure", measure)
+    return asked
+
+
+def test_the_verdict_follows_the_chests_and_the_game_time_said_is_the_one_used(monkeypatch):
+    req = MallRequest(products=[MallProduct(recipe="space-platform-starter-pack"), MallProduct(recipe="transport-belt"), MallProduct(recipe="inserter")],
+                      fill_minutes=40, search_sec=0)
+    built = build(req)
+    product = lambda m: not m["head"] and not m["helper"]  # noqa: E731
+    # spare part machines that made nothing and a chest of one slot with its one pack: all is well
+    asked = _game(monkeypatch, built, lambda m: (0, ["iron-plate"]) if not product(m) else
+                  (1 if m["recipe"] == "space-platform-starter-pack" else 1000, []))
+    res = verify(built, req.fill_minutes)
+    assert res["ok"], [m for m in res["machines"] if not m["ok"]]
+    assert asked["ticks"] == int(built["test_minutes"] * 3600)
+    # a product that starves while its chest is not full still counts
+    _game(monkeypatch, built, lambda m: (5, ["iron-plate"]) if m["recipe"] == "inserter" and product(m) else (1000, []))
+    res = verify(built, req.fill_minutes)
+    assert not res["ok"] and [m["recipe"] for m in res["machines"] if product(m) and not m["ok"]] == ["inserter"]

@@ -35,6 +35,8 @@ pub struct Spec {
     exits: Vec<ExitIn>,
     #[serde(default)]
     nets: Vec<NetIn>,
+    #[serde(default)]
+    chests: Vec<ChestIn>,
     product: String,
     /// also say what flowed over every belt tile
     #[serde(default)]
@@ -56,13 +58,23 @@ pub struct Spec {
 #[derive(Deserialize)]
 struct FuelIn { item: String, each: f64 }
 #[derive(Deserialize)]
-struct MachineIn { x: i32, y: i32, w: i32, h: i32, speed: f64, energy: f64, prod: f64, needs: Vec<(String, f64)>, makes: Vec<(String, f64)>, #[serde(default)] drinks: Vec<(Vec<usize>, f64)>, #[serde(default)] pours: Vec<(Vec<usize>, f64)>, gives: Option<f64>, #[serde(default)] fuel: Option<FuelIn> }
+struct MachineIn { x: i32, y: i32, w: i32, h: i32, speed: f64, energy: f64, prod: f64, needs: Vec<(String, f64)>, makes: Vec<(String, f64)>, #[serde(default)] drinks: Vec<(Vec<usize>, f64)>, #[serde(default)] pours: Vec<(Vec<usize>, f64)>,
+    /// how much of each of `pours` the bonus of productivity does not give: a fluid that only went through
+    #[serde(default)] back: Vec<f64>, gives: Option<f64>, #[serde(default)] fuel: Option<FuelIn> }
+/// A chest. `holds` is always there (robots or the player fill it), `wants` comes from the chests that offer the thing,
+/// and with `away` robots carry off everything that is not in `keep`: an exit.
+#[derive(Deserialize)]
+struct ChestIn { x: i32, y: i32, slots: u32, #[serde(default)] holds: Vec<(String, u32)>, #[serde(default)] wants: Vec<(String, u32)>,
+    #[serde(default)] offers: Vec<String>, #[serde(default)] away: bool, #[serde(default)] keep: Vec<String> }
 #[derive(Deserialize)]
 struct NetIn { volume: f64, source: bool, sink: bool }
 #[derive(Deserialize)]
 struct ArmIn { x: i32, y: i32, dir: usize, reach: i32, turn: f64, stretch: f64, hand: u32, stack: u32, full: bool, #[serde(default)] filters: Vec<String> }
 #[derive(Deserialize)]
-struct BeltIn { x: i32, y: i32, w: i32, h: i32, dir: usize, kind: String, enter: bool, speed: i32, span: i32, name: String }
+struct BeltIn { x: i32, y: i32, w: i32, h: i32, dir: usize, kind: String, enter: bool, speed: i32, span: i32, name: String,
+    /// splitters: the side taken from first and the side given to first (0: the tile further north or west), and the thing
+    /// that goes to that second side only, everything else to the other one
+    #[serde(default)] prio_in: Option<usize>, #[serde(default)] prio_out: Option<usize>, #[serde(default)] filter: Option<String> }
 #[derive(Deserialize)]
 struct FeedIn { x: i32, y: i32, item: String, lane: usize }
 #[derive(Deserialize)]
@@ -82,6 +94,15 @@ pub struct Report {
     moved: Vec<f64>,
     /// with `trace`: x, y, things a second on the left and the right lane, and what lies on both at the end
     flow: Vec<(i32, i32, f64, f64, Vec<String>, Vec<String>)>,
+    /// with `trace`: x, y, lane, thing and how many a second of it left that lane
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tally: Vec<(i32, i32, usize, String, f64)>,
+    /// with `trace`: the things every machine that stands at the end still waits for
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    lacks: Vec<Vec<String>>,
+    /// something in the layout the simulator cannot say: the numbers above are not to be trusted
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<&'static str>,
     /// the same once more after a standstill
     #[serde(skip_serializing_if = "Option::is_none")]
     after: Option<After>,
@@ -95,6 +116,12 @@ struct Thing { at: i32, item: Item, n: u32, id: u32, moved: i32, dies: f64 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Next { End, /** true: the product leaves here */ Out(bool), Lane(usize, i32), Split(usize) }
+
+/// One lane of a splitter: where its two halves lead, and whose turn it is. `lanes`: that lane of both halves, which are
+/// served in turn, so that two full belts that share one way out each get half of it.
+struct Split { ways: [Next; 2], out: usize, lanes: [usize; 2], into: usize, prio_in: Option<usize>, prio_out: Option<usize>, filter: Option<Item>,
+    /// while measuring: which ways got something, the first thing that went through, and whether there were more kinds
+    gave: [bool; 2], kind: Option<Item>, mixed: bool }
 
 struct Lane { passed: u64, len: i32, speed: i32, next: Next, things: VecDeque<Thing> }
 
@@ -113,7 +140,7 @@ impl Lane {
 struct Net { volume: f64, has: f64, source: bool, sink: bool }
 
 /// A fluid a machine drinks or pours: the pipes it hangs on, how much for one craft, and what is in the machine.
-struct Tank { nets: Vec<usize>, amount: f64, has: f64 }
+struct Tank { nets: Vec<usize>, amount: f64, back: f64, has: f64 }
 
 /// What a machine burns: how much of one piece goes in a tick of work, how many wait, and what is left of the one that burns.
 struct Fuel { item: Item, each: f64, n: u32, dies: f64, left: f64 }
@@ -126,7 +153,29 @@ struct Rot { have: Vec<f64>, made: Vec<f64>, stuck: Vec<u32>, waste: u32, burnt:
 struct Machine { rot: Rot, fuel: Option<Fuel>, drinks: Vec<Tank>, pours: Vec<Tank>, ticks: f64, prod: f64, needs: Vec<(Item, u32)>, makes: Vec<(Item, f64)>, room: Vec<f64>, have: Vec<u32>, made: Vec<f64>, limit: u32, left: f64, busy: bool, bonus: f64, crafts: f64, worked: u32 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum End { Nothing, Machine(usize), Belt([usize; 2]) }
+enum End { Nothing, Machine(usize), Belt([usize; 2]), Chest(usize) }
+
+struct Heap { item: Item, n: u32, dies: f64 }
+/// `wants`: thing, how many it asks for, and the chests it may come from.
+struct Chest { slots: u32, has: Vec<Heap>, holds: Vec<(Item, u32)>, wants: Vec<(Item, u32, Vec<usize>)>, away: bool, keep: Vec<Item> }
+
+impl Chest {
+    fn count(&self, item: Item) -> u32 { self.has.iter().find(|h| h.item == item).map_or(0, |h| h.n) }
+    /// Does a robot carry this off?
+    fn leaves(&self, item: Item) -> bool { self.away && !self.keep.contains(&item) }
+    /// How many more of this fit in its slots. What robots carry off takes no room.
+    fn room(&self, item: Item, stack: &[u32]) -> u32 {
+        if self.leaves(item) { return u32::MAX }
+        let used: u32 = self.has.iter().filter(|h| h.item != item).map(|h| h.n.div_ceil(stack[h.item as usize])).sum();
+        (self.slots.saturating_sub(used) as u64 * stack[item as usize] as u64).min(u32::MAX as u64).saturating_sub(self.count(item) as u64) as u32
+    }
+    fn add(&mut self, item: Item, n: u32, dies: f64) {
+        match self.has.iter_mut().find(|h| h.item == item) {
+            Some(h) => { h.dies = mean(h.n as f64, h.dies, n as f64, dies); h.n += n }
+            None => self.has.push(Heap { item, n, dies }),
+        }
+    }
+}
 #[derive(Clone, Copy, PartialEq)]
 enum Phase { Take, Give }
 struct Arm {
@@ -139,6 +188,8 @@ struct Arm {
     bend: Option<[f64; 2]>,
     /// the part of that tile that is above the ground
     open: (i32, i32),
+    /// the lanes of the second half of a splitter's tile
+    beyond: Option<[usize; 2]>,
     chased: Option<u32>,
     filters: Vec<Item>, dies: f64,
 }
@@ -149,14 +200,15 @@ fn mean(have: f64, dies: f64, n: f64, other: f64) -> f64 {
 }
 
 impl Machine {
-    /// A craft is over: `times` its products, as far spoiled as the ingredients were on the whole.
-    fn finish(&mut self, times: f64, now: f64, life: &[f64]) {
+    /// A craft is over (`done`), or the bonus is full (`extra`), or both: its products, as far spoiled as the ingredients were on the whole.
+    fn finish(&mut self, done: bool, extra: bool, now: f64, life: &[f64]) {
+        let times = done as u32 as f64 + extra as u32 as f64;
         for (k, (i, a)) in self.makes.iter().enumerate() {
             let life = life[*i as usize];
             if life.is_finite() { self.rot.made[k] = mean(self.made[k], self.rot.made[k], a * times, now + life * (1.0 - self.rot.part)) }
             self.made[k] += a * times;
         }
-        for t in &mut self.pours { t.has += t.amount * times }
+        for t in &mut self.pours { t.has += t.amount * times - if extra { t.back } else { 0.0 } }
     }
     /// How far the ingredients of the next craft are spoiled, 0 to 1.
     fn age(&self, now: f64, life: &[f64]) -> f64 {
@@ -167,7 +219,7 @@ impl Machine {
         }
         if n > 0.0 { (sum / n).clamp(0.0, 1.0) } else { 0.0 }
     }
-    fn empty(&self) -> bool { self.made.iter().any(|n| *n < 1.0) }
+    fn empty(&self) -> bool { self.made.is_empty() || self.made.iter().any(|n| *n < 1.0) }
     fn spoil(&mut self, now: f64) {
         for k in 0..self.made.len() {
             if self.rot.made[k] <= now && self.made[k] >= 1.0 {
@@ -177,7 +229,8 @@ impl Machine {
         }
         for k in 0..self.have.len() {
             if self.rot.have[k] <= now && self.have[k] > 0 { self.rot.stuck[k] += self.have[k]; self.have[k] = 0 }
-            if self.rot.stuck[k] > 0 && self.empty() { self.rot.waste += self.rot.stuck[k]; self.rot.stuck[k] = 0 }
+            // with a fluid as its only product there is no slot to wait for: the game puts it aside, where arms find it
+            if self.rot.stuck[k] > 0 && self.empty() { *(if self.made.is_empty() { &mut self.rot.burnt } else { &mut self.rot.waste }) += self.rot.stuck[k]; self.rot.stuck[k] = 0 }
         }
         if let Some(f) = &mut self.fuel { if f.dies <= now && f.n > 0 { self.rot.burnt += f.n; f.n = 0 } }
     }
@@ -236,7 +289,7 @@ pub fn run(spec: &Spec, rules: &Rules) -> Report {
     World::new(spec, rules).go(spec)
 }
 
-struct World<'a> { lanes: Vec<Lane>, order: Vec<usize>, machines: Vec<Machine>, nets: Vec<Net>, names: Vec<String>, arms: Vec<Arm>, feeds: Vec<(usize, Item)>, splits: Vec<([Next; 2], bool)>, out: HashMap<Item, u64>, counting: bool, now: f64, shut: bool, rots: bool, life: Vec<f64>, waste: Item, new_id: u32, rules: &'a Rules }
+struct World<'a> { turns: Vec<usize>, shares: Vec<bool>, chests: Vec<Chest>, stack: Vec<u32>, product: Item, lanes: Vec<Lane>, order: Vec<usize>, machines: Vec<Machine>, nets: Vec<Net>, names: Vec<String>, arms: Vec<Arm>, feeds: Vec<(usize, Item)>, splits: Vec<Split>, tally: HashMap<(usize, Item), u64>, trace: bool, out: HashMap<Item, u64>, counting: bool, now: f64, shut: bool, rots: bool, life: Vec<f64>, waste: Item, new_id: u32, rules: &'a Rules }
 
 impl<'a> World<'a> {
     fn new(spec: &Spec, rules: &'a Rules) -> Self {
@@ -274,7 +327,7 @@ impl<'a> World<'a> {
         for f in &spec.feeds { if let Some(&t) = tile.get(&(f.x, f.y)) { if f.lane == 0 { behind[t] = true } } }
         let curve = |n: usize| belt(n).kind == "belt" && !behind[n] && beside[n] == 1;
         let mut lanes: Vec<Lane> = vec![];
-        let mut splits = vec![];
+        let mut splits: Vec<Split> = vec![];
         for t in 0..tiles.len() {
             let e = belt(t);
             for lane in 0..2usize {
@@ -306,15 +359,33 @@ impl<'a> World<'a> {
                     let other = tile[&(e.x + (tiles[t].0 .0 == e.x) as i32 * (e.w - 1), e.y + (tiles[t].0 .1 == e.y) as i32 * (e.h - 1))];
                     let (a, b) = (t.min(other), t.max(other));
                     // both halves share one switch for every lane
-                    if t == a { splits.push(([way(a), way(b)], false)); next = Next::Split(splits.len() - 1) }
+                    if t == a {
+                        let filter = e.filter.as_deref().map(&mut id);
+                        splits.push(Split { ways: [way(a), way(b)], out: 0, lanes: [2 * a + lane, 2 * b + lane], into: 0, prio_in: e.prio_in, prio_out: e.prio_out, filter, gave: [false; 2], kind: None, mixed: false });
+                        next = Next::Split(splits.len() - 1)
+                    }
                     else { next = match lanes[2 * a + lane].next { Next::Split(s) => Next::Split(s), n => n } }
                 }
                 lanes.push(Lane { passed: 0, len, speed: e.speed, next, things: VecDeque::new() });
             }
         }
+        // A splitter changes sides in the middle of its tile: the second half of the tile is a lane of its own, so that an
+        // arm finds things on a side that nothing comes in on
+        let mut beyond: HashMap<usize, [usize; 2]> = HashMap::new();
+        for t in (0..tiles.len()).filter(|&t| belt(t).kind == "splitter") {
+            for lane in 0..2 {
+                let Next::Split(s) = lanes[2 * t + lane].next else { continue };
+                let side = splits[s].lanes.iter().position(|&l| l == 2 * t + lane).unwrap();
+                let half = lanes.len();
+                lanes[2 * t + lane].len = TILE / 2;
+                lanes.push(Lane { passed: 0, len: TILE / 2, speed: belt(t).speed, next: splits[s].ways[side], things: VecDeque::new() });
+                splits[s].ways[side] = Next::Lane(half, 0);
+                beyond.entry(t).or_insert([half; 2])[lane] = half;
+            }
+        }
         for x in &spec.exits {
             if let Some(&t) = tile.get(&(x.x, x.y)) {
-                if DIRS[belt(t).dir] == x.way { for l in 0..2 { lanes[2 * t + l].next = Next::Out(x.main) } }
+                if DIRS[belt(t).dir] == x.way { for l in 0..2 { let l = beyond.get(&t).map_or(2 * t + l, |b| b[l]); lanes[l].next = Next::Out(x.main) } }
             }
         }
         let mut feeds = vec![];
@@ -329,19 +400,20 @@ impl<'a> World<'a> {
                 }
             }
         }
-        // downstream first, so that a full belt moves as one
+        // downstream first, so that a full belt moves as one; the two halves of a splitter come together
         let mut order = vec![];
         let mut state = vec![0u8; lanes.len()];
+        let first = |l: usize| match lanes[l].next { Next::Split(s) => splits[s].lanes[0], _ => l };
         for start in 0..lanes.len() {
-            let mut stack = vec![(start, false)];
+            let mut stack = vec![(first(start), false)];
             while let Some((l, done)) = stack.pop() {
                 if done { order.push(l); continue }
                 if state[l] != 0 { continue }
                 state[l] = 1;
                 stack.push((l, true));
                 match lanes[l].next {
-                    Next::Lane(n, _) => stack.push((n, false)),
-                    Next::Split(s) => for n in splits[s].0 { if let Next::Lane(n, _) = n { stack.push((n, false)) } },
+                    Next::Lane(n, _) => stack.push((first(n), false)),
+                    Next::Split(s) => for n in splits[s].ways { if let Next::Lane(n, _) = n { stack.push((first(n), false)) } },
                     _ => {}
                 }
             }
@@ -353,19 +425,30 @@ impl<'a> World<'a> {
             let ticks = m.energy * 60.0 / m.speed;
             // utility-constants.lua: the crafts one swing of an arm can last for, and one more
             let limit = ((1.166 * 60.0 / ticks).ceil() as u32 + 1).clamp(2, 100);
-            let tanks = |l: &Vec<(Vec<usize>, f64)>| l.iter().map(|(n, a)| Tank { nets: n.clone(), amount: *a, has: 0.0 }).collect();
+            let tanks = |l: &Vec<(Vec<usize>, f64)>, back: &[f64]| l.iter().enumerate().map(|(k, (n, a))| Tank { nets: n.clone(), amount: *a, back: back.get(k).copied().unwrap_or(0.0), has: 0.0 }).collect();
             Machine {
                 rot: Rot { have: vec![f64::INFINITY; m.needs.len()], made: vec![f64::INFINITY; m.makes.len()], stuck: vec![0; m.needs.len()], ..Rot::default() },
                 fuel: m.fuel.as_ref().map(|f| Fuel { item: id(&f.item), each: f.each, n: 0, dies: f64::INFINITY, left: 0.0 }),
-                drinks: tanks(&m.drinks), pours: tanks(&m.pours), ticks, prod: m.prod, needs: m.needs.iter().map(|(n, a)| (id(n), a.round() as u32)).collect(), makes: m.makes.iter().map(|(n, a)| (id(n), *a)).collect(),
+                drinks: tanks(&m.drinks, &[]), pours: tanks(&m.pours, &m.back), ticks, prod: m.prod, needs: m.needs.iter().map(|(n, a)| (id(n), a.round() as u32)).collect(), makes: m.makes.iter().map(|(n, a)| (id(n), *a)).collect(),
                 room: m.makes.iter().map(|(n, a)| { let a = a.max(1.0); spec.stacks.get(n).map_or(a * limit as f64, |s| s.max(a) - a + 1e-9) }).collect(),
                 have: vec![0; m.needs.len()], made: vec![0.0; m.makes.len()], limit, left: 0.0, busy: false, bonus: 0.0, crafts: 0.0, worked: 0,
+            }
+        }).collect();
+        // ---- chests
+        let mut boxed: HashMap<(i32, i32), usize> = HashMap::new();
+        let product = if spec.chests.is_empty() { 0 } else { id(&spec.product) };
+        let chests: Vec<Chest> = spec.chests.iter().enumerate().map(|(i, c)| {
+            boxed.insert((c.x, c.y), i);
+            let offered = |name: &String| (0..spec.chests.len()).filter(|&j| j != i && spec.chests[j].offers.contains(name)).collect();
+            Chest {
+                slots: c.slots, has: vec![], holds: c.holds.iter().map(|(n, k)| (id(n), *k)).collect(),
+                wants: c.wants.iter().map(|(n, k)| (id(n), *k, offered(n))).collect(), away: c.away, keep: c.keep.iter().map(|n| id(n)).collect(),
             }
         }).collect();
         let find = |x: i32, y: i32| match (at.get(&(x, y)), tile.get(&(x, y))) {
             (Some(&m), _) => End::Machine(m),
             (_, Some(&t)) => End::Belt([2 * t, 2 * t + 1]),
-            _ => End::Nothing,
+            _ => boxed.get(&(x, y)).map_or(End::Nothing, |&c| End::Chest(c)),
         };
         let arms: Vec<Arm> = spec.arms.iter().map(|a| {
             let (dx, dy) = DIRS[a.dir];
@@ -391,17 +474,23 @@ impl<'a> World<'a> {
                 let d = DIRS[e.dir];
                 Some(([a.reach as f64, 0.0], seen(d), seen((d.1, -d.0))))
             } else { None };
+            let beyond = if let End::Belt(l) = from { beyond.get(&(l[0] / 2)).copied() } else { None };
             Arm {
-                from, to, lane, lay_at, hand: a.hand, stack: a.stack, moved: 0, full: a.full, phase: Phase::Take, item: 0, n: 0, wait: 0,
+                beyond, from, to, lane, lay_at, hand: a.hand, stack: a.stack, moved: 0, full: a.full, phase: Phase::Take, item: 0, n: 0, wait: 0,
                 angle: 0.0, out: a.reach as f64, turn: a.turn, stretch: a.stretch, reach: a.reach as f64, belt: belt_seen, bend, open, chased: None,
                 filters: a.filters.iter().map(|f| id(f)).collect(), dies: f64::INFINITY,
             }
         }).collect();
+        // chests, and machines that an arm empties into a chest: the arms that take from them take in turns (see `arms`)
+        let stored: Vec<usize> = arms.iter().filter_map(|a| match (a.from, a.to) { (End::Machine(m), End::Chest(_)) => Some(m), _ => None }).collect();
+        let shares = arms.iter().map(|a| match a.from { End::Machine(m) => stored.contains(&m), End::Chest(_) => true, _ => false }).collect();
+        let turns = (0..arms.len()).collect();
         let nets = spec.nets.iter().map(|n| Net { volume: n.volume, has: 0.0, source: n.source, sink: n.sink }).collect();
         let mut list = vec![String::new(); names.len()];
         for (n, i) in names { list[i as usize] = n }
         let life: Vec<f64> = list.iter().map(|n| spec.life.get(n).copied().unwrap_or(f64::INFINITY)).collect();
-        World { now: 0.0, shut: false, rots: !spec.life.is_empty(), life, waste, lanes, order, machines, nets, names: list, arms, feeds, splits, out: HashMap::new(), counting: false, new_id: 0, rules }
+        let stack = list.iter().map(|n| spec.stacks.get(n).map_or(50, |s| (*s as u32).max(1))).collect();
+        World { turns, shares, chests, stack, product, now: 0.0, shut: false, rots: !spec.life.is_empty(), life, waste, lanes, order, machines, nets, names: list, arms, feeds, splits, tally: HashMap::new(), trace: spec.trace, out: HashMap::new(), counting: false, new_id: 0, rules }
     }
 
     fn enter(&mut self, to: Next, over: i32, t: Thing) -> bool {
@@ -431,35 +520,13 @@ impl<'a> World<'a> {
     fn belts(&mut self) {
         for k in 0..self.order.len() {
             let l = self.order[k];
-            let (len, speed, next) = (self.lanes[l].len, self.lanes[l].speed, self.lanes[l].next);
-            // the first thing may leave
-            while let Some(&t) = self.lanes[l].things.front() {
-                let at = t.at + speed;
-                if at < len { break }
-                let gone = match next {
-                    Next::Split(s) => {
-                        let (ways, side) = self.splits[s];
-                        let first = side as usize;
-                        if self.enter(ways[first], at - len, t) { self.splits[s].1 = !side; true }
-                        else { self.enter(ways[1 - first], at - len, t) }
-                    }
-                    n => self.enter(n, at - len, t),
-                };
-                if !gone { break }
-                if self.counting { self.lanes[l].passed += t.n as u64 }
-                self.lanes[l].things.pop_front();
-            }
-            // How far the first thing can go: up to the end, or up to the last thing on the next belt
-            let mut most = len - 1;
-            if let Next::Lane(n, 0) = next { if let Some(last) = self.lanes[n].things.back() { most = most.min(len + last.at - GAP) } }
-            let (rots, now, waste) = (self.rots, self.now, self.waste);
-            for t in self.lanes[l].things.iter_mut() {
-                if rots && t.dies <= now { t.item = waste; t.dies = f64::INFINITY }
-                let to = (t.at + speed).min(most.max(t.at));
-                t.moved = to - t.at;
-                t.at = to;
-                most = t.at - GAP;
-            }
+            let Next::Split(s) = self.lanes[l].next else { self.lane(l); continue };
+            // the half whose turn it is goes first; when it gives, the other one has the next turn
+            let Split { lanes, into, prio_in, .. } = self.splits[s];
+            let turn = prio_in.unwrap_or(into);
+            let first = self.lane(lanes[turn]);
+            let second = self.lane(lanes[1 - turn]);
+            if first { self.splits[s].into = 1 - turn } else if second { self.splits[s].into = turn }
         }
         for k in 0..self.feeds.len() {
             let (l, item) = self.feeds[k];
@@ -467,6 +534,57 @@ impl<'a> World<'a> {
             self.new_id += 1;
             if at >= 0 { self.lanes[l].things.push_back(Thing { at, item, n: 1, id: self.new_id, moved: 0, dies: self.now + self.life[item as usize] }) }
         }
+    }
+
+    /// From a splitter to one of its ways out.
+    fn part(&mut self, s: usize, over: i32, t: Thing) -> bool {
+        let Split { ways, out, prio_out, filter, .. } = self.splits[s];
+        if let (Some(item), Some(side)) = (filter, prio_out) { return self.enter(ways[if t.item == item { side } else { 1 - side }], over, t) }
+        let first = prio_out.unwrap_or(out);
+        let way = if self.enter(ways[first], over, t) { self.splits[s].out = 1 - first; first }
+        else if self.enter(ways[1 - first], over, t) { 1 - first }
+        else { return false };
+        if self.counting {
+            let s = &mut self.splits[s];
+            s.gave[way] = true;
+            s.mixed |= s.kind.is_some_and(|k| k != t.item);
+            s.kind = Some(t.item);
+        }
+        true
+    }
+
+    /// One tick of one lane. True: something left it.
+    fn lane(&mut self, l: usize) -> bool {
+        let (len, speed, next) = (self.lanes[l].len, self.lanes[l].speed, self.lanes[l].next);
+        let mut left = false;
+        // the first thing may leave
+        while let Some(&t) = self.lanes[l].things.front() {
+            let at = t.at + speed;
+            if at < len { break }
+            let gone = match next {
+                Next::Split(s) => self.part(s, at - len, t),
+                n => self.enter(n, at - len, t),
+            };
+            if !gone { break }
+            left = true;
+            if self.counting {
+                self.lanes[l].passed += t.n as u64;
+                if self.trace { *self.tally.entry((l, t.item)).or_insert(0) += t.n as u64 }
+            }
+            self.lanes[l].things.pop_front();
+        }
+        // How far the first thing can go: up to the end, or up to the last thing on the next belt
+        let mut most = len - 1;
+        if let Next::Lane(n, 0) = next { if let Some(last) = self.lanes[n].things.back() { most = most.min(len + last.at - GAP) } }
+        let (rots, now, waste) = (self.rots, self.now, self.waste);
+        for t in self.lanes[l].things.iter_mut() {
+            if rots && t.dies <= now { t.item = waste; t.dies = f64::INFINITY }
+            let to = (t.at + speed).min(most.max(t.at));
+            t.moved = to - t.at;
+            t.at = to;
+            most = t.at - GAP;
+        }
+        left
     }
 
     fn craft(&mut self) {
@@ -477,7 +595,7 @@ impl<'a> World<'a> {
             while time > 1e-9 {
                 if m.rot.held {
                     if m.rot.waste > 0 { break }
-                    m.finish(1.0, self.now, &self.life);
+                    m.finish(true, false, self.now, &self.life);
                     m.rot.held = false;
                     m.busy = false;
                     if self.counting { m.crafts += 1.0 }
@@ -517,7 +635,7 @@ impl<'a> World<'a> {
                 if done { m.busy = false }
                 let times = done as u32 as f64 + extra as u32 as f64;
                 if times > 0.0 {
-                    m.finish(times, self.now, &self.life);
+                    m.finish(done, extra, self.now, &self.life);
                     if self.counting { m.crafts += times }
                 }
             }
@@ -529,13 +647,16 @@ impl<'a> World<'a> {
     /// is not enough, all get the same share of what they lack.
     fn pipes(&mut self) {
         if self.nets.is_empty() { return }
-        for n in &mut self.nets { if n.source { n.has = n.volume } else if n.sink { n.has = 0.0 } }
+        // while nothing takes the product away (`shut`), a way out for a fluid is a pipe with a dead end
+        let shut = self.shut;
+        for n in &mut self.nets { if n.source { n.has = n.volume } else if n.sink && !shut { n.has = 0.0 } }
         for m in &mut self.machines {
             for t in &mut m.pours {
                 for &k in &t.nets {
                     let n = &mut self.nets[k];
-                    let go = if n.sink { t.has } else { t.has.min(n.volume - n.has) }.max(0.0);
-                    if !n.sink { n.has += go }
+                    let drains = n.sink && !shut;
+                    let go = if drains { t.has } else { t.has.min(n.volume - n.has) }.max(0.0);
+                    if !drains { n.has += go }
                     t.has -= go;
                 }
             }
@@ -565,12 +686,15 @@ impl<'a> World<'a> {
                     || m.fuel.as_ref().is_some_and(|f| f.item == item && f.n < 5)
             }
             End::Belt(_) => true,
+            End::Chest(c) => self.chests[c].room(item, &self.stack) > 0,
             End::Nothing => false,
         }
     }
 
     fn arms(&mut self) {
-        for k in 0..self.arms.len() {
+        let mut served: Vec<usize> = Vec::new();
+        for turn in 0..self.turns.len() {
+            let k = self.turns[turn];
             if self.rots && self.arms[k].n > 0 && self.arms[k].dies <= self.now {
                 let a = &mut self.arms[k];
                 a.item = self.waste;
@@ -579,13 +703,24 @@ impl<'a> World<'a> {
             }
             match self.arms[k].phase {
                 Phase::Take => match self.arms[k].from {
-                    End::Machine(m) => self.take_made(k, m),
+                    End::Machine(m) => {
+                        let had = self.arms[k].n;
+                        self.take_made(k, m);
+                        if self.shares[k] && self.arms[k].n > had { served.push(k) }
+                    }
                     End::Belt(ls) => self.take_lying(k, ls),
+                    End::Chest(c) => {
+                        let had = self.arms[k].n;
+                        self.take_stored(k, c);
+                        if self.shares[k] && self.arms[k].n > had { served.push(k) }
+                    }
                     End::Nothing => {}
                 },
                 Phase::Give => self.give(k),
             }
         }
+        // who was just served waits behind the others, as in the game; else the arm into the chest would get everything
+        for k in served { self.turns.retain(|&j| j != k); self.turns.push(k) }
     }
 
     fn take_made(&mut self, k: usize, m: usize) {
@@ -597,7 +732,7 @@ impl<'a> World<'a> {
             let a = &self.arms[k];
             if have == 0 || !a.may(item) || (a.n > 0 && item != a.item) || !self.wanted(to, item) { continue }
             // a stack inserter takes whole stacks for a belt
-            let most = if a.stack > 1 && matches!(to, End::Belt(_)) { a.hand / a.stack * a.stack } else { a.hand };
+            let most = if a.stack > 1 && a.hand >= a.stack && matches!(to, End::Belt(_)) { a.hand / a.stack * a.stack } else { a.hand };
             let take = have.min(most - a.n);
             self.machines[m].made[i] -= take as f64;
             let dies = self.machines[m].rot.made[i];
@@ -622,10 +757,69 @@ impl<'a> World<'a> {
         a.phase = Phase::Give;
     }
 
+    fn take_stored(&mut self, k: usize, c: usize) {
+        let (to, reach) = (self.arms[k].to, self.arms[k].reach);
+        if !self.arms[k].arrive(0.0, reach) { return }
+        for i in 0..self.chests[c].has.len() {
+            let Heap { item, n: have, dies } = self.chests[c].has[i];
+            let a = &self.arms[k];
+            if have == 0 || !a.may(item) || (a.n > 0 && item != a.item) || !self.wanted(to, item) { continue }
+            let most = if a.stack > 1 && a.hand >= a.stack && matches!(to, End::Belt(_)) { a.hand / a.stack * a.stack } else { a.hand };
+            let take = have.min(most - a.n);
+            self.chests[c].has[i].n -= take;
+            let a = &mut self.arms[k];
+            a.dies = mean(a.n as f64, a.dies, take as f64, dies);
+            a.item = item;
+            a.n += take;
+            if a.n >= most || !a.full { a.phase = Phase::Give }
+            return;
+        }
+    }
+
+    /// Robots, taken as fast enough: what a chest asks for is there, what they carry off is gone.
+    fn robots(&mut self) {
+        for c in 0..self.chests.len() {
+            if self.rots {
+                let (now, waste, mut bad) = (self.now, self.waste, 0);
+                for h in &mut self.chests[c].has { if h.dies <= now { bad += h.n; h.n = 0; h.dies = f64::INFINITY } }
+                if bad > 0 { self.chests[c].add(waste, bad, f64::INFINITY) }
+            }
+            for k in 0..self.chests[c].holds.len() {
+                let (item, n) = self.chests[c].holds[k];
+                let have = self.chests[c].count(item);
+                let dies = self.now + self.life[item as usize];
+                if have < n { self.chests[c].add(item, n - have, dies) }
+            }
+            for k in 0..self.chests[c].wants.len() {
+                let (item, n) = (self.chests[c].wants[k].0, self.chests[c].wants[k].1);
+                for j in 0..self.chests[c].wants[k].2.len() {
+                    let from = self.chests[c].wants[k].2[j];
+                    let need = n.saturating_sub(self.chests[c].count(item));
+                    let Some(h) = self.chests[from].has.iter_mut().find(|h| h.item == item) else { continue };
+                    let (take, dies) = (need.min(h.n), h.dies);
+                    if take == 0 { continue }
+                    h.n -= take;
+                    self.chests[c].add(item, take, dies);
+                }
+            }
+        }
+        for c in &mut self.chests {
+            if !c.away { continue }
+            for h in &mut c.has {
+                if h.n == 0 || c.keep.contains(&h.item) || (self.shut && h.item == self.product) { continue }
+                if self.counting { *self.out.entry(h.item).or_insert(0) += h.n as u64 }
+                h.n = 0;
+            }
+        }
+        // empty heaps go, so that an arm looks at what is there
+        for c in &mut self.chests { c.has.retain(|h| h.n > 0) }
+    }
+
     /// The place of a thing on the belt tile, if the hand may take it.
     fn spot(&self, k: usize, l: usize, t: &Thing) -> Option<i32> {
         let a = &self.arms[k];
         let len = self.lanes[l].len;
+        if let Some(b) = a.beyond { return Some(if b.contains(&l) { t.at + TILE / 2 } else { t.at }) }
         let at = if len < TILE || len == 295 { t.at * TILE / len } else if a.open.0 > 0 { t.at } else { t.at };
         (at >= a.open.0 && at < a.open.1).then_some(at)
     }
@@ -637,7 +831,7 @@ impl<'a> World<'a> {
         let hand = a.hand_at();
         let above = (hand[0] - reach).abs() <= rules.tile && hand[1].abs() <= rules.tile;
         let mut seen: Vec<(usize, usize, f64, f64, [f64; 2], u32)> = Vec::new();
-        for l in ls {
+        for l in ls.into_iter().chain(a.beyond.into_iter().flatten()) {
             for (i, t) in self.lanes[l].things.iter().enumerate() {
                 let Some(at) = self.spot(k, l, t) else { continue };
                 if (a.n > 0 && t.item != a.item) || !a.may(t.item) || !self.wanted(to, t.item) { continue }
@@ -647,7 +841,7 @@ impl<'a> World<'a> {
         }
         // the left lane first and the last thing on it; the hand stays with what it chose
         let kept = a.chased.and_then(|id| seen.iter().find(|x| x.5 == id));
-        let target = if above { kept.or_else(|| seen.iter().min_by_key(|x| (x.0 % 2, std::cmp::Reverse(x.1)))).copied() } else { None };
+        let target = if above { kept.or_else(|| seen.iter().min_by_key(|x| (x.0 % 2, x.0, std::cmp::Reverse(x.1)))).copied() } else { None };
         let a = &mut self.arms[k];
         a.chased = target.map(|t| t.5);
         let Some((l, i, angle, out, _, _)) = target else {
@@ -691,7 +885,7 @@ impl<'a> World<'a> {
                 } else if item == self.waste {
                     // what spoiled in the hand goes to the slot of the product, once that is empty
                     if !m.empty() { return }
-                    m.rot.waste += n;
+                    *(if m.made.is_empty() { &mut m.rot.burnt } else { &mut m.rot.waste }) += n;
                 }
                 if self.counting { self.arms[k].moved += n }
                 self.arms[k].n = 0;
@@ -706,6 +900,13 @@ impl<'a> World<'a> {
                     if self.counting { self.arms[k].moved += lay }
                     self.arms[k].n -= lay;
                 }
+            }
+            End::Chest(c) => {
+                let put = n.min(self.chests[c].room(item, &self.stack));
+                if put == 0 { return }
+                self.chests[c].add(item, put, self.arms[k].dies);
+                if self.counting { self.arms[k].moved += put }
+                self.arms[k].n -= put;
             }
             End::Nothing => {}
         }
@@ -730,6 +931,7 @@ impl<'a> World<'a> {
             self.belts();
             self.pipes();
             self.craft();
+            if !self.chests.is_empty() { self.robots() }
             self.arms();
         }
     }
@@ -747,6 +949,7 @@ impl<'a> World<'a> {
         for t in self.lanes.iter_mut().flat_map(|l| l.things.iter_mut()) { t.dies = now + life[t.item as usize] * 0.001 }
         for a in &mut self.arms { a.dies = now + life[a.item as usize] * 0.001 }
         for m in &mut self.machines { m.age_all(now, life) }
+        for h in self.chests.iter_mut().flat_map(|c| c.has.iter_mut()) { h.dies = now + life[h.item as usize] * 0.001 }
     }
 
     /// The same test as in the game (`oracle.py`): the product is not taken away for a while, halfway and at three quarters
@@ -780,7 +983,20 @@ impl<'a> World<'a> {
             spec.belts.iter().flat_map(|e| (e.x..e.x + e.w).flat_map(move |x| (e.y..e.y + e.h).map(move |y| (x, y)))).enumerate()
                 .map(|(t, (x, y))| (x, y, self.lanes[2 * t].passed as f64 / sec, self.lanes[2 * t + 1].passed as f64 / sec, lying(2 * t), lying(2 * t + 1))).collect()
         };
+        let mut tally: Vec<_> = if !spec.trace { vec![] } else {
+            let at: Vec<(i32, i32)> = spec.belts.iter().flat_map(|e| (e.x..e.x + e.w).flat_map(move |x| (e.y..e.y + e.h).map(move |y| (x, y)))).collect();
+            self.tally.iter().filter(|((l, _), _)| *l < 2 * at.len()).map(|(&(l, i), &n)| (at[l / 2].0, at[l / 2].1, l % 2, self.names[i as usize].clone(), n as f64 / sec)).collect()
+        };
+        tally.sort_by(|a, b| (a.0, a.1, a.2, &a.3).cmp(&(b.0, b.1, b.2, &b.3)));
+        let lacks = if !spec.trace { vec![] } else {
+            self.machines.iter().map(|m| if m.busy { vec![] } else {
+                m.needs.iter().zip(&m.have).filter(|((_, n), have)| *have < n).map(|((i, _), _)| self.names[*i as usize].clone()).collect()
+            }).collect()
+        };
         let mut report = Report {
+            tally, lacks,
+            // which of two different things takes which way out of a splitter depends on how it all started, in the game too
+            error: self.splits.iter().any(|s| s.mixed && s.gave == [true; 2]).then_some("a splitter deals different things to two sides"),
             made: self.made(spec) / sec, outs: self.outs(sec), flow, after: None, moved: self.arms.iter().map(|a| a.moved as f64 / sec).collect(),
             working: self.machines.iter().map(|m| m.worked as f64 / spec.measure as f64).collect(), crafts: self.machines.iter().map(|m| m.crafts).collect(),
         };

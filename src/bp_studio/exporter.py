@@ -11,8 +11,9 @@ from draftsman.entity import new_entity
 from draftsman.signatures import Icon, ItemFilter, SignalID
 
 from bp_studio import __version__
-from bp_studio.catalog import BELTS, POLES, get_recipe
+from bp_studio.catalog import ALL_POLES, BELTS, get_recipe, pole_reach
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig, TileMode
+from bp_studio.scoring import measured_rate
 
 UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
 DIRECTIONAL_ROLES = {"in_belt", "out_belt", "inserter"}
@@ -23,7 +24,7 @@ def pole_wires(entities: list[PlacedEntity]) -> list[tuple[int, int]]:
 
     Factorio joins poles by itself only when a player places them one by one, never in a pasted blueprint.
     """
-    poles = [(i, e.x + e.width / 2, e.y + e.height / 2, POLES[e.name].wire_reach) for i, e in enumerate(entities) if e.name in POLES]
+    poles = [(i, e.x + e.width / 2, e.y + e.height / 2, pole_reach(e)[1]) for i, e in enumerate(entities) if e.name in ALL_POLES]
     near = []
     for n, (i, ax, ay, ar) in enumerate(poles):
         for j, bx, by, br in poles[:n]:
@@ -49,7 +50,10 @@ def pole_wires(entities: list[PlacedEntity]) -> list[tuple[int, int]]:
 
 
 def panel_texts(v: BlueprintVariant) -> dict[int, str]:
-    """`id(panel)` -> amount per second and, for belts, how full the belt is."""
+    """`id(panel)` -> amount per second and, for belts, how full the belt is.
+
+    The product's panels say what was measured; while nothing was, they say the plan and that it is one.
+    """
     flows = {**v.byproducts_per_sec, **v.raw_inputs_per_sec}
     marked = [e for e in v.entities if e.icon_name]  # a belt may stand in for a panel that found no room
     # One end, one amount: a belt marked like the panel right beside it is the same end, not a second one (it halved
@@ -67,10 +71,17 @@ def panel_texts(v: BlueprintVariant) -> dict[int, str]:
         assert e.icon_name
         # Whatever is neither brought in nor a byproduct is the product
         flow = e.flow_per_sec if e.flow_per_sec is not None else flows.get(e.icon_name, v.items_per_sec) / count[e.icon_name]
+        note = ""
+        if e.icon_name not in flows and "|" not in e.icon_name:  # the product
+            got = measured_rate(v)
+            if got is None:
+                note = " planned"
+            elif v.items_per_sec > 0:
+                flow *= got / v.items_per_sec
         text = f"{flow:.1f}/s" if flow >= 1 else f"{flow:.2g}/s"
         if e.icon_type == "item" and belt:
             text += f" = {max(1, math.ceil(flow / belt * 100 - 0.05))}%"
-        texts[id(e)] = text
+        texts[id(e)] = text + note
     return texts
 
 
@@ -84,11 +95,15 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
     bp = Blueprint()
     bp.version = (2, 1)
     rec = get_recipe(config.target_recipe)
-    bp.label = f"{rec.display_name} [{variant.tile_width}x{variant.tile_height} | {variant.items_per_sec:.1f}/s]"
+    got, plan = measured_rate(variant), variant.items_per_sec
+    shown = f"{plan:.1f}/s planned" if got is None else f"{got:.1f}/s"
+    bp.label = f"{rec.display_name} [{variant.tile_width}x{variant.tile_height} | {shown}]"
+    where = "in Factorio" if variant.real_items_per_sec is not None else "in the simulator"
+    output = f"{plan:.2f}/s planned" if got is None else f"{got:.2f}/s measured {where} (planned {plan:.2f}/s)"
     bp.description = (
         f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)\n"
         f"Path: {variant.path_name} | Area: {variant.area} ({variant.tile_width}x{variant.tile_height})\n"
-        f"Output: {variant.items_per_sec:.2f}/s | Power: {variant.power_mw:.2f} MW | Fill: {variant.packing_density*100:.1f}%"
+        f"Output: {output} | Power: {variant.power_mw:.2f} MW | Fill: {variant.packing_density*100:.1f}%"
         + shared_belts(variant)
     )
     if description is not None:  # a block of a book: how it joins the others
@@ -107,7 +122,9 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         bp.absolute_snapping = False
 
     texts = panel_texts(variant)
-    for e in variant.entities:
+    # The layout itself keeps its panels: they tell the game test what comes in where
+    placed = [e for e in variant.entities if config.add_io_signposts or e.name != "display-panel"]
+    for e in placed:
         kwargs: dict[str, object] = {"tile_position": (e.x, e.y)}
         if e.quality.value != "normal":
             kwargs["quality"] = e.quality.value
@@ -148,7 +165,7 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
                     slot_idx += cnt
         bp.entities.append(dent)
 
-    for a, b in pole_wires(variant.entities):
+    for a, b in pole_wires(placed):
         bp.add_power_connection(bp.entities[a], bp.entities[b])
     return bp
 

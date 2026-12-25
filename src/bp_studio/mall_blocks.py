@@ -38,6 +38,7 @@ import itertools
 import math
 from typing import Any
 
+from bp_studio import words
 from bp_studio.catalog import BELTS, MACHINES, PIPE_TUNNEL_REACH, RECIPES
 from bp_studio.mall import (
     EAST,
@@ -50,6 +51,7 @@ from bp_studio.mall import (
     Unit,
     _lane_count,
     _maker,
+    _nice,
     _poles,
     _stack,
     _requests,
@@ -928,7 +930,7 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
                 raise NoLayout(f"the pipe connection of a lubricant machine at {x} is taken by {blk.occ[(x, FLUID_Y)]}")
         # from the south edge, under the lowest bus belt in use; the east edge only when no column lets the pipe down
         used = [BELT_Y[b] for b in BOTTOMS if any(lanes.belts[b])]
-        exit_y = (max(used) if used else max(ty for _tx, ty in blk.occ)) + 1
+        exit_y = max(max(used) if used else max(ty for _tx, ty in blk.occ), FLUID_Y) + 1  # never on the pipe itself
         if not _fluid_pipe_south(blk, width, inputs, fname, exit_y):
             _fluid_pipe(blk, width, inputs, fname)
     # Poles on free tiles away from the belts
@@ -1035,7 +1037,8 @@ PART_MARGIN = 1.0  # by the score (area + 40 per entry belt + 5 per minute), mea
 def _enough_heads(heads: list[Unit], demand: dict[str, float], lanes: Lanes, req: MallRequest, first_key: int, slower: float = 1.0,
                   margin: float = PART_MARGIN) -> list[Unit]:
     """As many machines for a made part as the mall takes of it, up to what its lanes carry (the long strip had at most one
-    per row: in a big mall gears ran out and a fifth of the products made nothing)."""
+    per row: in a big mall gears ran out and a fifth of the products made nothing). Never fewer than its lanes: a machine
+    fills one lane, and whoever takes from a lane left empty stands still."""
     from bp_studio.mall import _crafts_per_sec
 
     lane = BELTS[req.belt].items_per_sec / 2.0
@@ -1049,7 +1052,7 @@ def _enough_heads(heads: list[Unit], demand: dict[str, float], lanes: Lanes, req
         # The plates come no faster than `rate`; half as many again, because the inner belts must fill first (hundreds of
         # gears) before the last blocks get any
         rate = demand.get(item, 0.0) / slower * margin
-        n = max(1, min(MAX_PART_MACHINES, math.ceil(rate / per - 1e-9), math.ceil(n_lanes * lane / per)))
+        n = max(1, n_lanes, min(MAX_PART_MACHINES, math.ceil(rate / per - 1e-9), math.ceil(n_lanes * lane / per)))
         for _k in range(n):
             h = mine[0]
             out.append(Unit(key, h.recipe, "head", h.lanes, asks=h.asks, item=item, needs={i: v * len(mine) / n for i, v in h.needs.items()}))
@@ -1219,15 +1222,63 @@ def _outer_parts(req: MallRequest, src: dict[str, str]) -> list[str]:
     return many[:OUTER_PARTS]
 
 
-def lay_out(req: MallRequest, watch: Any = None, margin: float = PART_MARGIN) -> dict[str, Any]:
-    """Blocks of the mall, west to east: the parts block first, then the products by theme.
+# Why nothing can be built, in the words of the list of products left out (`ml_why_...` on the page)
+TEXT = words.section("mall_blocks", {
+    "pl": {"empty": "Na liście nie ma żadnego produktu.", "none": "Nie da się zrobić żadnego produktu z listy: ",
+           "unknown": "nieznana receptura", "fluid": "potrzebuje płynu", "machine": "potrzebuje innej maszyny"},
+    "en": {"empty": "The list has no products.", "none": "No product on the list can be made: ",
+           "unknown": "unknown recipe", "fluid": "needs a fluid", "machine": "needs another machine"},
+})
 
-    `watch` (optional) follows the search: `show(layout)` gets the first layout and every narrower one, `step(share,
-    width, tries)` how far it is, `stop()` says the player wants the best found so far."""
+
+def _check_something_to_make(req: MallRequest) -> None:
+    bad = problems(req)
+    if any(p.recipe not in bad for p in req.products):
+        return
+    t = TEXT[words.norm(req.lang)]
+    if not bad:
+        raise ValueError(t["empty"])
+    raise ValueError(t["none"] + ", ".join(f"{_nice(n, req.lang)} ({t[why]})" for n, why in bad.items()))
+
+
+def lay_out(req: MallRequest, watch: Any = None, margin: float = PART_MARGIN) -> dict[str, Any]:
+    """`_lay_out` with a made part on every lane it got. Every lane of a part has its own machine, and now and then one
+    of them finds no place: then that part keeps one of its lanes only (each tried in turn), and the blocks stand."""
+    try:
+        return _lay_out(req, watch, margin)
+    except NoLayout as exc:
+        failed = exc
+    lanes = _lanes_of_parts(req)
+    for item, n in lanes.items():
+        for keep in range(n):
+            try:
+                return _lay_out(req, watch, margin, {item: keep})
+            except NoLayout:
+                pass
+    try:  # every part on one lane
+        return _lay_out(req, watch, margin, {item: 0 for item in lanes})
+    except NoLayout:
+        raise failed from None
+
+
+def _lanes_of_parts(req: MallRequest) -> dict[str, int]:
+    """Made parts that got more than one lane, with the number of their lanes."""
+    lanes = _lanes(req)[2]
+    count: dict[str, int] = {}
+    for b, k, _r in MADE_LANES:
+        if lanes.made[b][k]:
+            count[lanes.belts[b][k]] = count.get(lanes.belts[b][k], 0) + 1
+    return {i: n for i, n in count.items() if n > 1}
+
+
+def _lanes(req: MallRequest) -> tuple:
+    """Who comes how: sources, machines, demand, the lanes of the bus and what found none."""
+    _check_something_to_make(req)
     src = sources(req)
     outer_parts = _outer_parts(req, src) if OUTER_PARTS else []
     for i in outer_parts:
         src[i] = "made"
+    crowded: set[str] = set()  # made parts that found no lane in an earlier round: they end in requester chests
     for _round in range(4):
         units, demand = _units(req.model_copy(update={"rows": 3}), src)
         lanes, homeless = assign_lanes(units, demand, src, req)
@@ -1238,6 +1289,21 @@ def lay_out(req: MallRequest, watch: Any = None, margin: float = PART_MARGIN) ->
             break
         for i in no_lane:
             src[i] = "chest"
+        crowded |= set(no_lane)
+    return src, crowded, lanes, units, demand, homeless
+
+
+def _lay_out(req: MallRequest, watch: Any, margin: float, one_lane: dict[str, int] | None = None) -> dict[str, Any]:
+    """Blocks of the mall, west to east: the parts block first, then the products by theme.
+
+    `watch` (optional) follows the search: `show(layout)` gets the first layout and every narrower one, `step(share,
+    width, tries)` how far it is, `stop()` says the player wants the best found so far.
+    `one_lane`: made parts that keep one lane only, and which (`lay_out`)."""
+    src, crowded, lanes, units, demand, homeless = _lanes(req)
+    for item, keep in (one_lane or {}).items():
+        spots = [(b, k) for b, k, _r in MADE_LANES if lanes.made[b][k] and lanes.belts[b][k] == item]
+        for b, k in spots[:keep] + spots[keep + 1:]:
+            lanes.belts[b][k], lanes.made[b][k] = "", False
     notes = sorted(homeless)
     for u in units:  # what found no lane comes from a requester chest
         moved = u.lanes & set(homeless)
@@ -1257,7 +1323,7 @@ def lay_out(req: MallRequest, watch: Any = None, margin: float = PART_MARGIN) ->
     # the machines that really stand there: the estimate counts these heads, not the first guess of `_units`
     units = rest + heads + local
     greedy = _fill_blocks(clusters, lanes, per) if clusters else []
-    finish = lambda found: _finish(req, head_plan + found + fluid_plan, len(head_plan), lanes, units, notes, src, slower)  # noqa: E731
+    finish = lambda found: {**_finish(req, head_plan + found + fluid_plan, len(head_plan), lanes, units, notes, src, slower), "crowded": crowded}  # noqa: E731
     if watch is None or req.search_sec <= 0 or not greedy:
         found = improve(greedy, lanes, per, req.search_sec, seed=1) if req.search_sec > 0 and greedy else greedy
         return finish(found)

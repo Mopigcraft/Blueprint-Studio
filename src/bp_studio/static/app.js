@@ -2,9 +2,66 @@ let catalog = null, selectedGroup = "All", selectedRecipe = "electronic-circuit"
 let activeSimId = null, currentSim = null, lastSimVersion = -1, activeVariantIdx = 0;
 let openedSave = null;  // a saved blueprint on screen, in the shape of a finished search; the real search goes on behind it
 const shownSim = () => openedSave || currentSim;
+let savedBlocks = {...PREFS.save_blocks};  // saved book -> the block that was shown last (0 is block 1)
 // Without a game the program's simulator says what a layout makes; such a rate is never shown as measured
 const simRate = v => v && v.real_items_per_sec == null ? v.simulated_items_per_sec ?? null : null;
+// ---- what a layout makes ----
 const simPasses = (rate, goal) => rate > 0 && rate >= goal * 0.98;
+// What was measured: the game first, then the simulator; null when neither has seen the layout
+function measured(rd, v) {
+  const rep = rd.oracle_report && rd.oracle_report.ok && (rd.oracle_report.results || []).find(r => r.variant_id === v.variant_id);
+  const real = rep ? rep.real_items_per_sec : v.real_items_per_sec;
+  if (real != null) return {rate: real, game: true};
+  return v.simulated_items_per_sec != null ? {rate: v.simulated_items_per_sec, game: false} : null;
+}
+// What it has to reach: the goal the player asked for. A block of a book has its own amount, and a layout that is not one
+// of the results (a step or a moment of the search) or a piece to repeat may be meant to make only a part of the goal.
+// The planned rate of a result is not used: a puzzle that is too slow gets its measured rate written there
+function goalOf(rd, v) {
+  const goal = rd.target_items_per_sec, block = (rd.book || []).find(b => b.variant_id === v.variant_id);
+  if (block) return block.total / block.copies;  // what every copy of the block has to make
+  if (v.items_per_sec == null) return goal;
+  const whole = !v.repeat && (rd.variants || []).some(x => x.variant_id === v.variant_id);
+  return whole ? goal : Math.min(goal, v.items_per_sec);
+}
+// "none": it makes nothing, "slow": under its goal, "": fine or not measured
+function shortOf(rd, v) {
+  const m = measured(rd, v);
+  return !m ? "" : !(m.rate > 0) ? "none" : simPasses(m.rate, goalOf(rd, v)) ? "" : "slow";
+}
+// ---- end of what a layout makes ----
+// The measured rate, or what it was planned for when nothing has measured it
+const rateOf = (rd, v) => measured(rd, v)?.rate ?? v.items_per_sec;
+const ofGoal = (rd, v) => fill(t("rate_of"), {r: fmtNum(rateOf(rd, v), 2), g: fmtNum(goalOf(rd, v), 2)});
+// ---- made on Aquilo ----
+// From the game's data: the recipes only Aquilo's pressure allows, and the fluids only Aquilo has or only its fluids give
+const AQUILO_RECIPES = ["fusion-reactor", "fusion-generator", "cryogenic-plant", "quantum-processor", "cryogenic-science-pack"];
+const AQUILO_FLUIDS = ["ammoniacal-solution", "lithium-brine", "fluorine", "ammonia"];
+const onAquilo = v => (v.stages || []).some(s => AQUILO_RECIPES.includes(s.recipe_name)) || Object.keys(v.raw_inputs_per_sec || {}).some(f => AQUILO_FLUIDS.includes(f));
+// ---- end of made on Aquilo ----
+// Under the copy buttons: what the reader has to know about the string just copied
+let notedFor = "";
+function sayCopied(sim, v) {
+  const short = shortOf(sim, v), lines = [];
+  const block = (sim.book || []).find(b => b.variant_id === v.variant_id);
+  if (short) lines.push(fill(t(`copied_${short}${block ? "_block" : ""}`), {n: block && block.number, r: fmtNum(rateOf(sim, v), 2), g: fmtNum(goalOf(sim, v), 2)}));
+  lines.push(t("paste_how"));
+  notedFor = `${v.variant_id} ${short}`;
+  showNote("copyNote", lines);
+}
+// A note that opens and closes smoothly; the words stay while it closes
+function showNote(id, lines) {
+  if (lines.length) el(`${id}Text`).replaceChildren(...lines.map(x => { const s = document.createElement("span"); s.textContent = x; return s; }));
+  el(id).classList.toggle("on", !!lines.length);
+  el(id).classList.remove("open");  // a new note starts folded (on a phone)
+}
+// On a phone a note takes two lines until it is tapped
+el("notes").addEventListener("click", e => { const note = e.target.closest(".planet-note"); if (note) note.classList.toggle("open"); });
+// After a copy from the panel: a book answers for its first block that falls short
+const noteCopy = () => {
+  const sim = shownSim(), av = activeLayout();
+  if (sim && av) sayCopied(sim, (sim.book && sim.variants.find(x => shortOf(sim, x))) || av);
+};
 const bySim = () => { const s = shownSim(); return !!s && (s.checker === "simulator" || (s.variants || []).some(v => simRate(v) != null)); };
 const simKey = key => bySim() ? `${key}_sim` : key;  // the words of the simulator where the game's would claim a test
 let activeSnap = null;  // {t, layout}: a moment picked on the chart
@@ -65,11 +122,12 @@ async function tell(btn, text, good = true) {
   btn.back = setTimeout(() => { btn.textContent = btn.usual; btn.usual = undefined; btn.classList.remove("good", "stop"); move(btn, [{opacity: .4}, {opacity: 1}], 200); }, 1800);
   move(btn, [{transform: "scale(.97)"}, {transform: "none"}], 220);
 }
-async function copyText(btn, get) {
+async function copyText(btn, get, done) {
   try {
     const text = await get();
     if (!text) throw new Error("empty");
     await navigator.clipboard.writeText(text);
+    done?.();
     tell(btn, `✓ ${t("copied")} • ${fmtNum(Math.max(1, Math.round(text.length / 1024)))} KB`);
   } catch (err) { console.error(err); tell(btn, t("copy_fail"), false); }
 }
@@ -286,10 +344,14 @@ function renderGraph(v) {
     if (n.kind === "pass") continue;
     const group = svgEl("g", {transform: `translate(${x} ${y})`, class: `g-node ${n.kind}`, tabindex: 0});
     group.append(svgEl("rect", {width: nw, height: nh, rx: 7}), svgEl("image", {href: API + `/api/icon/${encodeURIComponent(n.item)}`, x: 9, y: 13, width: 36, height: 36}));
-    const name = n.item.replaceAll("-", " "), line2 = `${fmtNum(n.rate, 2)}/s`;
+    // the product says what was measured, the other boxes are the plan
+    const own = v.made && n.kind === "stage" && n.item === v.made.item;
+    const name = n.item.replaceAll("-", " "), line2 = `${fmtNum(own ? v.made.rate : n.rate, 2)}/s`;
     const line3 = n.kind === "stage" ? `${fmtNum(n.machines)}× ${n.machine.replaceAll("-", " ")}` : t(n.kind === "input" ? "g_input" : "g_waste");
     [[name, 18, "g-name"], [line2, 35, "g-rate"], [line3, 51, "g-more"]].forEach(([str, ty, cls]) => {
-      const tx = svgEl("text", {x: 53, y: ty, class: cls}); tx.textContent = str.length > 20 ? `${str.slice(0, 19)}…` : str; group.append(tx);
+      const tx = svgEl("text", {x: 53, y: ty, class: cls});
+      if (own && cls === "g-rate" && v.made.short) tx.style.fill = v.made.short === "none" ? "var(--danger)" : "var(--warn)";
+      tx.textContent = str.length > 20 ? `${str.slice(0, 19)}…` : str; group.append(tx);
     });
     const title = svgEl("title", {}); title.textContent = name; group.append(title);
     const focus = on => {
@@ -332,9 +394,9 @@ function setTargetBadge(recipeName, displayName) {
 // Sets of machines, belts and modules: a few ready ones and the user's own
 const GEAR = ["selModulePreset", "selMachElec", "selMachMetal", "selMachChem", "selMachAsm", "selBelt", "selInserter", "selPole", "selQuality"];
 const READY_SETS = {
-  early: ["none", "assembling-machine-2", "electric-furnace", "chemical-plant", "assembling-machine-2", "transport-belt", "fast-inserter", "medium-electric-pole", "normal"],
-  mid: ["nauvis_tier1", "assembling-machine-2", "electric-furnace", "chemical-plant", "assembling-machine-2", "fast-transport-belt", "bulk-inserter", "medium-electric-pole", "normal"],
-  nauvis: ["midgame_tier2", "assembling-machine-3", "electric-furnace", "chemical-plant", "assembling-machine-3", "express-transport-belt", "bulk-inserter", "auto_substation", "normal"],
+  early: ["none", "assembling-machine-1", "assembling-machine-1", "chemical-plant", "assembling-machine-1", "transport-belt", "inserter", "small-electric-pole", "normal"],
+  mid: ["nauvis_tier1", "assembling-machine-2", "assembling-machine-2", "chemical-plant", "assembling-machine-2", "fast-transport-belt", "bulk-inserter", "medium-electric-pole", "normal"],
+  nauvis: ["midgame_tier2", "assembling-machine-3", "assembling-machine-3", "chemical-plant", "assembling-machine-3", "express-transport-belt", "bulk-inserter", "auto_substation", "normal"],
   planets: ["midgame_tier2", "electromagnetic-plant", "foundry", "chemical-plant", "assembling-machine-3", "turbo-transport-belt", "stack-inserter", "auto_substation", "normal"],
   end: ["max_prod_speed_beacons", "electromagnetic-plant", "foundry", "cryogenic-plant", "assembling-machine-3", "turbo-transport-belt", "stack-inserter", "auto_substation", "normal"],
   eco: ["eco_low_power", "electromagnetic-plant", "foundry", "chemical-plant", "assembling-machine-3", "turbo-transport-belt", "stack-inserter", "auto_substation", "normal"],
@@ -343,7 +405,84 @@ let ownSets = PREFS.gear_sets && typeof PREFS.gear_sets === "object" ? {...PREFS
 const gearNow = () => GEAR.map(id => el(id).value);
 function useGear(values) {
   GEAR.forEach((id, i) => { if ([...el(id).options].some(o => o.value === values[i])) el(id).value = values[i]; });
+  appliedWhole.add("gear");
   gearChanged();
+}
+// ---- what the player has ----
+// The four answers to "What do you have in your game?": a ready set each, and for a beginner a small goal
+const HAVE = {
+  start: {set: "early", rate: 1},
+  mid: {set: "mid"},
+  late: {set: "nauvis"},
+  space: {values: ["midgame_tier2", "assembling-machine-3", "foundry", "chemical-plant", "assembling-machine-3", "turbo-transport-belt", "stack-inserter", "auto_substation", "normal"]},
+};
+// A beginner's set comes with 1/s; leaving that answer brings the earlier rate back, unless the player changed it since
+function rateForHave(key, rate, kept) {
+  if (HAVE[key].rate) return {rate: HAVE[key].rate, kept: rate === HAVE[key].rate ? kept : rate};
+  return {rate: kept && rate === HAVE.start.rate ? kept : rate};
+}
+// Somebody new is asked until they answer or close the window; `ask` keeps that over a reload. Old players are not asked
+const somebodyToAsk = prefs => !!(prefs.ask ?? (!prefs.gear && !prefs.product));
+// ---- end of what the player has ----
+// Icon panels need the circuit network (green science): off with the first set, back on with the next
+let panelsTaken = !!PREFS.panels_taken;  // kept: otherwise a reload leaves them off for good
+function useReady(id, values = READY_SETS[id]) {
+  const panels = el("chkSignposts");
+  if (id === "early" && panels.checked) { panels.checked = false; panelsTaken = true; }
+  else if (id !== "early" && panelsTaken) { panels.checked = true; panelsTaken = false; }
+  useGear(values);
+}
+async function chooseHave(key) {
+  el("dlgWelcome").close();
+  await ready;  // the lists are filled
+  const have = HAVE[key], was = welcomeReplaces ? haveNow() : null;
+  el("selPlanetPreset").value = "nauvis_main_bus";
+  useReady(have.set, have.values);
+  const {rate, kept} = rateForHave(key, rateNow, PREFS.have_rate);
+  if (rate !== rateNow) setRate(rate);
+  PREFS.have_rate = kept;
+  PREFS.have = key;  // the mall reads it
+  await refreshSupplyPreview(true);
+  appliedWhole.add("sources");
+  renderSpeedPicks();
+  keepSoon();
+  if (was) offerUndo(key, was);
+}
+// What an answer replaces, to put it back with one click
+const haveNow = () => ({gear: gearNow(), planet: el("selPlanetPreset").value, sources: SOURCES.map(valueOf), outside: [...externalItemsSet],
+  speed: [...speedSet], rate: rateNow, panels: el("chkSignposts").checked, taken: panelsTaken, have: PREFS.have, kept: PREFS.have_rate, mall: mlGearNow()});
+let haveBefore = null;
+function offerUndo(key, was) {
+  haveBefore = was;
+  el("haveUndo").firstElementChild.textContent = fill(t("wl_replaced"), {a: t(`wl_${key}`)});
+  el("haveUndo").classList.add("open");
+}
+const dropUndo = () => { haveBefore = null; el("haveUndo").classList.remove("open"); };
+async function undoHave() {
+  const was = haveBefore;
+  if (!was) return;
+  dropUndo();
+  el("selPlanetPreset").value = was.planet;
+  useGear(was.gear);
+  el("chkSignposts").checked = was.panels; panelsTaken = was.taken;
+  setRate(was.rate);
+  PREFS.have = was.have; PREFS.have_rate = was.kept;
+  mlGearBack(was.mall);
+  speedSet.clear(); was.speed.forEach(n => speedSet.add(n));
+  await refreshSupplyPreview(true);
+  SOURCES.forEach((id, i) => pick(id, was.sources[i]));
+  was.outside.forEach(n => externalItemsSet.add(n));
+  await refreshSupplyPreview(false);
+  appliedWhole.add("sources");
+  renderSpeedPicks();
+  keepSoon();
+}
+el("chkSignposts").addEventListener("change", () => { panelsTaken = false; });  // the player's own tick
+// A set chosen by hand: the notes about machines and modules must speak of the new gear
+function gearPicked(use) {
+  use();
+  renderQualityNote();
+  refreshSupplyPreview(false);
 }
 function gearChanged() {
   renderGearSets();
@@ -354,11 +493,15 @@ function renderGearSets() {
   const chip = (text, values, about) => {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = text; b.className = "q-btn";
-    b.onclick = () => useGear(values);
+    b.onclick = () => gearPicked(() => useGear(values));
     if (values.join() === now) { b.classList.add("active"); b.setAttribute("aria-pressed", "true"); note = about; }
     return b;
   };
-  const chips = Object.entries(READY_SETS).map(([id, values]) => chip(t(`set_${id}`), values, t(`setd_${id}`)));
+  const chips = Object.entries(READY_SETS).map(([id, values]) => {
+    const b = chip(t(`set_${id}`), values, t(`setd_${id}`));
+    b.onclick = () => gearPicked(() => useReady(id));
+    return b;
+  });
   for (const [name, values] of Object.entries(own)) {
     const b = chip(name, values, t("set_mine")), x = document.createElement("button"), both = document.createElement("span");
     x.type = "button"; x.className = "q-btn"; x.textContent = "×"; x.title = `${t("set_del")}: ${name}`; x.setAttribute("aria-label", x.title);
@@ -404,7 +547,7 @@ el("btnGameSave").onclick = async () => {
     if (r.ok) {
       const {gear, ...rest} = got;
       fromGame = rest;
-      useGear(GEAR.map(id => gear[id] || el(id).value));
+      gearPicked(() => useGear(GEAR.map(id => gear[id] || el(id).value)));
       renderRecipeGrid();
     } else gameSays = got.detail && I18N.en[got.detail.code] ? got.detail.code : "gs_failed";
   } catch (_) { gameSays = "gs_failed"; }
@@ -434,10 +577,14 @@ function fillSelect(sel, items, def, labelMap = null) {
   }
 }
 
+// Every assembler may make circuits and metal parts too, so each of the three lists offers all of them
+function withAssemblers(list) {
+  return [...list, ...catalog.machine_options.assembling.filter(a => !list.some(x => x.id === a.id))];
+}
 function fillLists() {
   fillSelect(el("selModulePreset"), catalog.module_presets, "midgame_tier2");
-  fillSelect(el("selMachElec"), catalog.machine_options.electronics, "assembling-machine-3");
-  fillSelect(el("selMachMetal"), catalog.machine_options.metallurgy, "foundry");
+  fillSelect(el("selMachElec"), withAssemblers(catalog.machine_options.electronics), "assembling-machine-3");
+  fillSelect(el("selMachMetal"), withAssemblers(catalog.machine_options.metallurgy), "foundry");
   fillSelect(el("selMachChem"), catalog.machine_options.chemistry, "chemical-plant");
   fillSelect(el("selMachAsm"), catalog.machine_options.assembling, "assembling-machine-3");
   fillSelect(el("selQuality"), catalog.qualities, "normal");
@@ -508,6 +655,13 @@ function skinSelect(sel, icon) {
   show = wireMenu(btn, menu);
   sel.pickFace();
 }
+// The banner above the drawing: the drawing, and the mall's line with its Stop, begin where it ends
+function fitWarn() {
+  const warn = el("gameWarn");
+  document.documentElement.style.setProperty("--warn-h", warn.hidden ? "0px" : `${warn.offsetHeight}px`);
+}
+new ResizeObserver(fitWarn).observe(el("gameWarn"));
+new MutationObserver(fitWarn).observe(el("gameWarn"), {attributes: true, attributeFilter: ["hidden"]});
 function renderGameWarn() {
   const game = catalog && catalog.game_check || {};
   if (game.problem) el("gameWarnText").textContent = fill(t("gm_" + game.problem), {v: game.version});
@@ -687,27 +841,58 @@ function renderSpeedPicks() {
     box.append(b);
   }
 }
-// The product cannot be made where the chosen sources are (the server says why, and which source would fit)
-let planetConflict = null;
+// Where the factory can stand: the chosen sources do not fit the product, or a recipe works on some planets only
+let planetConflict = null, planetPlace = null;
+const listOf = (items, type = "conjunction") => new Intl.ListFormat(numLocale(), {type}).format(items);
+const recipeName = n => { const rec = catalog && catalog.recipes.find(r => r.name === n); return rec ? recName(rec) : itemName(n); };
+function planetWords(c, note) {
+  const on = list => listOf(list.map(p => dict("planet_on")[p] || pretty(p)), "disjunction");
+  if (c) return fill(t(c.vulcanus_sources ? "planet_away" : "planet_only"),
+    {name: recipeName(c.recipe), where: on(c.vulcanus_sources ? c.missing_from : c.planets), what: listOf(c.missing.map(itemName))});
+  const names = [...new Set(note.why.map(w => recipeName(w.recipe)))];
+  if (!note.planets.length) return fill(t(note.space ? "planet_space" : "planet_none"), {recipes: listOf(names)});
+  return fill(t(note.here ? "planet_stand" : "planet_feed"), {recipes: listOf(names), where: on(note.planets)});
+}
 function renderPlanetNote() {
-  const c = planetConflict, note = el("planetNote");
-  note.classList.toggle("on", !!c);  // the words stay while it closes
-  el("stagePreviewBadge").parentElement.classList.toggle("warn-mark", !!c);
-  if (!c) return;
-  const list = (items, type) => new Intl.ListFormat(numLocale(), {type}).format(items);
-  const rec = catalog && catalog.recipes.find(r => r.name === c.recipe);
-  const where = (c.vulcanus_sources ? c.missing_from : c.planets).map(p => dict("planet_on")[p] || pretty(p));
-  el("planetNoteText").textContent = fill(t(c.vulcanus_sources ? "planet_away" : "planet_only"),
-    {name: rec ? recName(rec) : itemName(c.recipe), where: list(where, "disjunction"), what: list(c.missing.map(itemName), "conjunction")});
-  const fix = el("btnPlanetFix");
-  fix.classList.toggle("hidden", !c.preset);
-  if (!c.preset) return;
-  fix.textContent = fill(t("planet_fix"), {preset: dict("presets")[c.preset] || pretty(c.preset)});
+  const c = planetConflict, place = planetPlace, note = el("planetNote"), wrong = !!c || !!place && !place.here;
+  note.classList.toggle("on", !!(c || place));  // the words stay while it closes
+  el("stagePreviewBadge").parentElement.classList.toggle("warn-mark", wrong);
+  if (!c && !place) return;
+  note.classList.toggle("quiet", !wrong);
+  el("planetNoteText").textContent = planetWords(c, place);
+  const fix = el("btnPlanetFix"), preset = (c || place).preset;
+  fix.classList.toggle("hidden", !preset);
+  if (!preset) return;
+  fix.textContent = fill(t("planet_fix"), {preset: dict("presets")[preset] || pretty(preset)});
   fix.onclick = () => {
     const sel = el("selPlanetPreset");
-    sel.value = c.preset;
+    sel.value = preset;
     sel.dispatchEvent(new Event("change", {bubbles: true}));  // as if picked by hand, so it is remembered too
   };
+}
+// Machines chosen here that cannot make some recipe: which one stands there
+let machineSwaps = [];
+function renderMachineNote() {
+  const pairs = new Map();
+  for (const s of machineSwaps) {
+    const key = `${s.wanted} ${s.used}`;
+    if (!pairs.has(key)) pairs.set(key, {...s, recipes: []});
+    pairs.get(key).recipes.push(recipeName(s.recipe));
+  }
+  el("machineNote").classList.toggle("on", pairs.size > 0);
+  if (pairs.size) el("machineNoteText").replaceChildren(...[...pairs.values()].map(p => {
+    const line = document.createElement("span");
+    line.textContent = fill(t("machine_swap"), {wanted: itemName(p.wanted), used: itemName(p.used), recipe: listOf(p.recipes)});
+    return line;
+  }));
+}
+const machinesNow = () => ({electronics: el("selMachElec").value, metallurgy: el("selMachMetal").value,
+  chemistry: el("selMachChem").value, assembling: el("selMachAsm").value});
+const renderQualityNote = () => el("qualityNote").classList.toggle("on", el("selModulePreset").value === "quality_grind");
+// Messages of the search the server writes in English
+function searchError(text) {
+  const pole = /^No layout was found that the chosen power pole \((.+)\) can power/.exec(text || "");
+  return pole ? fill(t("err_pole"), {pole: itemName(pole[1])}) : text;
 }
 async function refreshSupplyPreview(resetIntermediates = false) {
   if (resetIntermediates) {
@@ -717,12 +902,14 @@ async function refreshSupplyPreview(resetIntermediates = false) {
   const supply = getSupplyChoices();
   const resp = await fetch("/api/supply-preview", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({recipe: selectedRecipe, supply}),
+    body: JSON.stringify({recipe: selectedRecipe, supply, machines: machinesNow()}),
   });
   if (!resp.ok) return;
   const info = await resp.json();
   planetConflict = info.planet_conflict && {...info.planet_conflict, recipe: info.recipe};
-  renderPlanetNote();
+  planetPlace = info.planet_note;
+  machineSwaps = info.machine_swaps || [];
+  renderPlanetNote(); renderMachineNote(); renderQualityNote();
   const isDirect = el("selPlanetPreset").value === "direct_only";
   el("wrapIron").classList.toggle("hidden", isDirect || !info.lineages.iron);
   el("wrapCopper").classList.toggle("hidden", isDirect || !info.lineages.copper);
@@ -853,8 +1040,9 @@ function renderUnit() {
     return b;
   }));
 }
-const clampRate = v => Math.max(0.05, Math.min(240, v));
+const clampRate = v => Math.max(RATE_LEAST, Math.min(RATE_MOST, v));
 const tidy = v => String(Math.round(v * 1000) / 1000).replace(".", (1.5).toLocaleString(numLocale()).charAt(1));
+// ---- a rate that is not taken ----
 // + - * / and brackets, worked out by hand: nothing typed here is ever run as code
 function calculate(text) {
   const parts = text.replace(/,/g, ".").replace(/[×x]/gi, "*").replace(/[÷:]/g, "/").match(/\d+\.?\d*|\.\d+|[-+*/()]|\S/g) || [];
@@ -870,6 +1058,24 @@ function calculate(text) {
   const sum = () => { let v = product(); while (parts[i] === "+" || parts[i] === "-") v = parts[i++] === "+" ? v + product() : v - product(); return v; };
   const v = sum();
   return i === parts.length && Number.isFinite(v) && v > 0 ? v : null;
+}
+const RATE_LEAST = 0.05, RATE_MOST = 240;  // per second
+// Will what stands in the field be replaced? `perUnit`: how many per second one of its unit is
+function rateRefused(text, perUnit) {
+  const v = calculate(text);
+  return v === null || v * perUnit < RATE_LEAST - 1e-9 || v * perUnit > RATE_MOST + 1e-9;
+}
+// ---- end of a rate that is not taken ----
+let rateNoteTimer = 0;
+// Leaving the field: what could not be taken is said under it, then fades
+function takeRate() {
+  const typed = el("numRate").value.trim(), refused = typed !== "" && rateRefused(typed, unitSize(unitNow()));  // an emptied field just gets its rate back
+  setRate(rateNow);  // the sum is replaced by its result, nonsense by the last good rate
+  clearTimeout(rateNoteTimer);
+  const note = el("rateNote"), said = v => `${tidy(v / unitSize(unitNow()))} ${unitName(unitNow())}`;
+  if (refused) note.textContent = fill(t("rate_changed"), {x: typed.slice(0, 20), a: said(RATE_LEAST), b: said(RATE_MOST), r: said(rateNow)});
+  note.classList.toggle("on", refused);
+  if (refused) rateNoteTimer = setTimeout(() => note.classList.remove("on"), 6000);
 }
 function setRate(perSec, from = "") {
   rateNow = clampRate(perSec);
@@ -895,10 +1101,7 @@ function buildStudioConfig() {
     target_recipe: selectedRecipe,
     target_items_per_sec: Math.round(rateNow * 1e6) / 1e6,
     supply: getSupplyChoices(),
-    machines: {
-      electronics: el("selMachElec").value, metallurgy: el("selMachMetal").value,
-      chemistry: el("selMachChem").value, assembling: el("selMachAsm").value,
-    },
+    machines: machinesNow(),
     speed_recipes: speedChoices().filter(r => speedSet.has(r.name)).map(r => r.name),
     module_preset: el("selModulePreset").value, quality: el("selQuality").value,
     beacon_strategy: "auto", belt_tier: el("selBelt").value, inserter_tier: el("selInserter").value,
@@ -1078,12 +1281,13 @@ function drawGeekChart(sim) {
   // The end of the search: what won, and whether the game has confirmed it
   const top = !isRunning && sim.status !== "verifying" && sim.variants && sim.variants[0];
   if (top && chartPanEnd === null) {
-    const sim_rate = simRate(top), bySimulator = sim_rate != null && simPasses(sim_rate, Math.min(sim.target_items_per_sec, top.items_per_sec));
-    const proven = top.real_items_per_sec != null;
+    const short = shortOf(sim, top), sim_rate = simRate(top), bySimulator = sim_rate != null && !short;
+    const proven = !!measured(sim, top)?.game && !short;
     const below = tipY + 22 < padT + ch - 2;  // under the end of the line, where the jumps above it do not reach
     const lbl = svgEl("text", {x: tipX - 10, y: below ? tipY + 22 : Math.max(padT + 12, tipY - 12), fill: proven ? "#7fd19b" : "#e6ebf2", "font-size": 12.5, "font-weight": 600, "text-anchor": "end"});
     if (bySimulator) lbl.setAttribute("fill", "#9fd0ff");
-    lbl.textContent = fill(t(proven ? "c_result_ok" : bySimulator ? "c_result_sim" : "c_result"), {a: fieldsOf(top.area)});
+    if (short) lbl.setAttribute("fill", short === "none" ? "#ff8a80" : "#f0b866");
+    lbl.textContent = fill(t(short ? `c_result_${short}` : proven ? "c_result_ok" : bySimulator ? "c_result_sim" : "c_result"), {a: fieldsOf(top.area)});
     marks.append(lbl);
   }
   svg.append(marks);
@@ -1238,12 +1442,13 @@ async function pollSimulation() {
     }
 
     endSearch();
+    if ((data.event_log || []).some(line => line.includes("could not be saved"))) notSaved("nosave_work");  // the automatic save
     if (data.variants && data.variants.length) {
       el("btnResetWarm").classList.remove("hidden");
       if (!openedSave) { activeVariantIdx = 0; renderActiveSim(!activeSnap && (el("chkAutoFit").checked || !bpState)); }
     }
     loadSaves();
-    if (data.status === "error") { searchOver(t("search_failed")); setStatus(`${t("search_failed")} ${data.error}`, true); showNoResult(data); return; }
+    if (data.status === "error") { searchOver(t("search_failed")); setStatus(`${t("search_failed")} ${searchError(data.error)}`, true); showNoResult(data); return; }
     const top = data.variants && data.variants[0];
     if (!top && data.status !== "stopped") {  // over without anything: say so, never "done"
       searchOver(t("none_title"));
@@ -1251,7 +1456,8 @@ async function pollSimulation() {
       showNoResult(data);
       return;
     }
-    const result = top ? ` ${t("sim_done_best")} ${fieldsOf(top.area)}, ${fmtNum(top.items_per_sec, 2)}/s.` : "";
+    const short = top ? shortOf(data, top) : "";
+    const result = top ? ` ${t("sim_done_best")} ${fieldsOf(top.area)}, ${short === "none" ? t("seal_none") : `${fmtNum(rateOf(data, top), 2)}/s${short ? ` (${fill(t("best_slow"), {g: fmtNum(goalOf(data, top), 2)})})` : ""}`}.` : "";
     const blocks = data.book ? ` ${fill(t("bk_done"), {n: data.book.length})}` : "";
     if (data.status === "stopped") tabTitle(); else searchOver(`${t("title_ready")}${blocks ? `:${blocks}` : top ? `: ${fieldsOf(top.area)}` : ""}`);
     setStatus(`${t(data.status === "stopped" ? "sim_done_stop" : "sim_done_conv")} ${data.elapsed_sec.toFixed(0)} s.${blocks || result}`);
@@ -1297,7 +1503,7 @@ function bookNote(sim) {
   const how = document.createElement("p"), copy = document.createElement("button");
   how.className = "book-how"; how.textContent = fill(t("bk_how"), {n: sim.book.length});
   copy.type = "button"; copy.className = "btn soft"; copy.textContent = t("bk_copy");
-  copy.onclick = () => copyText(copy, bookString);
+  copy.onclick = () => copyText(copy, bookString, noteCopy);
   return [how, copy];
 }
 function renderResultHead() {
@@ -1336,6 +1542,8 @@ for (const [g, teeth, r] of [[".big", 12, 24], [".small", 8, 15]]) {
 function showWorking(on) {
   el("working").classList.toggle("hidden", !on);
   if (!on) return;
+  showNote("copyNote", []);
+  showNote("aquiloNote", []);
   el("noResult").classList.add("hidden");
   document.body.classList.remove("bare");  // results will come here
   const rec = catalog && catalog.recipes.find(r => r.name === selectedRecipe);
@@ -1348,15 +1556,18 @@ function showWorking(on) {
   scheduleCanvasDraw();  // only the dots stay
 }
 
+// ---- the layout on screen ----
 // The layout on screen: a result, or a step of the search when one is picked
 function activeLayout() {
   const sim = shownSim();
   if (!sim) return null;
-  if (openedSave) return sim.variants[0];
+  if (openedSave) return sim.variants[activeVariantIdx] || sim.variants[0];
   if (activeSnap) return activeSnap.layout;
   const m = activeStep && (sim.milestones || []).find(x => x.name === activeStep);
   return (m && stepLayouts[m.variant_id]) || (sim.variants && sim.variants[activeVariantIdx]) || null;
 }
+
+// ---- end of the layout on screen ----
 
 async function pickStep(m) {
   const sim = currentSim;
@@ -1401,7 +1612,9 @@ function stepCards(sim) {
     const worked = real == null ? simRate(m) ?? simRate(loaded) : null;
     if (real != null) note.className = "proven";
     if (worked != null) note.className = "simulated";
-    const rate = real != null ? `${t("proven")} ${fmtNum(real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t(bySim() ? "not_checked" : "unmeasured");
+    const short = shortOf(sim, {...loaded, ...m, real_items_per_sec: real, simulated_items_per_sec: worked, items_per_sec: loaded?.items_per_sec});
+    if (short) note.className = short === "none" ? "broken" : "slow";
+    const rate = short === "none" ? t("seal_none") : real != null ? `${t(short ? "seal_slow" : "proven")} ${fmtNum(real, 2)}/s` : worked != null ? `${t(short ? "seal_sim_slow" : "seal_sim")} ${fmtNum(worked, 2)}/s` : t(bySim() ? "not_checked" : "unmeasured");
     note.textContent = `${m.tile_width}×${m.tile_height}, ${rate}`;
     c.append(what, size, note);
     c.onclick = () => pickStep(m);
@@ -1409,6 +1622,17 @@ function stepCards(sim) {
   })];
 }
 
+// ---- the gear of a layout ----
+// The machine there are most of (beacons aside) and the belt, read from the layout itself
+function gearOf(v) {
+  const most = pick => {
+    const n = new Map();
+    for (const e of v.entities || []) if (pick(e)) n.set(e.name, (n.get(e.name) || 0) + 1);
+    return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  return [most(e => e.recipe), most(e => /(^|-)transport-belt$/.test(e.name))].filter(Boolean);
+}
+// ---- end of the gear of a layout ----
 function renderActiveSim(autoFit = true) {
   const rd = shownSim();
   if (!rd || !rd.variants || !rd.variants.length) return;
@@ -1430,7 +1654,7 @@ function renderActiveSim(autoFit = true) {
   if (btnOr && catalog && catalog.oracle_available) btnOr.classList.toggle("hidden", !!openedSave);
   el("btnSave").classList.toggle("hidden", !!openedSave);
 
-  if (openedSave || activeVariantIdx >= rd.variants.length) activeVariantIdx = 0;
+  if (activeVariantIdx >= rd.variants.length) activeVariantIdx = 0;
   if (activeSnap && !openedSave) {
     const c = document.createElement("button"), what = document.createElement("strong"), size = document.createElement("small"), back = document.createElement("small");
     c.type = "button"; c.className = "path-card active"; c.dataset.key = "snap";
@@ -1448,11 +1672,12 @@ function renderActiveSim(autoFit = true) {
     c.dataset.key = v.variant_id;
     c.className = "path-card" + (idx === activeVariantIdx && !activeStep && (!activeSnap || openedSave) ? " active" : "");
     const head = document.createElement("strong"); head.textContent = fieldsOf(v.area);
-    const sub = document.createElement("small"); sub.textContent = `${v.tile_width}×${v.tile_height}, ${fmtNum(v.items_per_sec, 2)}/s`;
+    const short = shortOf(rd, v), m = measured(rd, v);
+    const sub = document.createElement("small"); sub.textContent = `${v.tile_width}×${v.tile_height}, ${short ? ofGoal(rd, v) : `${fmtNum(rateOf(rd, v), 2)}/s`}`;
     const block = (rd.book || []).find(b => b.variant_id === v.variant_id);
     if (block) {  // a block of a book: its number, product and copies come first
       head.replaceChildren(`${block.number}. `, makeIcon(block.item), ` ${itemName(block.item)}`);
-      sub.textContent = `${block.copies > 1 ? `${block.copies}× ` : ""}${v.tile_width}×${v.tile_height}, ${fmtNum(block.total, 2)}/s ${t("bk_total")}`;
+      sub.textContent = `${block.copies > 1 ? `${block.copies}× ` : ""}${v.tile_width}×${v.tile_height}, ${fmtNum(m ? m.rate * block.copies : block.total, 2)}/s ${t("bk_total")}`;
     }
     c.append(head, sub);
     if (block) c.append(blockLines(block));
@@ -1461,18 +1686,26 @@ function renderActiveSim(autoFit = true) {
     // What the real game measured stands out; a rate the program only worked out does not look the same
     const seal = document.createElement("span"), worked = real == null ? v.simulated_items_per_sec : null;
     const each = block && block.copies > 1 ? ` ${t("bk_each")}` : "";
-    if (!works(v)) { seal.className = "seal bad"; seal.textContent = t("broken"); }
-    else if (real != null) { seal.className = "seal ok"; seal.textContent = `${t("seal_ok")} ${fmtNum(real, 2)}/s${each}`; seal.title = t("seal_ok_d"); }
+    if (!works(v)) { seal.className = "seal bad"; seal.textContent = t(short === "none" ? "seal_none" : "broken"); }
+    else if (real != null) {
+      seal.className = short ? "seal slow" : "seal ok";
+      seal.textContent = `${t(short ? "seal_slow" : "seal_ok")} ${fmtNum(real, 2)}/s${each}`; seal.title = t("seal_ok_d");
+    }
     else if (worked != null) {
-      const ok = simPasses(worked, block ? v.items_per_sec : Math.min(rd.target_items_per_sec, v.items_per_sec));
-      seal.className = ok ? "seal sim" : "seal slow";
-      seal.textContent = `${t(ok ? "seal_sim" : "seal_sim_slow")} ${fmtNum(worked, 2)}/s${each}`; seal.title = t("seal_sim_d");
+      seal.className = short ? "seal slow" : "seal sim";
+      seal.textContent = `${t(short ? "seal_sim_slow" : "seal_sim")} ${fmtNum(worked, 2)}/s${each}`; seal.title = t("seal_sim_d");
     }
     else if (rd.checker === "simulator" && rd.status !== "running" && rd.status !== "verifying") {
       seal.className = "seal guess"; seal.textContent = `${t("seal_unchecked")} ${fmtNum(v.items_per_sec, 2)}/s`; seal.title = t("seal_unchecked_d");
     }
     else { seal.className = "seal guess"; seal.textContent = `${t("seal_guess")} ${fmtNum(v.items_per_sec, 2)}/s`; seal.title = t("unmeasured"); }
     c.append(seal);
+    const gear = gearOf(v);
+    if (gear.length) {
+      const line = document.createElement("small"); line.className = "gear";
+      line.textContent = gear.map(n => /belt$/.test(n) ? t(`unit_${n}`) : entName(n)).join(", ");  // belts by their colour
+      c.append(line);
+    }
     // Something that spoils: the nutrients to bring and the belt that takes spoilage out, said in words
     const fed = (v.raw_inputs_per_sec || {}).nutrients;
     for (const say of [fed && t("nutrients_in").replace("{n}", fmtNum(fed, 2)), (v.byproducts_per_sec || {}).spoilage && t(v.entities.some(e => (e.filters || []).some(f => f.endsWith("-seed"))) ? "spoil_seeds" : "spoil_out")]) {
@@ -1491,7 +1724,7 @@ function renderActiveSim(autoFit = true) {
       note.textContent = t("joining").replace("{n}", Math.round(v.joining_share * 100));
       c.append(note);
     }
-    c.onclick = () => { activeVariantIdx = idx; activeStep = null; activeSnap = null; renderActiveSim(true); };
+    c.onclick = () => { activeVariantIdx = idx; activeStep = null; activeSnap = null; if (openedSave && openedSave.book) savedBlocks[openedSave.save.id] = idx; renderActiveSim(true); };
     cards.appendChild(c);
   });
   if (activeStep && !(rd.milestones || []).some(m => m.name === activeStep && stepLayouts[m.variant_id])) activeStep = null;
@@ -1506,10 +1739,17 @@ function renderActiveSim(autoFit = true) {
   const av = activeLayout();
   const avOracle = oById[av.variant_id];
 
+  const made = measured(rd, av), short = shortOf(rd, av);
+  // the OUT badges of the drawing say what was measured, not what was planned
+  const product = (rd.book || []).find(b => b.variant_id === av.variant_id)?.item || catalog?.recipes.find(r => r.name === rd.target_recipe)?.product;
+  av.made = made ? {rate: made.rate, item: product, short} : null;
+  if (notedFor !== `${av.variant_id} ${short}` && !(rd.book && rd.variants.some(x => `${x.variant_id} ${shortOf(rd, x)}` === notedFor))) showNote("copyNote", []);
+  showNote("aquiloNote", onAquilo(av) ? [t("aquilo_cold")] : []);
   renderMadeBy(av);
   renderGraph(av);
   el("kpiDim").textContent = `${av.tile_width}×${av.tile_height}`;
-  el("kpiRate").textContent = `${fmtNum(avOracle ? avOracle.real_items_per_sec : simRate(av) ?? av.items_per_sec, 2)}/s`;
+  el("kpiRate").textContent = short === "none" ? t("seal_none") : short ? ofGoal(rd, av) : `${fmtNum(rateOf(rd, av), 2)}/s`;
+  el("kpiRate").className = {slow: "warn", none: "bad"}[short] || "";
   el("kpiPower").textContent = `${av.power_mw.toFixed(2)} MW`;
   el("kpiBelt").textContent = `${av.max_belt_load_pct.toFixed(0)}%`;
   el("kpiDens").textContent = `${(av.packing_density * 100).toFixed(1)}%`;
@@ -1525,6 +1765,11 @@ function renderActiveSim(autoFit = true) {
   // AI Diagnosis + Real Factorio 2.1 Oracle + Audit Tab
   renderScoreBreakdown(av.score_breakdown);
   const diag = el("aiDiagList"); diag.textContent = "";
+  if (short) {
+    const box = document.createElement("div"); box.className = "diag-box short";
+    box.textContent = fill(t("short_note"), {r: fmtNum(made.rate, 2), g: fmtNum(goalOf(rd, av), 2)});
+    diag.appendChild(box);
+  }
   if (avOracle) {
     const ob = document.createElement("div");
     ob.className = "diag-box";
@@ -1554,6 +1799,9 @@ function renderActiveSim(autoFit = true) {
 
   // Stages Table
   const tb = el("stagesTbody"); tb.textContent = "";
+  // Only the product itself is measured: its row says so, the others stay the plan
+  const lastItem = (rd.book || []).find(b => b.variant_id === av.variant_id)?.item || rd.target_recipe;
+  el("stagesNote").classList.toggle("hidden", !made || !av.stages.some(s => s.recipe_name === lastItem));
   for (const s of av.stages) {
     const tr = document.createElement("tr");
     const cells = [
@@ -1561,7 +1809,7 @@ function renderActiveSim(autoFit = true) {
       {t: s.recipe_name, icon: s.recipe_name},
       {t: s.machine_name, icon: s.machine_name},
       {t: s.required_per_sec.toFixed(2)},
-      {t: s.actual_per_sec.toFixed(2)},
+      made && s.recipe_name === lastItem ? {t: made.rate.toFixed(2), cls: {slow: "warn", none: "bad"}[short] || "measured"} : {t: s.actual_per_sec.toFixed(2)},
       {t: `${s.machine_count} (${s.parallel_rows}×)`},
       {t: `${s.max_belt_load_pct.toFixed(0)}%${s.dual_lane_output ? " ⇄" : ""}`},
       {t: `${s.inserter_out_count}× ${s.inserter_status}`},
@@ -1569,6 +1817,7 @@ function renderActiveSim(autoFit = true) {
     ];
     for (const c of cells) {
       const td = document.createElement("td");
+      if (c.cls) td.className = c.cls;
       if (c.icon) { td.style.whiteSpace = "nowrap"; td.appendChild(makeIcon(c.icon, "ico-md")); }
       td.appendChild(document.createTextNode(c.t));
       tr.appendChild(td);
@@ -1653,10 +1902,14 @@ function glideStep(now) {
   camFrame = there ? 0 : requestAnimationFrame(glideStep);
   scheduleCanvasDraw();
 }
+// ---- the room beside a drawing ----
+const NARROW_PX = 500;  // a phone: short badges, and the layout takes what they leave
+const sideRoom = width => width < NARROW_PX ? 86 : 150;
+// ---- end of the room beside a drawing ----
 function fitViewport(w, h, glide = false) {
   const b = el("bpCanvas").getBoundingClientRect();
   const high = b.height - (el("dlgChart").open ? el("dlgChart").offsetHeight + 8 : 0);  // the chart covers the lower part
-  const side = 150, s = Math.min(1.6, Math.max(0.01, Math.min((b.width - side * 2) / Math.max(1, w), (high - 48) / Math.max(1, h))));  // the badges with amounts stand beside the layout
+  const side = sideRoom(b.width), s = Math.min(1.6, Math.max(0.01, Math.min((b.width - side * 2) / Math.max(1, w), (high - 48) / Math.max(1, h))));  // the badges with amounts stand beside the layout
   const x = (b.width - w * s) / 2, y = (high - h * s) / 2;
   if (glide) { glideTo(x, y, s); return; }
   stopGlide();
@@ -1737,10 +1990,12 @@ window.addEventListener("keydown", e => {
 window.addEventListener("keyup", e => { moveFast = e.shiftKey; held.delete(e.code); });
 window.addEventListener("blur", () => held.clear());
 
+if (touchOnly()) document.querySelector("#emptyHint span").textContent = t("empty_1");  // already while the page loads
 async function init() {
   catalog = await (await fetch("/api/catalog")).json();
   // The player's game, said once at the start: what will not work without Factorio 2.1 with Space Age
   renderGameWarn();
+  el("chkAutoOracle").closest("label").classList.toggle("hidden", noGame());  // nothing to measure in
   if ((catalog.game_check || {}).problem) el("gameWarn").hidden = false;
   if (catalog.version) {
     el("appVersion").textContent = catalog.version;
@@ -1782,6 +2037,7 @@ async function init() {
   loadSaves();
   await pollIdleTelemetry();
   setInterval(pollIdleTelemetry, 1400);
+  appliedWhole.clear();  // loading the kept gear is not applying a set
   prefsReady = true;
   keepPrefs();
 }
@@ -1814,11 +2070,27 @@ function iconsMissing() {
   openDlg("dlgIcons"); el("btnIconsOk").focus();
 }
 el("btnIconsOk").onclick = () => el("dlgIcons").close();
-function openWelcome() { openDlg("dlgWelcome"); el("btnWelcomeGo").focus(); }
+let welcomeReplaces = false;
+// With the question shown the four answers are the way on and the plain button says "skip"; Enter alone chooses nothing
+function openWelcome(ask = false, replaces = false) {
+  welcomeReplaces = replaces;
+  el("wlHave").hidden = !ask; el("wlReplaces").hidden = !replaces;
+  const go = el("btnWelcomeGo");
+  go.classList.toggle("primary", !ask);
+  go.dataset.i18n = ask ? "wl_skip" : "wl_go"; go.textContent = t(go.dataset.i18n);
+  openDlg("dlgWelcome");
+  (ask ? el("wlHave") : go).focus({preventScroll: true});  // a phone keeps the question in sight
+}
+for (const b of el("wlHave").querySelectorAll("[data-have]")) b.onclick = () => chooseHave(b.dataset.have);
+el("btnHave").onclick = () => { el("dlgInputs").close(); dropUndo(); openWelcome(true, true); };
 el("btnWelcomeGo").onclick = () => el("dlgWelcome").close();
-el("dlgWelcome").addEventListener("close", () => { PREFS.welcome = 1; try { localStorage.setItem("bp_studio_welcome", "1"); } catch { /* private window */ } keepSoon(); });
+el("dlgWelcome").addEventListener("close", () => {
+  PREFS.welcome = 1; try { localStorage.setItem("bp_studio_welcome", "1"); } catch { /* private window */ }
+  keepSoon();
+});
 el("btnAbout").onclick = () => { el("dlgOptions").close(); openWelcome(); };
-if (!PREFS.welcome && !localStorage.getItem("bp_studio_welcome")) setTimeout(openWelcome, 350);
+// asked only of somebody new: whoever has settings keeps them
+if (!PREFS.welcome && !localStorage.getItem("bp_studio_welcome")) { PREFS.ask = somebodyToAsk(PREFS) ? 1 : 0; setTimeout(() => openWelcome(!!PREFS.ask), 350); }
 const prefsNow = () => ({
   lang: currentLang, product: selectedRecipe, rate: Math.round(rateNow * 1e6) / 1e6, unit: rateUnit,
   planet: el("selPlanetPreset").value, sources: Object.fromEntries(SOURCES.map(id => [id, valueOf(id)])), outside: [...externalItemsSet],
@@ -1826,16 +2098,91 @@ const prefsNow = () => ({
   workers: parseInt(el("rngWorkers").value, 10), ...Object.fromEntries(Object.entries(FIELDS).map(([key, id]) => [key, valueOf(id)])),
   look: Object.fromEntries(LOOK.map(id => [id, valueOf(id)])),
   mall: typeof mallPrefs === "function" ? mallPrefs() : PREFS.mall,
-  welcome: PREFS.welcome || undefined,
+  save_blocks: savedBlocks,
+  welcome: PREFS.welcome || undefined, ask: PREFS.welcome ? undefined : PREFS.ask,
+  have: PREFS.have, have_rate: PREFS.have_rate, panels_taken: panelsTaken || undefined,
 });
-let prefsReady = false, prefsKept = "", prefsTimer = 0;
+// ---- a save that failed ----
+// Said where the reader looks (also over an open window) until they close it or that kind of saving works again
+let saveWarnShut = "";
+function notSaved(key) {
+  if (saveWarnShut === key) return;
+  const box = el("saveWarn"), over = document.querySelector("dialog:modal") || document.body;
+  box.dataset.why = key;
+  box.firstElementChild.textContent = t(key);
+  if (box.parentElement !== over) { over.append(box); void box.offsetWidth; }  // laid out once, so that it glides in
+  box.classList.add("open");
+}
+function savedAgain(key) {
+  if (saveWarnShut === key) saveWarnShut = "";
+  if (el("saveWarn").dataset.why === key) el("saveWarn").classList.remove("open");
+}
+function closeSaveWarn() { saveWarnShut = el("saveWarn").dataset.why; el("saveWarn").classList.remove("open"); }
+document.addEventListener("close", e => { if (e.target === el("saveWarn").parentElement) document.body.append(el("saveWarn")); }, true);
+window.addEventListener?.("bp-not-kept", e => notSaved(e.detail || "nosave_work"));  // the browser version could not keep its files
+// ---- end of a save that failed ----
+
+// ---- settings of two tabs ----
+// The settings are written whole, so a tab writes only what it changed itself since its last writing; the rest stays
+// as another tab left it. These are merged name by name:
+const BY_NAME = ["gear_sets", "look", "mall", "save_blocks", "gear", "sources"];
+function mergePrefs(base, mine, theirs, byName = BY_NAME, inside = false) {
+  const out = {};
+  for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine), ...Object.keys(base)])) {
+    const changed = JSON.stringify(mine[k]) !== JSON.stringify(base[k]);
+    // inside a list of names, a name the other tab no longer has was removed there
+    const v = byName.includes(k) && k in theirs ? mergePrefs(base[k] || {}, mine[k] || {}, theirs[k] || {}, [], true)
+      : changed || !(inside || k in theirs) ? mine[k] : theirs[k];
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+// A set applied in one tab replaces all its fields, also those it did not change there
+function mergeWhole(all, mine, whole) {
+  for (const k of whole) all[k] = mine[k];
+  return all;
+}
+// ---- end of settings of two tabs ----
+const appliedWhole = new Set();  // "gear", "sources": set as one since the last writing
+// What the tabs of this browser wrote last. Each tab starts it again from what it was opened with (the file)
+const PREFS_SHARED = "bp_studio_prefs";
+const sharedPrefs = text => { try { return JSON.parse(text ?? localStorage.getItem(PREFS_SHARED)) || null; } catch { return null; } };
+const sharePrefs = all => { try { localStorage.setItem(PREFS_SHARED, JSON.stringify(all)); } catch { /* private window */ } };
+sharePrefs(PREFS);
+let prefsReady = false, prefsKept = "", prefsBase = null, prefsTimer = 0;
+// What another tab saved under a name of its own shows here too
+function takeShared(theirs, all) {
+  if (theirs.gear_sets && JSON.stringify(all.gear_sets) !== JSON.stringify(ownSets)) {
+    ownSets = {...all.gear_sets};
+    glide(el("gearSets"), renderGearSets, n => n.textContent);
+  }
+  if (prefsBase && theirs.gear_sets) prefsBase.gear_sets = theirs.gear_sets;
+  if (theirs.save_blocks) {
+    savedBlocks = {...all.save_blocks};
+    if (prefsBase) prefsBase.save_blocks = theirs.save_blocks;
+  }
+}
+window.addEventListener("storage", e => {
+  const theirs = e.key === PREFS_SHARED && prefsReady && prefsBase ? sharedPrefs(e.newValue) : null;
+  if (theirs) takeShared(theirs, mergePrefs(prefsBase, prefsNow(), theirs));
+});
 function keepPrefs(last = false) {
   clearTimeout(prefsTimer);
   if (!prefsReady) return;
   const text = JSON.stringify(prefsNow());
-  if (text === prefsKept) return;
+  if (text === prefsKept && !appliedWhole.size) return;
   prefsKept = text;
-  fetch("/api/settings", {method: "PUT", headers: {"Content-Type": "application/json"}, body: text, keepalive: last}).catch(() => { prefsKept = ""; });
+  const mine = JSON.parse(text), theirs = sharedPrefs() || mine;
+  const all = mergeWhole(mergePrefs(prefsBase || mine, mine, theirs), mine, appliedWhole);
+  appliedWhole.clear();
+  prefsBase = mine;
+  takeShared(theirs, all);
+  if (all.gear_sets) prefsBase.gear_sets = all.gear_sets;
+  if (all.save_blocks) prefsBase.save_blocks = all.save_blocks;
+  sharePrefs(all);
+  fetch("/api/settings", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(all), keepalive: last})
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); savedAgain("nosave_settings"); })
+    .catch(() => { prefsKept = ""; notSaved("nosave_settings"); });
 }
 const keepSoon = () => { clearTimeout(prefsTimer); prefsTimer = setTimeout(keepPrefs, 500); };
 for (const kind of ["change", "input", "click", "submit", "keyup"]) document.addEventListener(kind, keepSoon);
@@ -1849,8 +2196,11 @@ el("btnResetPrefs").onclick = async () => {
     return;
   }
   prefsReady = false;  // nothing is written any more
-  const r = await fetch("/api/settings", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({lang: currentLang, gear_sets: ownSets})});
+  const left = {lang: currentLang, gear_sets: ownSets};
+  sharePrefs(left);
+  const r = await fetch("/api/settings", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(left)});
   if (r.ok) { el("chkLeave").checked = false; location.reload(); }
+  else { prefsReady = true; notSaved("nosave_settings"); }
 };
 
 // ---- The end of a search ----
@@ -1886,7 +2236,7 @@ function showLive(data, step) {
 function showNoResult(data) {
   el("emptyHint").classList.add("hidden");
   const log = data.event_log || [], last = [...log].reverse().find(l => !/^\[\s*[\d.]+s\] Blueprint Studio/.test(l)) || "";
-  el("noResultWhy").textContent = data.error ? `${t("search_failed")} ${data.error}` : last ? `${t("none_last")} ${last.replace(/^\[[^\]]*\]\s*/, "")}` : "";
+  el("noResultWhy").textContent = data.error ? `${t("search_failed")} ${searchError(data.error)}` : last ? `${t("none_last")} ${last.replace(/^\[[^\]]*\]\s*/, "")}` : "";
   el("noResultLog").textContent = log.join("\n");
   el("noResult").classList.remove("hidden");
 }
@@ -1910,15 +2260,16 @@ window.addEventListener("beforeunload", ev => { if (activeSimId && el("chkLeave"
 
 el("txtRecipeSearch").oninput = renderRecipeGrid;
 el("chkUnlocked").addEventListener("change", renderRecipeGrid);
-el("selModulePreset").addEventListener("change", renderSpeedPicks);
+el("selModulePreset").addEventListener("change", () => { renderSpeedPicks(); renderQualityNote(); });
+for (const id of ["selMachElec", "selMachMetal", "selMachChem", "selMachAsm"]) el(id).addEventListener("change", () => refreshSupplyPreview(false));
 el("selPlanetPreset").onchange = () => refreshSupplyPreview(true);
 for (const id of ["selIron", "selCopper", "selWater", "selOil", "selPlastic"]) el(id).onchange = () => refreshSupplyPreview(false);
 el("rngRate").oninput = e => setRate(sliderToRate(e.target.value), "slider");
-el("numRate").oninput = readRate;
+el("numRate").oninput = () => { el("rateNote").classList.remove("on"); readRate(); };
 el("numRate").onfocus = e => e.target.select();
-el("numRate").onblur = () => setRate(rateNow);  // the sum is replaced by its result, nonsense by the last good rate
+el("numRate").onblur = takeRate;
 el("numRate").onkeydown = e => {
-  if (e.key === "Enter") { setRate(rateNow); e.target.select(); }
+  if (e.key === "Enter") { takeRate(); e.target.select(); }
   else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
     e.preventDefault();
     const by = (BELT_RATES[unitNow()] ? .1 : unitNow() === "min" ? 10 : 1) * (e.shiftKey ? 5 : 1) * (e.key === "ArrowUp" ? 1 : -1);
@@ -1943,7 +2294,7 @@ el("rngWorkers").oninput = e => {
 window.addEventListener("resize", () => { if (currentSim && el("dlgChart").open) drawGeekChart(currentSim); });
 // The drawing area has no fixed size, so the picture follows it
 new ResizeObserver(() => { if (bpState) fitViewport(worldW, worldH); else scheduleCanvasDraw(); }).observe(el("bpCanvas"));
-el("btnStart").onclick = () => startSimulation();
+el("btnStart").onclick = () => { dropUndo(); startSimulation(); };
 el("btnStop").onclick = async () => {
   if (!activeSimId) return;
   el("btnStop").disabled = true;
@@ -1960,26 +2311,41 @@ for (const id of LOOK) {
 }
 el("btnFit").onclick = () => { if (bpState) fitViewport(worldW, worldH, true); };
 const shownString = async () => activeLayout().blueprint_string || loadBlueprintString(currentSim, activeVariantIdx);
+// ---- where the test copy is made ----
+// The server makes it from a result or a saved block. A step or a moment of the search has one only when it is one of
+// the results; "" otherwise, so another layout is never given in its place
+function testPlace(save, sim, shown, idx, lang) {
+  if (save) return `/api/saves/${encodeURIComponent(save.save.id)}/test/${idx}`;
+  const things = JSON.stringify(shown.entities);
+  const at = sim.variants[idx] === shown ? idx : sim.variants.findIndex(v => JSON.stringify(v.entities) === things);
+  return at < 0 ? "" : `/api/sim/${sim.sim_id}/test/${at}?version=${sim.version}&lang=${lang}`;
+}
+// ---- end of where the test copy is made ----
 // The shown layout with endless chests on its inputs and outputs, to run it in the editor of Factorio
 async function testString() {
-  const url = openedSave ? `/api/saves/${encodeURIComponent(openedSave.save.id)}/test/${activeVariantIdx}`
-    : `/api/sim/${currentSim.sim_id}/test/${activeVariantIdx}?version=${currentSim.version}&lang=${currentLang}`;
-  const r = await fetch(url);
-  return r.ok ? (await r.json()).blueprint_string : "";
+  for (let tries = 0; tries < 20; tries++) {
+    const url = testPlace(openedSave, currentSim, activeLayout(), activeVariantIdx, currentLang);
+    if (!url) { showNote("copyNote", [t("cp_test_later")]); return ""; }
+    const r = await fetch(url);
+    if (r.ok) return (await r.json()).blueprint_string;
+    if (r.status !== 409) break;
+    await new Promise(ok => setTimeout(ok, 300));  // the search found a newer result: the page shows it in a moment
+  }
+  return "";
 }
 async function bookString() {
   if (openedSave) return openedSave.book_string || shownString();  // a saved blueprint is alone, unless it is a book
   const r = await fetch(`/api/sim/${currentSim.sim_id}/book?lang=${currentLang}`);
   return r.ok ? (await r.json()).book_string : "";
 }
-el("btnCopyBp").onclick = e => { if (activeLayout()) copyText(e.target, shownString); };
-el("btnCopyBook").onclick = e => { if (activeLayout()) copyText(e.target, bookString); };
+el("btnCopyBp").onclick = e => { if (activeLayout()) copyText(e.target, shownString, noteCopy); };
+el("btnCopyBook").onclick = e => { if (activeLayout()) copyText(e.target, bookString, noteCopy); };
 el("copyMenu").onclick = ev => {
   const what = ev.target.closest("[data-copy]"), btn = el("btnCopyBp");
   if (!what || !activeLayout()) return;
   if (ev.detail === 0) el("btnCopyMore").focus();
   if (what.dataset.copy === "card") saveCard(btn).catch(err => { console.error(err); tell(btn, t("copy_fail"), false); });
-  else copyText(btn, {book: bookString, test: testString}[what.dataset.copy] || shownString);
+  else copyText(btn, {book: bookString, test: testString}[what.dataset.copy] || shownString, noteCopy);
 };
 document.addEventListener("keydown", ev => {
   if (ev.key !== "Escape") return;
@@ -2018,8 +2384,9 @@ async function saveCard(btn) {
   ctx.fillText(facts, 98, y + 76);
   const x = 98 + ctx.measureText(facts).width;
   const worked = real == null ? v.simulated_items_per_sec : null;
-  ctx.fillStyle = real != null ? "#7fd19b" : worked != null ? "#9fd0ff" : "#a3b0c2";
-  ctx.fillText(real != null ? `${t("proven")} ${fmtNum(real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t(bySim() ? "not_checked" : "unmeasured"), x, y + 76);
+  const short = shortOf(sim, v);
+  ctx.fillStyle = short ? "#f0b866" : real != null ? "#7fd19b" : worked != null ? "#9fd0ff" : "#a3b0c2";
+  ctx.fillText(short === "none" ? t("seal_none") : short ? `${t(real != null ? "seal_slow" : "seal_sim_slow")} ${fmtNum(real ?? worked, 2)}/s` : real != null ? `${t("proven")} ${fmtNum(real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t(bySim() ? "not_checked" : "unmeasured"), x, y + 76);
   ctx.textAlign = "right"; ctx.fillStyle = "#7d8ca1"; ctx.font = '14px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`Blueprint Studio ${catalog.version}`, W - 24, y + 46);
   const blob = await new Promise(ok => c.toBlob(ok, "image/png")), a = document.createElement("a");
@@ -2113,13 +2480,17 @@ function saveRow(s, trash, open, title) {
   const row = document.createElement("div"); row.className = "save"; row.dataset.key = s.id;
   const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const button = (text, act, cls = "btn") => { const b = make("button", cls, text); b.type = "button"; b.onclick = () => act(b).catch(err => setStatus(`${t("sv_fail")}: ${err.message}`, true)); return b; };
-  const change = async what => { Object.assign(s, await savesCall(`/${encodeURIComponent(s.id)}`, "PATCH", what)); };
+  const change = async what => {
+    try { Object.assign(s, await savesCall(`/${encodeURIComponent(s.id)}`, "PATCH", what)); savedAgain("nosave_change"); }
+    catch (err) { notSaved("nosave_change"); throw err; }
+  };
   const name = make("input", "save-name"); name.type = "text"; name.maxLength = 120; name.value = s.name; name.setAttribute("aria-label", t("sv_label")); name.disabled = trash;
-  name.onchange = () => { if (name.value.trim()) change({name: name.value.trim()}).catch(() => { name.value = s.name; }); else name.value = s.name; };
+  name.onchange = () => { if (name.value.trim()) change({name: name.value.trim()}).catch(() => {}); else name.value = s.name; };  // not kept: what was typed stays
   name.onkeydown = ev => { if (ev.key === "Enter") name.blur(); };
   const worked = s.real == null ? s.simulated : null;
-  const facts = make("div", "facts"), real = make("span", s.real != null ? "proven" : worked != null ? "simulated" : "",
-    s.real != null ? `${t("proven")} ${fmtNum(s.real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t("unmeasured"));
+  const got = s.real ?? worked, short = s.book || got == null || !s.goal ? "" : !(got > 0) ? "none" : simPasses(got, s.goal) ? "" : "slow";
+  const facts = make("div", "facts"), real = make("span", short ? "slow" : s.real != null ? "proven" : worked != null ? "simulated" : "",
+    short === "none" ? t("seal_none") : short ? `${t(s.real != null ? "seal_slow" : "seal_sim_slow")} ${fmtNum(got, 2)}/s` : s.real != null ? `${t("proven")} ${fmtNum(s.real, 2)}/s` : worked != null ? `${t("seal_sim")} ${fmtNum(worked, 2)}/s` : t("unmeasured"));
   facts.append(`${title}, ${fieldsOf(s.area || 0)} (${s.width}×${s.height}), `, real, `, ${String(s.created).slice(0, 16).replace("T", " ")}, ${t("sv_version")} ${s.version}`);
   const acts = make("div", "acts");
   if (trash) acts.append(button(t("sv_restore"), async () => { await savesCall(`/${encodeURIComponent(s.id)}/restore`, "POST"); await loadSaves(); }));
@@ -2156,7 +2527,7 @@ async function openSave(s) {
   const got = await savesCall(`/${encodeURIComponent(s.id)}`);
   openedSave = {sim_id: "", save: got.save, status: "converged", target_recipe: got.save.recipe, target_items_per_sec: got.save.goal, variants: got.layouts || [got.layout], milestones: [],
     book: got.save.book || null, book_string: got.book_string || ""};  // a book of blocks comes back whole
-  activeVariantIdx = 0;
+  activeVariantIdx = savedBlocks[s.id] || 0;
   activeStep = null;
   el("dlgSaves").close();
   renderActiveSim(true);
@@ -2164,7 +2535,10 @@ async function openSave(s) {
 function closeSave() {
   openedSave = null; activeVariantIdx = 0;
   if (currentSim && currentSim.variants && currentSim.variants.length) renderActiveSim(true);
-  else { renderResultHead(); showWorking(!!activeSimId); if (!activeSimId) { bpState = null; scheduleCanvasDraw(); el("emptyHint").classList.remove("hidden"); } }
+  else {  // nothing behind the save: its cards, notes and drawing leave with it
+    renderResultHead(); showWorking(true); showWorking(!!activeSimId);
+    if (!activeSimId) { document.body.classList.add("bare"); el("emptyHint").classList.remove("hidden"); }
+  }
 }
 // Everything at the top and in the windows as it was for this search
 async function applySettings(req) {
@@ -2194,11 +2568,14 @@ el("chkSaveStar").onchange = renderSaves;
 el("btnSaveClear").onclick = () => { savePicks.clear(); el("txtSaveSearch").value = ""; el("chkSaveStar").checked = false; renderSaves(); };
 el("btnSave").onclick = async e => {
   if (!currentSim || !currentSim.sim_id) return;
+  const block = currentSim.book && !activeStep && !activeSnap ? activeVariantIdx : -1;  // as shown when pressed: saving takes a moment
   try {
     const got = await savesCall("", "POST", {sim_id: currentSim.sim_id, milestone: activeStep || "", snap: activeSnap ? activeSnap.snap : 0, index: activeVariantIdx, lang: currentLang});
+    if (block >= 0) { savedBlocks[got.id] = block; keepSoon(); }
     tell(e.target, t(got.existed ? "sv_existed" : "sv_saved"));
+    savedAgain("nosave_work");
     loadSaves();
-  } catch (err) { setStatus(`${t("sv_fail")}: ${err.message}`, true); }
+  } catch (err) { console.error(err); saveWarnShut = ""; notSaved("nosave_work"); }  // every press of Save gets an answer
 };
 
 function zoomCanvas(factor) {
@@ -2329,5 +2706,32 @@ window.addEventListener("mousemove", ev => {
 });
 vp.addEventListener("mouseleave", () => { el("tooltip").style.display = "none"; });
 window.addEventListener("mouseup", () => { isPanning = false; });
+// Fingers send no mouse moves: one finger moves the drawing, two fingers also zoom it
+const fingers = new Map();
+const between = () => {
+  const [a, b = a] = [...fingers.values()];
+  return {x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1])};
+};
+vp.addEventListener("pointerdown", ev => {
+  if (ev.pointerType !== "touch") return;
+  stopGlide();
+  fingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+});
+vp.addEventListener("pointermove", ev => {
+  if (!fingers.has(ev.pointerId)) return;
+  const was = between();
+  fingers.set(ev.pointerId, [ev.clientX, ev.clientY]);
+  const is = between(), r = vp.getBoundingClientRect();
+  if (was.d && is.d) {
+    const next = Math.max(Math.min(r.width / worldW, r.height / worldH) * .6, Math.min(4, scale * is.d / was.d)), real = next / scale;
+    panX = was.x - r.left - (was.x - r.left - panX) * real;
+    panY = was.y - r.top - (was.y - r.top - panY) * real;
+    scale = next;
+  }
+  panX += is.x - was.x; panY += is.y - was.y;
+  el("tooltip").style.display = "none";
+  keepInView();
+});
+for (const kind of ["pointerup", "pointercancel"]) vp.addEventListener(kind, ev => fingers.delete(ev.pointerId));
 
-init();
+const ready = init();

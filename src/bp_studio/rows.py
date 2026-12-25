@@ -27,7 +27,7 @@ import math
 
 from bp_studio.balance import flows
 from bp_studio.beacons import REACH, _output, machine_config, reaches, share, thinned
-from bp_studio.catalog import BELTS, FUEL_ITEM, PIPE_TUNNEL_REACH, RECIPES, get_fluidbox_ports, inserter_speed, research_of, spoil_ticks
+from bp_studio.catalog import BELTS, FUEL_ITEM, PIPE_TUNNEL_REACH, RECIPES, get_fluidbox_ports, inserter_speed, port_fluids, research_of, spoil_ticks
 from bp_studio.flow import check_flow, check_fluids
 from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import LONG, _hand_over, _No, _Plan, _power
@@ -47,6 +47,9 @@ OUT_FULL = 0.95  # of the one lane that arms on one side fill
 LONG_EASY = 0.85  # long arms that work all the time starve above this (measured in feeders.py)
 EASY = 0.9  # normal arms, of what they carry between a belt and a chest
 MIXED_EASY = 0.7  # arms that take two things from one belt; measured: 69 to 85% (railgun, big poles, fusion generator)
+# Bacteria come one craft in ten: a row that is just fast enough measures a few percent under its plan as often as over it
+# (iron bacteria, 0.477/s of 0.5 over ten minutes)
+LUCK = 1.12
 MORE = 12  # machines beyond what the speed needs, when the arms do not fit in front of fewer
 
 # Things that do not stack in the hand of an arm (cars and wagons keep data of their own, weapons and armor do not stack):
@@ -57,7 +60,8 @@ SINGLE = frozenset({
 })  # fmt: skip
 
 Goods = tuple[str, ...]  # what lies on a belt: one thing, or two with a lane each; empty: no belt
-FUEL_IN = FUEL_ITEM + "*"  # the fuel of a machine that makes its own fuel: it comes in apart from what goes out
+APART = "*"  # on an ingredient that also leaves the factory: it comes in apart from what goes out
+FUEL_IN, WASTE_IN = FUEL_ITEM + APART, WASTE + APART  # fuel of chambers that make nutrients; spoilage that is worked on
 
 
 @dataclass(frozen=True)
@@ -133,7 +137,7 @@ def _peaks(plan: _Plan, rows: list[_Row], sizer: _Sizer) -> list[list[float]]:
             for k, s in enumerate(sizer.stages)
         ])  # fmt: skip
     busy = [min(1.0, s.required_per_sec * 1.02 / sum(sum(row[k]) for row in speeds)) for k, s in enumerate(sizer.stages)]
-    if any(sum(row[-1]) * busy[-1] > sizer.belt / 2 for row in speeds):
+    if not _pours(sizer.stages[-1]) and any(sum(row[-1]) * busy[-1] > sizer.belt / 2 for row in speeds):
         raise _No  # more than one lane from one side
     return [[max(row[k]) * busy[k] for k in range(len(busy))] for row in speeds]
 
@@ -145,7 +149,7 @@ def row_pieces(stages: list[StagePlan], cfg: StudioConfig, joined: bool = False,
     them; otherwise both are put on their lanes at the first tile."""
     if not _suits(stages):
         return []
-    stages = [_own_fuel(s) for s in stages]
+    stages = [_apart(s) for s in stages]
     found: list[Piece] = []
     sizes: set[tuple[int, int]] = set()
     tries = 0
@@ -177,20 +181,42 @@ def row_pieces(stages: list[StagePlan], cfg: StudioConfig, joined: bool = False,
     return sorted(found, key=lambda p: (p.width * p.height, len(p.entities)))
 
 
-def _own_fuel(s: StagePlan) -> StagePlan:
-    """Nutrients made by biochambers that burn nutrients: the fuel gets a name of its own, so that it is not taken for the product."""
-    if s.item_name != FUEL_ITEM:
+def _apart(s: StagePlan) -> StagePlan:
+    """What comes in and also goes out gets a name of its own on the way in, so that the belt is not taken for one that leaves:
+    nutrients burnt by the chambers that make them, and spoilage as an ingredient (spoilage also leaves by the waste belt)."""
+    both = {s.item_name, *s.waste}
+    if not both & {i for i, _ in s.item_inputs_each}:
         return s
-    return replace(s, item_inputs_each=[(FUEL_IN if i == FUEL_ITEM else i, r) for i, r in s.item_inputs_each])
+    return replace(s, item_inputs_each=[(i + APART if i in both else i, r) for i, r in s.item_inputs_each])
 
 
 def _perishes(item: str) -> bool:
-    return item == FUEL_IN or spoil_ticks(item) > 0
+    return spoil_ticks(item.rstrip(APART)) > 0
+
+
+def _pours(s: StagePlan) -> bool:
+    """The product is a fluid: it leaves by a pipe, and only the waste leaves by a belt."""
+    return s.recipe.results[0][2] == "fluid"
+
+
+def _sheds(s: StagePlan) -> float:
+    """Spoilage that comes out of every craft besides the product (bacteria), for one of the product."""
+    return sum(a for n, a, _ in s.recipe.results[1:] if n == WASTE) / s.recipe.results[0][1]
+
+
+def _spoiled(item: str) -> list[str]:
+    """What the product turns into in its slot, when that is not spoilage: bacteria turn into ore, and the arm has to take
+    that too, or the machine stands for good after a standstill."""
+    from draftsman.data import items
+
+    into = items.raw.get(item, {}).get("spoil_result")
+    return [into] if into and into != WASTE else []
 
 
 def _outs(stages: list[StagePlan]) -> tuple[Goods, ...]:
     """The belts that go out: the product and, when something spoils, the waste."""
-    return ((stages[-1].item_name,), (WASTE,)) if stages[-1].waste else ((stages[-1].item_name,),)
+    product_ = () if _pours(stages[-1]) else ((stages[-1].item_name,),)
+    return (*product_, (WASTE,)) if stages[-1].waste else product_
 
 
 def _suits(stages: list[StagePlan]) -> bool:
@@ -198,7 +224,10 @@ def _suits(stages: list[StagePlan]) -> bool:
         return False
     if any(s.waste for s in stages) and len(stages) > 1:
         return False
-    if any(len(s.recipe.results) != 1 + len(s.waste[1:]) or s.recipe.results[0][2] != "item" or len(s.fluid_inputs_each) > 1 for s in stages):
+    if any(len([r for r in s.recipe.results if r[0] != WASTE]) != 1 + len(s.waste[1:]) or len(s.fluid_inputs_each) > 1 for s in stages):
+        return False
+    # A fluid product: only for one recipe with something that spoils and no fluid going in, so that one side has its pipe
+    if any(_pours(s) and (len(stages) > 1 or s.fluid_inputs_each or not s.waste) for s in stages):
         return False
     if len(stages) == 1:
         return True
@@ -245,12 +274,30 @@ def _wet(p: Piece) -> bool:
         fresh = set(ends) - reached
         reached |= fresh
         todo += fresh
+    reached |= {q.tile for q in p.outputs if q.kind == "fluid"}
+    todo = [q.tile for q in p.outputs if q.kind == "fluid"]
+    while todo:
+        x, y = todo.pop()
+        e = pipes[x, y]
+        opens = [e.direction] if e.name == "pipe-to-ground" else [NORTH, EAST, SOUTH, WEST]
+        ends = [(x + dx, y + dy) for dx, dy in (way.dx_dy() for way in opens) if (n := pipes.get((x + dx, y + dy))) and (n.name == "pipe" or n.direction.dx_dy() == (-dx, -dy))]
+        if e.name == "pipe-to-ground":
+            dx, dy = e.direction.dx_dy()
+            far = next((n for k in range(1, PIPE_TUNNEL_REACH + 1) if (n := pipes.get((x - dx * k, y - dy * k))) and n.name == "pipe-to-ground" and n.direction.value % 8 == e.direction.value % 8), None)
+            ends += [(far.x, far.y)] if far and far.direction != e.direction else []
+        fresh = set(ends) - reached
+        reached |= fresh
+        todo += fresh
     for m in p.entities:
-        if m.role != "primary" or not any(kind == "fluid" for _, _, kind in RECIPES[m.recipe].ingredients):
+        if m.role != "primary":
             continue
-        ports = get_fluidbox_ports(m.name, m.x, m.y, m.direction.value, "input")
-        if not any((x, y) in reached and (pipes[x, y].name == "pipe" or pipes[x, y].direction.value == (d + 8) % 16) for x, y, d in ports):
-            return False
+        for side in ("input", "output"):
+            carried = port_fluids(m.recipe, side)
+            if not carried:
+                continue
+            ports = [p for k, p in enumerate(get_fluidbox_ports(m.name, m.x, m.y, m.direction.value, side)) if k in carried]
+            if not any((x, y) in reached and (pipes[x, y].name == "pipe" or pipes[x, y].direction.value == (d + 8) % 16) for x, y, d in ports):
+                return False
     return True
 
 
@@ -267,18 +314,21 @@ def _belts(goods: list[str], out: str, sides: tuple[int, ...], waste: bool = Fal
             lying[k].append(g)
         if any(len(b) > 2 or (len(b) == 2 and set(going) & set(b)) for b in lying):
             continue
+        if any(WASTE_IN in b and any(map(_perishes, b)) for b in lying):
+            continue  # the arm that takes spoilage off the end of the belt would take the ingredient too
         if any(lying[2 * s + 1] and not lying[2 * s] for s in (0, 1)):
             continue  # a far belt with nothing before it could stand nearer
         yield tuple(tuple(b) for b in lying)  # type: ignore[misc]
 
 
 @lru_cache(maxsize=256)
-def _taps(machine: str, width: int, up: bool) -> tuple[Tap, ...]:
+def _taps(machine: str, width: int, up: bool, recipe: str, side: str = "input") -> tuple[Tap, ...]:
     """The ways to turn a machine so that it takes its fluid on that side. One pipe is enough: with one fluid in the recipe
-    all inlets take it (measured in Factorio, see flow.check_fluids)."""
+    all inlets take it (measured in Factorio, see flow.check_fluids), unless the recipe names one."""
     out = []
+    carried = port_fluids(recipe, side)
     for turn in (0, 8, 4, 12):
-        at = sorted(x for x, y, _ in get_fluidbox_ports(machine, 0, 0, turn, "input") if y == (-1 if up else width) and 0 <= x < width)
+        at = sorted(x for k, (x, y, _) in enumerate(get_fluidbox_ports(machine, 0, 0, turn, side)) if k in carried and y == (-1 if up else width) and 0 <= x < width)
         if at:
             out += [Tap(turn, x, x) for x in at]
             if len(at) > 1:
@@ -319,8 +369,8 @@ def _designs(stages: list[StagePlan], cfg: StudioConfig, joined: bool) -> list[t
         lying = [(*u, *w) for u in upper for w in lower]
         wets = [tuple(k for k, s in enumerate(stages) if s.fluid_inputs_each)]
     else:
-        lying = list(_belts(solids[0], last.item_name, (0, 1), bool(last.waste)))
-        wets = [(0,), (1,)] if last.fluid_inputs_each else [()]
+        lying = list(_belts(solids[0], "" if _pours(last) else last.item_name, (0, 1), bool(last.waste)))
+        wets = [(0,), (1,)] if last.fluid_inputs_each or _pours(last) else [()]
     sizer = _Sizer(stages, cfg)
     out: list[tuple[tuple[int, int], _Design]] = []
     for belts in lying:
@@ -331,7 +381,8 @@ def _designs(stages: list[StagePlan], cfg: StudioConfig, joined: bool) -> list[t
                 taps_of: list[list[Tap | None]] = []
                 for k, s in enumerate(stages):
                     sides = [k] if two else [side for side in (0, 1) if faces[side].fluid]
-                    taps_of.append([*_taps(s.machine.name, s.machine.width, sides[0] == 0)] if s.fluid_inputs_each and sides else [None])
+                    piped = bool(s.fluid_inputs_each) or _pours(s)
+                    taps_of.append([*_taps(s.machine.name, s.machine.width, sides[0] == 0, s.recipe.name, "output" if _pours(s) else "input")] if piped and sides else [None])
                 for rows in ROWS:
                     if rows % 2 and not two and last.item_name in (*belts[0], *belts[1]):
                         continue  # the same upside down
@@ -424,7 +475,7 @@ class _Sizer:
         key = (k, rows, gap, beacon_rows, wide)
         if key not in self._least:
             s = self.stages[k]
-            need = s.required_per_sec * self.cfg.headroom / rows
+            need = s.required_per_sec * self.cfg.headroom / rows * (LUCK if _sheds(s) else 1.0)
             most = (MAX_WIDTH + gap) // (s.machine.width + gap)
             self._least[key] = next((n for n in range(1, most + 1) if sum(self.speeds(k, n, gap, beacon_rows, wide)) >= need * 0.9999), None)
         return self._least[key]
@@ -472,7 +523,8 @@ class _Sizer:
     def _per_item(self, k: int) -> dict[str, float]:
         """How much of everything goes in for one of the product, and 1 for the product."""
         s = self.stages[k]
-        return {**{i: r / s.item_out_per_sec_each for i, r in s.item_inputs_each}, s.item_name: 1.0, WASTE: 0.0}
+        made = s.output_per_sec_each if _pours(s) or _sheds(s) else s.item_out_per_sec_each
+        return {**{i: r / made for i, r in s.item_inputs_each}, s.item_name: 1.0, WASTE: _sheds(s)}
 
     def arm_rates(self, d: _Design, k: int, side: int, peak: float) -> tuple[float, float]:
         """What the arms of one machine that makes `peak` move on the near and on the far belt of that side."""
@@ -512,8 +564,8 @@ class _Sizer:
             for goods, middle in ((f.near, not f.far), (f.far, True)):
                 shared = 2 if meets and not f.beacon and f.fluid != "under" and (meet[side] == "swap" or (meet[side] == "one" and middle)) else 1
                 for i in goods:
-                    if i == self.stages[-1].item_name:
-                        if row > self.belt / 2 * OUT_FULL:
+                    if i == self.stages[-1].item_name or (i == WASTE and per[i]):
+                        if row * per[i] > self.belt / 2 * OUT_FULL:
                             return False  # arms on one side fill one lane, the ones from the other side the other
                     elif row * per[i] * shared > self.belt * FULL / len(goods):
                         return False
@@ -691,8 +743,8 @@ def _build(d: _Design, stages: list[StagePlan], cfg: StudioConfig, joined: bool,
     if thin:
         _close_up(plan)
     _join_pipes(plan, stages, joined)
-    _power(plan)
-    plan.inputs = [replace(q, item=FUEL_ITEM) if q.item == FUEL_IN else q for q in plan.inputs]
+    _power(plan, cfg)
+    plan.inputs = [replace(q, item=q.item.rstrip(APART)) for q in plan.inputs]
     return cropped(plan.entities, plan.inputs, plan.outputs)
 
 
@@ -740,7 +792,7 @@ def _arms(
         by = at[name]
         arm, count = sizer.arms(goods, rates[name], abs(by - y) > 1, w)
         belts.setdefault(by, (goods, []))
-        takes = [] if not s.waste or goods not in going else list(s.waste) if goods == (WASTE,) else [out_item]
+        takes = [] if not s.waste or goods not in going else list(s.waste) if goods == (WASTE,) else [out_item, *_spoiled(out_item)]
         todo.append((arm, by, goods in going, count, takes))
     for x in xs:
         free = [c for c in range(x, x + w) if c - xs[0] not in pipes]
@@ -758,7 +810,7 @@ def _pipes(plan: _Plan, d: _Design, s: StagePlan, row: _Row, side: int, f: Face,
     if not f.fluid or tap is None:
         return
     at = _side(row, side)
-    fluid = s.fluid_inputs_each[0][0]
+    fluid = s.item_name if _pours(s) else s.fluid_inputs_each[0][0]
     outwards = NORTH if (side == 0) != row.flipped else SOUTH
     inwards = SOUTH if outwards == NORTH else NORTH
     w = s.machine.width
@@ -788,7 +840,8 @@ def _pipes(plan: _Plan, d: _Design, s: StagePlan, row: _Row, side: int, f: Face,
 
 def _join_pipes(plan: _Plan, stages: list[StagePlan], joined: bool) -> None:
     """One entry for every row of pipes: its west end, led to the edge of a piece that has to work on its own."""
-    fluids = {s.fluid_inputs_each[0][0] for s in stages if s.fluid_inputs_each}
+    poured = {s.item_name for s in stages if _pours(s)}
+    fluids = {s.fluid_inputs_each[0][0] for s in stages if s.fluid_inputs_each} | poured
     if not fluids:
         return
     # Rows that share a pipe may start at other columns: close the holes between plain pipes of one row
@@ -805,20 +858,25 @@ def _join_pipes(plan: _Plan, stages: list[StagePlan], joined: bool) -> None:
                     raise _No
                 taken.add((x, y))
                 plan.entities.append(PlacedEntity(name="pipe", x=x, y=y, role="pipe", fluid_name=fluid))
+        right = max(e.x2 for e in plan.entities) - 1
         for y in sorted({e.y for e in mine}):
             line = sorted((e for e in mine if e.y == y), key=lambda e: e.x)
-            head = line[0]
+            head = line[-1] if fluid in poured else line[0]  # what is poured leaves to the east, like all that goes out
             if head.name == "pipe-to-ground" and head.direction not in (EAST, WEST):
                 continue  # one end of a tunnel under the belts
             x = head.x
-            while not joined and x > left:
-                x -= 1
+            step = 1 if fluid in poured else -1
+            while not joined and (x < right if fluid in poured else x > left):
+                x += step
                 if (x, y) in taken:
                     raise _No
                 taken.add((x, y))
                 plan.entities.append(PlacedEntity(name="pipe", x=x, y=y, role="pipe", fluid_name=fluid))
             tunnel = x == head.x and head.name == "pipe-to-ground"
-            plan.inputs.append(Port(fluid, "fluid", (x, y), (WEST if tunnel else EAST).value, tunnel))
+            if fluid in poured:
+                plan.outputs.append(Port(fluid, "fluid", (x, y), EAST.value, tunnel))
+            else:
+                plan.inputs.append(Port(fluid, "fluid", (x, y), (WEST if tunnel else EAST).value, tunnel))
 
 
 def _hand(plan: _Plan, sizer: _Sizer, row: _Row, xs: list[list[int]], cfg: StudioConfig, peak: list[float]) -> None:

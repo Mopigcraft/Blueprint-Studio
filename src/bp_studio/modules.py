@@ -13,7 +13,7 @@ import math
 import subprocess
 import time
 
-from bp_studio.assemble import Assembler, CellLayout, Factory, Unbuildable, _link_poles, factory_variant, narrow_inputs
+from bp_studio.assemble import LANE_SAFE, Assembler, CellLayout, Factory, Unbuildable, _link_poles, factory_variant, narrow_inputs
 from bp_studio.catalog import BELTS, get_fluidbox_ports
 from bp_studio.compact import compact, resized, surfaced
 from bp_studio.flow import check_flow
@@ -35,8 +35,19 @@ def module_config(cfg: StudioConfig, copies: int) -> StudioConfig:
     return cfg.model_copy(update={"target_items_per_sec": cfg.target_items_per_sec / copies})
 
 
-def choose_copies(cfg: StudioConfig, strategies: tuple[BeaconStrategy, ...]) -> int:
-    """How many modules: small enough to solve, with as few half-used machines as possible."""
+def uncrowded(cfg: StudioConfig) -> int:
+    """How many modules until no belt between the machines has to carry more than belts do that are filled from the side.
+
+    Several cells that fill one belt together, or several that empty it, leave one lane half empty.
+    """
+    dag = solve_production_dag(cfg)
+    solid = {item for s in dag.stages for item, _ in s.item_inputs_each}
+    most = max((s.required_per_sec for s in dag.stages[:-1] if s.item_name in solid), default=0.0)
+    return max(1, math.ceil(most / (BELTS[cfg.belt_tier].items_per_sec * LANE_SAFE) - 1e-6))
+
+
+def choose_copies(cfg: StudioConfig, strategies: tuple[BeaconStrategy, ...], least: int = 1) -> int:
+    """How many modules, `least` or more: small enough to solve, with as few half-used machines as possible."""
 
     @lru_cache(maxsize=None)
     def plan(copies: int) -> tuple[int, float]:
@@ -46,9 +57,9 @@ def choose_copies(cfg: StudioConfig, strategies: tuple[BeaconStrategy, ...]) -> 
             plans.append((sum(p.machine_count for p in stages), float(sum(p.machine_count * p.machine.width * p.machine.height for p in stages))))
         return min(plans, key=lambda p: p[1])
 
-    if plan(1)[0] <= MAX_MODULE_MACHINES:
-        return 1
-    fits = [k for k in range(2, MAX_MODULES + 1) if plan(k)[0] <= MAX_MODULE_MACHINES]
+    if plan(least)[0] <= MAX_MODULE_MACHINES:
+        return least
+    fits = [k for k in range(least + 1, MAX_MODULES + 1) if plan(k)[0] <= MAX_MODULE_MACHINES]
     if not fits:
         return MAX_MODULES
     return min(fits[:25], key=lambda k: k * (plan(k)[1] * 2.0 + MODULE_OVERHEAD))
@@ -119,7 +130,7 @@ def _collect(v: BlueprintVariant, copies: int, pitch: int) -> tuple[list[PlacedE
     return entities, x + 1
 
 
-def stack(v: BlueprintVariant, copies: int) -> BlueprintVariant:
+def stack(v: BlueprintVariant, copies: int, choice: str | None = None) -> BlueprintVariant:
     """`copies` of a finished module, one above the other."""
     if copies == 1:
         return v
@@ -129,7 +140,7 @@ def stack(v: BlueprintVariant, copies: int) -> BlueprintVariant:
         [e.model_copy(update={"y": e.y + k * pitch}) for k in range(copies) for e in v.entities], v.tile_width
     )
     height = copies * pitch - gap
-    _link_poles(entities, width, height, tries=12 + copies)
+    _link_poles(entities, width, height, tries=12 + copies, choice=choice)
     stages = [
         s.model_copy(
             update={

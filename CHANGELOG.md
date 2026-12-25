@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.3.0]
+This version is about blueprints you already have.
+
+**Paste your own blueprint** (the third mode on the first screen)
+- The page says what it makes per second, what holds it back, what comes in and how busy the machines are.
+- **Smaller:** the same rate on fewer tiles. Machines, modules and inserters stay the same, only places and belts change. Entries keep their tiles, the exit keeps its line. Examples from Factorio Prints, before and after measured in the game: chemical science 392 to 308 tiles, green circuits 364 to 312.
+- **More production:** the same places, better parts. You say which belts, inserters, assembling machines and modules you have and whether beacons may be added; it changes only what helps and lists every change, with the power it takes.
+- **Most blueprints have something besides machines and belts**, so it reads roboports, chests, circuit wires, combinators, furnaces, tanks, pumps, mirrored machines, better quality, several products, names from Factorio 1.1 and blueprints with parameters (it asks what they should make).
+- What lies on each belt is not written in a blueprint, so the program works it out. If it guessed wrong, you can set it.
+- **How far to trust it.** Of 3367 blueprints from Factorio Prints (up to 1500 things each) it reads 1880, a bit more than half. I drew 60 of those by lot: 58 could be measured in Factorio and 47 make something. For 36 of the 47 the count is within 5% of the game, for the other 11 it can be far off. Check the result in your game before you build a lot of it. The desktop version measures before and after in your own Factorio.
+- Not read yet: trains, recyclers, centrifuges, crushers, labs, rocket silos, and recipes from mods. The page says why.
+
+**More of Gleba**
+- 11 more recipes: nutrients from yumako mash, spoilage and fish, rocket fuel from jelly, biolubricant, biosulfur, burnt spoilage, both artificial soils, copper and iron bacteria. Each was measured in the game, also after a standstill. That makes 21.
+
+**Big factories**
+- Entries lie next to each other now, one row each. Before, every second row was empty. In 128 factories built both ways the area is 9% smaller on average.
+
+**The page**
+- It works on a phone, also lying down.
+- The first visit asks what you already have in the game.
+- It says on which planet a factory can stand, and offers only sources that work there.
+- A second tab no longer wipes the settings of the first one.
+- Malls: every chest gets filled, the page says what to bring each second, and the time until full is much nearer the game.
+
+**Fixed**
+- I went through every recipe in the game. With the main bus 257 of 261 worked; what I found on the way is fixed: factories with lava and stone made 0/s, nutrients searched forever, very small rates gave an error.
+- Basic oil processing was joined at the wrong openings of the refinery, so sulfur and coal chains could make 0/s.
+- Quality modules in the middle of a factory stopped it. They stand only in the last stage now.
+- The power pole you pick is the only one used.
+- A layout that misses its rate says so and is listed last.
+
+**Not there yet**
+- Things that hatch (biolabs, productivity module 3), and malls with things that spoil.
+- Loops that raise quality, and space platforms.
+
 ## [1.2.0]
 This version is mostly an answer to what people wrote on Reddit.
 

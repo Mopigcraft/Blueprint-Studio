@@ -13,7 +13,7 @@ from bp_studio.models import BeaconStrategy, BlueprintVariant, StudioConfig, Sup
 from bp_studio.oracle import oracle_available, verify_variants_in_factorio
 from bp_studio.planner import DagSolution, solve_production_dag
 from bp_studio.rows import row_pieces
-from bp_studio.simulator import Unsupported, lives, spec_of
+from bp_studio.simulator import Unsupported, after_of, lives, ports_of, run, spec_of
 from bp_studio.catalog import research_of
 
 
@@ -38,10 +38,13 @@ def _built(recipe: str, rate: float) -> tuple[BlueprintVariant, StudioConfig, Da
 
 def test_what_is_offered() -> None:
     for name in ("stack-inserter", "efficiency-module-3", "agricultural-tower", "capture-robot-rocket", "yumako-processing",
-                 "jellynut-processing", "bioflux", "nutrients-from-bioflux", "bioplastic", "carbon-fiber"):
+                 "jellynut-processing", "bioflux", "nutrients-from-bioflux", "bioplastic", "carbon-fiber",
+                 "nutrients-from-yumako-mash", "nutrients-from-spoilage", "nutrients-from-fish", "rocket-fuel-from-jelly", "biolubricant",
+                 "biosulfur", "burnt-spoilage", "artificial-yumako-soil", "artificial-jellynut-soil", "copper-bacteria", "iron-bacteria"):
         assert RECIPES[name].problem == "", name
-    # eggs hatch when a factory waits; what makes its own nutrients stays out
-    for name in ("productivity-module-3", "pentapod-egg", "biter-egg", "nutrients-from-yumako-mash", "agricultural-science-pack"):
+    # eggs hatch when a factory waits; the cultivations feed themselves
+    for name in ("productivity-module-3", "pentapod-egg", "biter-egg", "nutrients-from-biter-egg", "agricultural-science-pack",
+                 "copper-bacteria-cultivation", "iron-bacteria-cultivation", "spidertron", "biochamber"):
         assert RECIPES[name].problem, name
 
 
@@ -160,3 +163,52 @@ def test_two_rows_come_back_after_a_standstill(recipe: str, rate: float, size: t
     r = verify_variants_in_factorio([v], cfg, measure_ticks=3600)["results"][0]
     assert "before_standstill_per_sec" not in r
     assert r["after_standstill_per_sec"] >= rate * 0.97
+
+
+@pytest.mark.parametrize(("recipe", "rate"), [("nutrients-from-spoilage", 2.0), ("burnt-spoilage", 1.0), ("biosulfur", 2.0)])
+def test_spoilage_as_an_ingredient_comes_in_on_a_belt_of_its_own(recipe: str, rate: float) -> None:
+    """It comes in and it leaves: the belt that brings it is not the waste belt, and no arm takes it off its end."""
+    v, cfg, _ = _built(recipe, rate)
+    ins, outs = ports_of(v, cfg)
+    come = {(p["x"], p["y"]) for p in ins if p["name"] == "spoilage"}
+    leave = {(p["x"], p["y"]) for p in outs if p["name"] == "spoilage"}
+    assert come and leave and not come & leave
+    assert v.raw_inputs_per_sec["spoilage"] > 0.5
+    belts = {(e.x, e.y): e for e in v.entities if "belt" in e.name}
+    for x, y in come:
+        row = [belts[c, y] for c in range(x, v.tile_width) if (c, y) in belts and belts[c, y].role == "in_belt"]
+        assert not [a for a in v.entities if a.filters == ["spoilage"] and a.direction.value == 12 and (a.x - 1, a.y) == (row[-1].x, y)]
+
+
+def test_a_fluid_product_leaves_by_a_pipe() -> None:
+    v, cfg, _ = _built("biolubricant", 8.0)
+    ins, outs = ports_of(v, cfg)
+    assert [(p["name"], p["kind"]) for p in outs if p["kind"] == "fluid"] == [("lubricant", "fluid")]
+    assert "lubricant" not in {p["name"] for p in ins}
+    spec = spec_of(v, cfg, research_of(cfg), 3600, 3600)
+    out = run([spec], 2)[0]
+    assert after_of(spec, out) >= 8.0  # what spoils in a machine without an item product does not stand in its way
+
+
+@pytest.mark.parametrize(("recipe", "ore"), [("copper-bacteria", "copper-ore"), ("iron-bacteria", "iron-ore")])
+def test_the_product_arm_also_takes_what_bacteria_turn_into(recipe: str, ore: str) -> None:
+    v, cfg, _ = _built(recipe, 0.5)
+    assert [recipe, ore] in [e.filters for e in v.entities]
+    with pytest.raises(Unsupported):  # only the game knows what turns into ore
+        spec_of(v, cfg, research_of(cfg), 100, 100)
+
+
+@pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
+@pytest.mark.parametrize(("recipe", "rate"), [
+    ("nutrients-from-yumako-mash", 8.0), ("nutrients-from-spoilage", 2.0), ("nutrients-from-fish", 8.0), ("biosulfur", 2.0),
+    ("burnt-spoilage", 1.0), ("rocket-fuel-from-jelly", 1.0), ("biolubricant", 8.0), ("copper-bacteria", 2.0), ("iron-bacteria", 2.0),
+    ("artificial-yumako-soil", 2.0), ("artificial-jellynut-soil", 8.0),
+])
+def test_the_new_families_run_again_after_a_standstill(recipe: str, rate: float) -> None:
+    v, cfg, _ = _built(recipe, rate)
+    report = verify_variants_in_factorio([v], cfg, measure_ticks=7200, standstill=7200)
+    assert report["ok"], report["error"]
+    r = report["results"][0]
+    assert not r["failed_placements"]
+    assert "before_standstill_per_sec" not in r
+    assert r["after_standstill_per_sec"] >= rate * 0.95

@@ -228,8 +228,9 @@ def run(lang: str, missing_only: bool) -> None:
                                                 "const v=Object.values(I18N)[0];process.stdout.write(JSON.stringify(v,(k,x)=>typeof x==='function'?undefined:x))"],
                                                input=out.read_text(encoding="utf-8"), capture_output=True, text=True,
                                                encoding="utf-8", check=True).stdout))
-    old_dyn = old.pop("dyn", None)  # noqa: F841 - the English of server messages is asked again with the rest
-    old = {k: v for k, v in old.items() if not k.startswith("dyn.")}
+    # the server messages it already has stay too, found again by their English
+    place = {src: i for i, src in enumerate(dyn_src)}
+    old = {f"dyn#{place[k[4:]]}" if k.startswith("dyn.") else k: v for k, v in old.items() if not k.startswith("dyn.") or k[4:] in place}
     todo = {k: v for k, v in en.items() if k not in old}
     print(f"{lang}: {len(todo)} words to translate", flush=True)
     done, failed = _translate_strings(lang, todo, pl, gloss)
@@ -238,7 +239,10 @@ def run(lang: str, missing_only: bool) -> None:
     words = _forms({k: v for k, v in both.items() if not k.startswith("dyn#")})
     if dyn:
         words["dyn"] = dyn
-    say = _translate_say(lang, data["pl"]["say"], gloss)
+    text = out.read_text(encoding="utf-8") if missing_only and out.exists() else ""
+    kept = re.search(r"^  say: (\{.*?^ *\}),$", text, re.M | re.S)
+    has = set(re.findall(r"^ +(\w+):", kept.group(1), re.M)) if kept else set()
+    say = kept.group(1) if kept and set(data["pl"]["say"]) <= has else _translate_say(lang, data["pl"]["say"], gloss)
     body = _js_value(words)
     if say:
         body = body[:-1] + f"  say: {say},\n}}"
@@ -247,12 +251,13 @@ def run(lang: str, missing_only: bool) -> None:
     # the server's own words
     from bp_studio.book import TEXT as BOOK
     from bp_studio.mall import TEXT as MALL
+    from bp_studio.mall_blocks import TEXT as BLOCKS
 
     # with --missing, the words it already has stay as they are: a new pass would only say them differently
     path = WORDS / f"{lang}.json"
     old = json.loads(path.read_text(encoding="utf-8")) if missing_only and path.exists() else {}
-    server: dict = {}
-    for name, table in (("book", BOOK["en"]), ("mall", MALL["en"])):
+    server: dict = dict(old)
+    for name, table in (("book", BOOK["en"]), ("mall", MALL["en"]), ("mall_blocks", BLOCKS["en"])):
         have = old.get(name, {})
         todo_s = {f"{name}.{k}": v for k, v in table.items() if k not in have}
         got, _bad = _translate_strings(lang, todo_s, {}, gloss) if todo_s else ({}, [])

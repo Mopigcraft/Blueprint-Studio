@@ -167,3 +167,61 @@ def test_mall_request_refuses_gear_the_page_does_not_offer():
     with pytest.raises(ValidationError):
         MallRequest(products=[{"recipe": "no-such-thing"}])
     assert MallRequest(products=[{"recipe": "inserter"}], pole="small-electric-pole").pole == "small-electric-pole"
+
+
+def test_a_page_asking_while_the_clock_is_read_does_not_hang_the_search(monkeypatch):
+    """In the browser there is one thread, and a look at the clock answers the page's waiting request (`web._clock`):
+    `status` can then run inside whatever read the clock, so the clock must not be read while the lock is held."""
+    import threading
+
+    from bp_studio import mall, mall_blocks
+
+    class OneThreadLock:
+        def __init__(self) -> None:
+            self._lock = threading.Lock()
+
+        def __enter__(self) -> None:
+            assert self._lock.acquire(blocking=False), "the lock was asked for again by its own holder: the page hangs here"
+
+        def __exit__(self, *exc: object) -> None:
+            self._lock.release()
+
+    job = mall.MallJob(_early(search_sec=0.0), "x")
+    job._lock = OneThreadLock()
+    real, answering, answered = mall.time.monotonic, [], []
+
+    def clock() -> float:
+        if not answering:
+            answering.append(1)
+            try:
+                answered.append(job.status())
+            finally:
+                answering.clear()
+        return real()
+
+    monkeypatch.setattr(mall.time, "monotonic", clock)
+    job.run()
+    job.show(mall_blocks.lay_out(job.req))
+    job.status()
+    assert job.state == "done", job.error
+    assert answered
+
+
+def test_a_strip_nothing_can_be_made_for_says_so() -> None:
+    for names, why in ((["express-transport-belt"], "fluid"), ([], None)):
+        req = MallRequest(products=[MallProduct(recipe=n) for n in names], layout="strip", machine="assembling-machine-1")
+        out = build(req)
+        assert out == {"ok": False, "error": "no_products", "problems": {n: why for n in names}}
+
+
+def test_the_clock_is_read_between_the_layouts_tried_for_the_time_target(monkeypatch) -> None:
+    """In the browser the page is answered only when the clock is read: with all products it waited about a minute."""
+    from bp_studio import mall, mall_blocks
+
+    seen: list[str] = []
+    real = mall_blocks.lay_out
+    monkeypatch.setattr(mall_blocks, "lay_out", lambda *a, **kw: seen.append("layout") or real(*a, **kw))
+    monkeypatch.setattr(mall.time, "monotonic", lambda: seen.append("clock") or 0.0)
+    mall._margin_for(_early(target_minutes=1.0))  # cannot be met: many layouts are tried
+    assert seen.count("layout") > 3
+    assert all(a == "clock" for a, b in zip(seen, seen[1:]) if b == "layout") and seen[0] == "clock", seen[:8]

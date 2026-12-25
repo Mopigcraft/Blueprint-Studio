@@ -128,7 +128,7 @@ def _inputs(v: BlueprintVariant, entries: list[dict], belt: BeltSpec) -> tuple[l
     height_top = step * len(feeds) + 1
     if len(feeds) > 1 and (x0 - 1) - 3 - 1 > belt.max_underground_gap:  # the outermost branch: tunnel from column 3 to the wall
         return None
-    panels = {(e.x, e.y) for e in v.entities if e.role == "signpost" and e.x == 0 and (e.x, e.y + 1) in entry_tiles}
+    panels = {(e.x, e.y) for e in v.entities if e.role == "signpost" and (e.x == 0 and (e.x, e.y + 1) in entry_tiles or e.x == 1 and (0, e.y) in entry_tiles)}
     moved = [
         (_unlabelled(e) if (e.x, e.y) in labels else e).model_copy(update={"x": e.x + x0, "y": e.y + height_top})
         for e in v.entities if (e.x, e.y) not in panels

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
-from bp_studio.catalog import BELTS, MACHINES, PIPE_TUNNEL_REACH, get_fluidbox_ports, get_recipe, port_fluid
+from bp_studio.catalog import BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, get_fluidbox_ports, get_recipe, port_fluids
 from bp_studio.models import PlacedEntity
 
 Tile = tuple[int, int]
@@ -23,7 +23,7 @@ UNDERGROUND_SPAN = {b.underground_name: b.max_underground_gap + 1 for b in BELTS
 def check_flow(
     entities: list[PlacedEntity], raw_entries: dict[str, list[Tile]], allow_side_entry: bool = False, lanes: tuple[int, ...] | dict[Tile, tuple[int, ...]] = (0, 1),
     made: dict[tuple[int, int, int], dict[str, float]] | None = None,
-    routes: dict[str, Any] | None = None, mixed: set[frozenset[str]] | None = None,
+    routes: dict[str, Any] | None = None, mixed: set[frozenset[str]] | None = None, leaves: dict[str, list[Tile]] | None = None,
 ) -> tuple[float, list[str]]:
     """Return `(share, problems)`.
 
@@ -35,6 +35,7 @@ def check_flow(
     `made` is filled with the amounts of every product on every lane, when each machine makes 1.
     `routes` ({"exits": tiles}) is filled with "machines" and, by product, which machines each producer's output gets to
     (`routes["by_item"][item][producer] = (consumers, reaches an exit)`): what `even_supply` needs.
+    `leaves` are the exits by item: stone from lava may leave there while other machines get stone from outside.
     `mixed` is filled with the items that share a lane somewhere: there the one that nobody takes in time blocks the other.
     """
     carrier: dict[Tile, PlacedEntity] = {}
@@ -215,6 +216,7 @@ def check_flow(
                 by_item[name][m] = (users, out)
         routes["machines"], routes["by_item"] = machines, dict(by_item)
 
+    useful |= {((x, y, lane), item) for item, tiles in (leaves or {}).items() for x, y in tiles for lane in (0, 1)}
     back = list(useful)
     while back:
         t, item = back.pop()
@@ -248,6 +250,13 @@ def check_flow(
     ]
 
 
+def in_and_out(raw: dict[str, float], byproducts: dict[str, float], entities: list[PlacedEntity]) -> list[str]:
+    """For the engines that lead every item on one net: a thing that is brought in and also left over (stone, with lava) would
+    share a belt. The belt fills up from outside, the machines cannot put theirs on it, and everything stands."""
+    solid = {n for e in entities if e.recipe for n, _, kind in get_recipe(e.recipe).results if kind == "item"}
+    return [f"{n} from outside blocks the {n} that has to leave" for n in sorted(raw.keys() & byproducts.keys() & solid - {FUEL_ITEM, "spoilage"})]
+
+
 def one_lane_entries(entities: list[PlacedEntity], entries: dict[str, list[Tile]]) -> set[Tile]:
     """Entries of which only one lane feeds every machine, for a tunnel that is entered from the side takes the other one out.
 
@@ -263,7 +272,7 @@ def check_fluids(entities: list[PlacedEntity]) -> list[str]:
     """Pipes that mix two fluids, and machines that never get a fluid made in this layout.
 
     With only one fluid on a side of its recipe, a machine uses all its connections on that side for it (measured in
-    Factorio). A pipe for something else must not touch any of them.
+    Factorio), unless the recipe names one (`catalog.port_fluids`). A pipe for something else must not touch any of them.
     """
     pipes = {(e.x, e.y): e for e in entities if e.name in ("pipe", "pipe-to-ground")}
     parent: dict[tuple[int, ...], tuple[int, ...]] = {}
@@ -299,13 +308,12 @@ def check_fluids(entities: list[PlacedEntity]) -> list[str]:
     for e in entities:
         if not e.recipe or e.name not in MACHINES:
             continue
-        rec = get_recipe(e.recipe)
-        for side, parts in (("input", rec.ingredients), ("output", rec.results)):
-            fluids = [n for n, _, kind in parts if kind == "fluid"]
-            if not fluids:
+        for side in ("input", "output"):
+            carried = port_fluids(e.recipe, side)
+            if not carried:
                 continue
-            for k, (x, y, d) in enumerate(get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, side)):
-                if fluid := port_fluid(k, fluids, side):
+            for k, (x, y, d) in enumerate(get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, side, getattr(e, "mirror", False))):
+                if fluid := carried.get(k):
                     dx, dy = VEC[d]
                     ports.append((e, (x - dx, y - dy), d, fluid, side == "output"))
     inside = {(t, d): (*t, d) for _, t, d, _, _ in ports}

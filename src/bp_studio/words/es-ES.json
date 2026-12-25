@@ -27,5 +27,12 @@
   "belt": "Cinta",
   "fluid_in": "{f} entra por una tubería en el borde este, casilla {y} desde arriba",
   "fluid_in_south": "{f} entra por el sur: una tubería subterránea bajo la casilla {x} desde el oeste"
+ },
+ "mall_blocks": {
+  "empty": "La lista no tiene productos.",
+  "none": "No se puede fabricar ningún producto de la lista: ",
+  "unknown": "receta desconocida",
+  "fluid": "necesita un fluido",
+  "machine": "necesita otra máquina"
  }
 }

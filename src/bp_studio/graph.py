@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from bp_studio.catalog import MACHINES, get_fluidbox_ports, get_recipe
+from bp_studio.catalog import MACHINES, get_fluidbox_ports, get_recipe, made_per_craft, port_fluids
 from bp_studio.models import BlueprintVariant
 
 
@@ -22,10 +22,10 @@ def production_graph(v: BlueprintVariant) -> dict[str, list[dict[str, Any]]]:
         }
         made.setdefault(s.item_name, key)
         rec = get_recipe(s.recipe_name)
-        amount = next((a for name, a, _ in rec.results if name == s.item_name), 1.0)
-        crafts = s.required_per_sec / max(1e-9, amount * s.effective_productivity)
+        made_each = made_per_craft(rec, s.item_name, s.effective_productivity) if any(n == s.item_name for n, _, _ in rec.results) else s.effective_productivity
+        crafts = s.required_per_sec / max(1e-9, made_each)
         use += [(key, name, crafts * a) for name, a, _ in rec.ingredients]
-        extra += [(key, name, crafts * a * s.effective_productivity) for name, a, _ in rec.results if name != s.item_name]
+        extra += [(key, name, crafts * made_per_craft(rec, name, s.effective_productivity)) for name, _, _ in rec.results if name != s.item_name]
     edges = []
     for key, item, rate in use:
         if item not in made:
@@ -72,13 +72,14 @@ def drawing_extras(v: BlueprintVariant) -> list[dict[str, Any]]:
             info["slots"] = 2
         elif e.recipe and e.name in MACHINES:
             info["slots"] = MACHINES[e.name].module_slots
-            rec = get_recipe(e.recipe)
             fluids = []
-            for kind, parts in (("input", rec.ingredients), ("output", rec.results)):
-                names = [name for name, _, what in parts if what == "fluid"]
+            for kind in ("input", "output"):
+                carried = port_fluids(e.recipe, kind)
+                names = set(carried.values())
+                first = {n: k for k, n in reversed(sorted(carried.items()))}  # joined to the next machine without a pipe
                 if names:
-                    for k, (x, y, d) in enumerate(get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, kind)):
-                        item = pipes.get((x, y)) or (names[k] if k < len(names) else None)
+                    for k, (x, y, d) in enumerate(get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, kind, getattr(e, "mirror", False))):
+                        item = (pipes.get((x, y)) or (carried[k] if first[carried[k]] == k else None)) if k in carried else None
                         if item in names:
                             fluids.append({"x": x, "y": y, "d": d, "item": item, "out": kind == "output"})
             if fluids:

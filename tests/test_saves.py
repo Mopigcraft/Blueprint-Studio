@@ -22,10 +22,10 @@ def _saved(auto: bool = False) -> dict:  # type: ignore[type-arg]
 
 
 def test_a_save_holds_the_layout_its_settings_and_the_version(own_saves: Path) -> None:
-    made = _saved()
+    cfg, module = _module()  # made once: its threads do not always find the same layout
+    made = saves.save(module, SimRequest(config=cfg).model_dump(mode="json"), ["first line"])
     assert made["version"] == __version__ and made["log"] == ["first line"]
     got = client.get(f"/api/saves/{made['id']}").json()
-    cfg, module = _module()
     assert got["layout"]["area"] == module.area and len(got["layout"]["entities"]) == len(module.entities)
     assert got["layout"]["blueprint_string"].startswith("0")
     assert got["save"]["settings"]["config"]["target_recipe"] == cfg.target_recipe

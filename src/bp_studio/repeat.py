@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from bp_studio.bus import EAST, SOUTH, WEST, _build, _No, link_poles
+from bp_studio.bus import EAST, ENTRY, SOUTH, WEST, _build, _No, link_poles
 from bp_studio.catalog import BELTS, PIPE_TUNNEL_REACH
 from bp_studio.compact import BELT_OF
 from bp_studio.flow import BELT_NAMES, SPLITTER_NAMES, UNDERGROUND_SPAN
@@ -103,8 +103,8 @@ def repeatable(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant | Non
     # Products on their way to the rows below
     one = [*one, *(e for e in entities[counts[PIECES] : counts[PIECES + 1]] if e.y not in runs and start <= e.x < start + pitch)]
     own |= {t for e in one for t in tiles_of(e)}
-    into = sorted((s for s in signs if s.x == 0), key=lambda s: s.y)
-    out = sorted((s for s in signs if s.x > 0), key=lambda s: s.y)
+    into = sorted((s for s in signs if s.x < ENTRY), key=lambda s: s.y)
+    out = sorted((s for s in signs if s.x >= ENTRY), key=lambda s: s.y)
     cut = _reachable(own, runs, places, pitch) if len(places) == len(into) + len(out) else None
     if cut is None:
         return None
@@ -140,17 +140,17 @@ def repeatable(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant | Non
         "entities": mine, "tile_width": pitch, "tile_height": max(e.y2 for e in mine), "variant_id": f"{v.variant_id} piece",
         "real_items_per_sec": None, "simulated_items_per_sec": None, "occupied_tiles": sum(e.width * e.height for e in mine), "repeat": Repeat(most=most, pitch=pitch, shares=shares),
     })
-    return _wired(piece)
+    return _wired(piece, cfg.pole_type)
 
 
-def _wired(piece: BlueprintVariant) -> BlueprintVariant | None:
+def _wired(piece: BlueprintVariant, choice: str) -> BlueprintVariant | None:
     """Poles that join every piece with the next one."""
     assert piece.repeat
     pitch = piece.repeat.pitch
     for _ in range(8):
         row = side_by_side(piece, TESTED)
         before = len(row.entities)
-        if not link_poles(row.entities, row.tile_width, row.tile_height):
+        if not link_poles(row.entities, row.tile_width, row.tile_height, choice):
             return None
         if len(row.entities) == before:
             return piece

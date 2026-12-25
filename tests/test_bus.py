@@ -10,6 +10,7 @@ from bp_studio.catalog import BELTS
 from bp_studio.flow import check_flow, check_fluids
 from bp_studio.layout import validate_factory_physical
 from bp_studio.models import Direction21, PlacedEntity
+from bp_studio.modules import tidied
 from bp_studio.oracle import _detect_io_ports, verify_variants_in_factorio
 
 
@@ -153,3 +154,19 @@ def test_lines_of_products_lie_next_to_each_other(sides: int, more: int) -> None
     assert validate_factory_physical(tight.entities)[0]
     into, out = _detect_io_ports(tight, cfg)
     assert sorted(p["name"] for p in out) == sorted(["battery", *items]) and all(p["x"] == tight.tile_width - 1 for p in out)
+
+
+@pytest.mark.parametrize("sides", [1, 2])
+def test_entries_lie_next_to_each_other_under_their_panels(sides: int) -> None:
+    """Tunnel, panel, tunnel in one row: no empty rows between the lines, and no fan of turns before the first module."""
+    cfg, module = _module()
+    v = tidied(_build(module, 4, cfg, sides), cfg)
+    into, _ = _detect_io_ports(v, cfg)
+    rows = sorted(p["y"] for p in into)
+    assert {p["name"] for p in into} == set(module.raw_inputs_per_sec) and all(p["x"] == 0 for p in into)
+    # Between a pipe and a belt a splitter of the branches may need one row, when modules stand on both sides
+    assert rows[-1] - rows[0] + 1 <= len(rows) + sides - 1
+    at = {(e.x, e.y): e for e in v.entities}
+    for p in into:
+        assert at[1, p["y"]].name == "display-panel" and at[1, p["y"]].icon_name == p["name"]
+        assert at[2, p["y"]].name == at[0, p["y"]].name  # the other end of the tunnel

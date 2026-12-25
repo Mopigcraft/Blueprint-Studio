@@ -18,10 +18,11 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
-from bp_studio.catalog import BELTS, MACHINES, PIPE_TUNNEL_REACH, POLES, get_fluidbox_ports
+from bp_studio.catalog import ALL_POLES as POLES, BELTS, MACHINES, PIPE_TUNNEL_REACH, get_fluidbox_ports, pipe_openings, pole_reach
 from bp_studio.flow import BELT_NAMES, SPLITTER_NAMES, UNDERGROUND_SPAN, check_fluids
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity
 from bp_studio.pieces import tiles_of
+from bp_studio.signals import COPPER, reach
 
 Tile = tuple[int, int]
 N, E, S, W = range(4)
@@ -54,8 +55,11 @@ def _nodes(entities: list[PlacedEntity]) -> list[_Node]:
         n = _Node(e, e.x, e.y, e.width, e.height, e.direction.value // 4)
         if e.recipe and e.name in MACHINES:
             for kind in ("input", "output"):
-                for x, y, d in get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, kind):
+                for x, y, d in get_fluidbox_ports(e.name, e.x, e.y, e.direction.value, kind, getattr(e, "mirror", False)):
                     n.ports.append((x - e.x, y - e.y, d // 4))
+        elif e.name in ("pump", "storage-tank") and hasattr(e, "source"):  # of a player; the pumps of our bus stay as they were
+            for x, y, d in pipe_openings(e.name, e.x, e.y, e.direction.value):
+                n.ports.append((x - e.x + STEP[d // 4][0], y - e.y + STEP[d // 4][1], d // 4))
         out.append(n)
     return out
 
@@ -80,6 +84,7 @@ class _Axis:
         self._pipes()
         self._inserters()
         self._power_and_beacons()
+        self._wires()
         self._order()
 
     # -- building blocks --
@@ -133,7 +138,7 @@ class _Axis:
                     fed_by[j].append(i)
         flat = (E, W)
         for i, n in enumerate(self.nodes):
-            if n.e.name in BELT_NAMES and n.d in flat and len(feeds[i]) == 1 and len(fed_by[i]) == 1 and self.nodes[fed_by[i][0]].d == n.d:
+            if n.e.name in BELT_NAMES and n.d in flat and len(feeds[i]) == 1 and len(fed_by[i]) == 1 and self.nodes[fed_by[i][0]].d == n.d and not getattr(n.e, "kept", False):
                 if not (self.walls and n.x in (0, self.width - 1)):
                     self.plain.add(i)
         for i, n in enumerate(self.nodes):
@@ -342,13 +347,13 @@ class _Axis:
 
     def _power_and_beacons(self) -> None:
         poles = [i for i, n in enumerate(self.nodes) if n.e.role == "pole" and n.e.name in POLES]
-        powered = [i for i, n in enumerate(self.nodes) if n.e.role in ("primary", "sub_craft", "inserter", "beacon")]
+        powered = [i for i, n in enumerate(self.nodes) if n.e.role in ("primary", "sub_craft", "inserter", "beacon", "roboport") or getattr(n.e, "needs_power", False)]
         for i in powered:
             n = self.nodes[i]
             best = None
             for p in poles:
                 q = self.nodes[p]
-                m = (POLES[q.e.name].supply_area_size - q.w) // 2
+                m = (pole_reach(q.e)[0] - q.w) // 2
                 if n.x < q.x + q.w + m and n.x + n.w > q.x - m and n.y < q.y + q.h + m and n.y + n.h > q.y - m:
                     off = abs(2 * n.x + n.w - 2 * q.x - q.w)
                     best = min(best or (off, p, m), (off, p, m))
@@ -361,7 +366,7 @@ class _Axis:
         for k, i in enumerate(poles):
             for j in poles[:k]:
                 a, b = self.nodes[i], self.nodes[j]
-                reach = min(POLES[a.e.name].wire_reach, POLES[b.e.name].wire_reach)
+                reach = min(pole_reach(a.e)[1], pole_reach(b.e)[1])
                 ax, ay, bx, by = a.x + a.w / 2, a.y + a.h / 2, b.x + b.w / 2, b.y + b.h / 2
                 if math.hypot(ax - bx, ay - by) <= reach:
                     links.append((math.hypot(ax - bx, ay - by), i, j, math.sqrt(reach**2 - (ay - by) ** 2), (a.w - b.w) / 2))
@@ -385,6 +390,21 @@ class _Axis:
                 if n.e.recipe and n.x < q.x + q.w + BEACON_REACH and n.x + n.w > q.x - BEACON_REACH and n.y < q.y + q.h + BEACON_REACH and n.y + n.h > q.y - BEACON_REACH:
                     self.least(i, b, -(q.w + BEACON_REACH - 1))
                     self.least(b, i, -(BEACON_REACH + n.w - 1))
+
+    def _wires(self) -> None:
+        """A wire of a player's blueprint keeps within its reach, or no longer than it is now."""
+        by = {n.e.source: i for i, n in enumerate(self.nodes) if getattr(n.e, "kept", False)}
+        for i, a in enumerate(self.nodes):
+            for connector, other, _ in getattr(a.e, "links", ()):
+                j = by.get(other)
+                if j is None or j == i:
+                    continue
+                b = self.nodes[j]
+                most_far = min(reach(a.e.name, connector in COPPER), reach(b.e.name, connector in COPPER))
+                shift, dy = (a.w - b.w) / 2, a.y + a.h / 2 - b.y - b.h / 2
+                most = max(abs(a.x - b.x + shift), math.sqrt(max(0.0, most_far**2 - dy**2)))
+                self.least(j, i, math.ceil(-most - shift - 1e-9))
+                self.least(i, j, math.ceil(shift - most - 1e-9))
 
     def _order(self) -> None:
         rows: dict[int, list[int]] = defaultdict(list)
@@ -498,7 +518,10 @@ def belt_lines(entities: list[PlacedEntity], ports: Iterable[tuple[Tile, str]] =
 
 def _sound(entities: list[PlacedEntity]) -> bool:
     tiles = [t for e in entities for t in tiles_of(e)]
-    return len(tiles) == len(set(tiles)) and not check_fluids(entities)
+    if len(tiles) != len(set(tiles)):
+        return False
+    # a player's tanks and pumps carry fluids that `check_fluids` cannot follow: `own` compares who shares a system
+    return any(e.name in ("pump", "storage-tank") and hasattr(e, "source") for e in entities) or not check_fluids(entities)
 
 
 def size_of(entities: list[PlacedEntity]) -> tuple[int, int]:

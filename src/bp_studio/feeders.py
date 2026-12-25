@@ -293,7 +293,7 @@ def _build(stages: list[StagePlan], roles: tuple[list[StagePlan], dict[str, Stag
     for x in range(c0, right + 1):
         plan.entities.append(PlacedEntity(name=belt, x=x, y=2, direction=EAST, role="out_belt"))
     plan.outputs.append(Port(last.item_name, "item", (right, 2), EAST.value, False))
-    _power(plan)
+    _power(plan, cfg)
     return cropped(plan.entities, plan.inputs, plan.outputs)
 
 
@@ -510,5 +510,5 @@ def _build_two(
     for x in range(begin, right + 1):
         plan.entities.append(PlacedEntity(name=belt, x=x, y=Q, direction=EAST, role="out_belt"))
     plan.outputs.append(Port(last.item_name, "item", (right, Q), EAST.value, False))
-    _power(plan)
+    _power(plan, cfg)
     return cropped(plan.entities, plan.inputs, plan.outputs)

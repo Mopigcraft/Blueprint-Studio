@@ -13,7 +13,7 @@ function renderTips() {
   const list = el("tipsList");
   list.replaceChildren(...TIPS.flatMap(([grp, ids]) => {
     const g = document.createElement("span"); g.className = "grp"; g.textContent = t(grp);
-    return [g, ...ids.map(id => {
+    return [g, ...ids.filter(id => !(id === "keys" && touchOnly())).map(id => {
       const b = document.createElement("button");
       b.type = "button"; b.role = "tab"; b.textContent = t(`tip_${id}_t`);
       b.setAttribute("aria-selected", String(id === tipShown));

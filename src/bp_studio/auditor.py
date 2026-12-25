@@ -5,9 +5,31 @@ Every message also carries a `Say` (a code with its numbers and names): the page
 from __future__ import annotations
 
 import math
-from bp_studio.catalog import BELTS, MACHINES, get_recipe
+from bp_studio.catalog import BELTS, MACHINES, get_recipe, made_per_craft
 from bp_studio.layout import validate_fluid_isolation
-from bp_studio.models import AuditFinding, AuditReport, BlueprintVariant, ModulePreset, Say, StudioConfig
+from bp_studio.models import AuditFinding, AuditReport, BlueprintVariant, ModulePreset, Say, StageReport, StudioConfig
+from bp_studio.simulator import machine_effects
+
+
+def _spare_machines(variant: BlueprintVariant) -> list[tuple[StageReport, float, int]]:
+    """Stages under 60% busy that could do with fewer machines: (stage, how busy, machines too many).
+
+    Counted with the modules and beacons the machines of the layout really have: the plan counts beacons that may not fit,
+    and then told to take away a machine of a factory that needs every one.
+    """
+    effects = list(zip((e for e in variant.entities if e.recipe), machine_effects(variant)))
+    found = []
+    for s in variant.stages:
+        mine = [(speed, prod) for e, (speed, prod) in effects if e.recipe == s.recipe_name and e.name == s.machine_name]
+        count, busy = s.machine_count, s.utilization_pct / 100.0
+        if mine:
+            recipe = get_recipe(s.recipe_name)
+            can = sum(speed / recipe.energy_required * made_per_craft(recipe, recipe.results[0][0], 1.0 + prod) for speed, prod in mine)
+            count, busy = len(mine), min(1.0, s.required_per_sec / max(1e-9, can))
+        spare = count - math.ceil(count * busy - 1e-9)
+        if count >= 2 and busy < 0.6 and spare >= 1:
+            found.append((s, busy, spare))
+    return found
 
 
 def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditReport:
@@ -69,15 +91,13 @@ def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditRepor
         ok(f"Inserter Capacity: All machine inputs & outputs meet flow rates{extra}.", "inserter_ok", dual=dual_cnt)
 
     # 3. Balance (90-120%) & Machine Utilization (>=60%)
-    under_stages = [s for s in variant.stages if s.machine_count >= 2 and s.utilization_pct < 60.0]
-    if under_stages:
-        st = under_stages[0]
-        spare = max(1, st.machine_count - math.ceil(st.machine_count * st.utilization_pct / 100.0))
+    if under := _spare_machines(variant):
+        st, busy, spare = under[0]
         find(
             "warning", "Machine Utilization (>=60%)",
-            f"Stage '{st.recipe_name}' runs at {st.utilization_pct:.0f}% ({st.machine_count}x {st.machine_name}) — consider raising target rate or reducing machines.",
+            f"Stage '{st.recipe_name}' runs at {busy * 100:.0f}% ({st.machine_count}x {st.machine_name}) — consider raising target rate or reducing machines.",
             f"-{spare} machines", "util_low",
-            recipe=st.recipe_name, pct=round(st.utilization_pct), count=st.machine_count, machine=st.machine_name, spare=spare,
+            recipe=st.recipe_name, pct=round(busy * 100), count=st.machine_count, machine=st.machine_name, spare=spare,
         )
     else:
         ok("Machine Utilization: All multi-machine stages operate at >= 60% load.", "util_ok")

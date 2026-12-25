@@ -12,10 +12,12 @@ function solveLp(text, options) {
   return JSON.stringify(highs.solve(text, JSON.parse(options)));
 }
 
+let kind = "";  // the search that runs now: "sim", "mall" or "own"; its Stop ends the engine's threads
+
 // The program asks the engine or the simulator: the page runs it on its threads; meanwhile the page's requests are answered
 function ask(type, task) {
   Atomics.store(engineCtl, 0, 0);
-  self.postMessage({ type, task });
+  self.postMessage({ type, task, kind });
   while (Atomics.load(engineCtl, 0) !== 1) {
     Atomics.wait(engineCtl, 0, 0, 100);
     serve();
@@ -30,12 +32,14 @@ const engine = task => ask("engine", task);
 const simulate = task => ask("sim", task);
 
 function persist() {
-  const got = web.changed_files(HOME);
-  const [put, gone] = got.toJs({ create_proxies: false });
-  got.destroy();
-  if (put.length || gone.length) {
-    self.postMessage({ type: "files", put: put.map(([path, bytes]) => [path, bytes]), gone });
-  }
+  try {
+    const got = web.changed_files(HOME);
+    const [put, gone] = got.toJs({ create_proxies: false });
+    got.destroy();
+    if (put.length || gone.length) {
+      self.postMessage({ type: "files", put: put.map(([path, bytes]) => [path, bytes]), gone });
+    }
+  } catch (e) { console.warn("Blueprint Studio: could not read back what was written", e); }  // the answer still goes out
 }
 
 function answer(req) {
@@ -51,8 +55,8 @@ function answer(req) {
     headers = JSON.stringify({ "content-type": "application/json" });
   }
   const copy = out.slice();
+  if (req.method !== "GET") persist();  // the files first: the page waits for them before it believes a save
   self.postMessage({ type: "response", id: req.id, status, headers, body: copy.buffer }, [copy.buffer]);
-  if (req.method !== "GET") persist();
 }
 
 // One waiting request of the page, if there is one
@@ -71,7 +75,11 @@ function loop() {
     Atomics.wait(inbox, 0, 0, 250);
     serve();
     if (web.JOBS.length) {
-      web.run_jobs();
+      while (web.JOBS.length) {  // one at a time, so that it is known whose engine runs
+        const job = web.JOBS.popleft();
+        kind = job.name === "mall-build" ? "mall" : job.name === "own-blueprint" ? "own" : "sim";
+        try { job.run(); } finally { kind = ""; job.destroy(); }
+      }
       persist();
     }
   }

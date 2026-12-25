@@ -573,7 +573,7 @@ class ModuleSearch(SearchBase):
         tried = to_measure(found)
         for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
             rep = judge.checker(verify_variants_in_factorio)(
-                [stack(sim.module_of[v.variant_id], pair) for v in tried], cfg, measure_ticks=max(PROOF_TICKS, ticks_for_rate(share)), warmup=warmup, stop=lambda: sim.stop_requested
+                [stack(sim.module_of[v.variant_id], pair, cfg.pole_type) for v in tried], cfg, measure_ticks=max(PROOF_TICKS, ticks_for_rate(share)), warmup=warmup, stop=lambda: sim.stop_requested
             )
             for line in game_notes(rep):
                 sim.log(line)
@@ -631,7 +631,7 @@ class ModuleSearch(SearchBase):
             if count > 1 and sim.req.share_inputs and sim.req.modules != "tower" and not sim.stop_requested:
                 tower = ok
                 if on_bus:  # what counts if the bus does not bring enough
-                    tower = stack(sim.module_of[ok.variant_id], count).model_copy(update={"variant_id": f"{ok.variant_id} tower"})
+                    tower = stack(sim.module_of[ok.variant_id], count, cfg.pole_type).model_copy(update={"variant_id": f"{ok.variant_id} tower"})
                     score_variant(tower, sim.req.objective, cfg.target_items_per_sec)
                     tower.audit, tower.ai_diagnosis = audit_variant(tower, cfg), _diagnose_variant(tower)
                     judge.note(tower, judge.rate_of(ok))

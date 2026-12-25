@@ -14,6 +14,7 @@ import shutil
 import tempfile
 import time
 from typing import Any
+from collections.abc import Callable
 
 from bp_studio.catalog import RECIPES
 from bp_studio.oracle import _to_lua_value, find_factorio_exe
@@ -68,7 +69,7 @@ def _settled(f: Path) -> bool:
 
 
 def measure(items: list[dict[str, Any]], warmup: int | None = None, measure_ticks: int = 7_200, timeout_sec: float = 900.0,
-            fill_every: int = 60, stop_when_full: bool = False) -> dict[str, Any]:
+            fill_every: int = 60, stop_when_full: bool = False, stop: Callable[[], bool] | None = None) -> dict[str, Any]:
     """Run the payloads in one Factorio. Rate per second, the surface they stood on, and the guessed feeds."""
     exe = find_factorio_exe()
     if exe is None:
@@ -101,7 +102,10 @@ def measure(items: list[dict[str, Any]], warmup: int | None = None, measure_tick
         # Stoppable and always read: a killed search leaves no Factorio behind, and much output cannot block it
         out = sandbox / "script-output" / "rival_result.json"
         # A mall ends early once every chest is full: the game is closed as soon as the result is written
-        proc = run_stoppable(cmd, timeout_sec, (lambda: out.is_file() and _settled(out)) if stop_when_full else None, limit=GAMES)
+        def enough() -> bool:
+            return bool(stop and stop()) or (stop_when_full and out.is_file() and _settled(out))
+
+        proc = run_stoppable(cmd, timeout_sec, enough, limit=GAMES)
         if proc is None and not (out.is_file() and _settled(out)):
             return {"ok": False, "error": "stopped", "results": []}
         if not out.is_file():

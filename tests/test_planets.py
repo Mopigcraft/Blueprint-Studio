@@ -7,12 +7,15 @@ import re
 
 import pytest
 
-from bp_studio.catalog import RECIPES, get_fluidbox_ports, port_fluid
+from bp_studio.catalog import RECIPES, get_fluidbox_ports, get_recipe, port_fluid
 from bp_studio.flow import check_fluids
 from bp_studio.graph import drawing_extras, production_graph
 from bp_studio.models import BeaconStrategy, BlueprintVariant, Direction21, PlacedEntity, StudioConfig, SupplyChoices
 from bp_studio.oracle import game_notes, oracle_available, surface_for, verify_variants_in_factorio
-from bp_studio.planner import ONLY_FROM, PLANETS, inspect_recipe_supply, on_one_planet, planet_conflict, solve_production_dag
+from bp_studio.planner import (
+    HOME_OF, ONLY_FROM, PLANETS, inspect_recipe_supply, on_one_planet, planet_conflict, planet_note, planets_for, settled,
+    solve_production_dag,
+)
 from bp_studio.rows_engine import _build_variant_from_params
 from bp_studio.vlsi_bridge import run_rust_vlsi
 
@@ -193,5 +196,60 @@ def test_every_language_has_the_words_of_the_warning(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     for key in ("planet_only", "planet_away", "planet_fix", "planet_on"):
         assert re.search(rf"^  {key}: ", text, re.M), key
-    line = re.search(r"^  planet_on: .*$", text, re.M).group(0)
+    line = re.search(r"^  planet_on: \{.*?\}", text, re.M | re.S).group(0)
     assert all(f"{planet}: " in line for planet in PLANETS)
+
+
+SOURCES = ["nauvis_main_bus", "vulcanus_raw_planet", "vulcanus_molten_bus", "nauvis_raw_ores", "exact", "direct_only"]
+
+
+def _bound_recipes() -> list[str]:
+    from draftsman.data import recipes
+
+    names = [n for n, r in RECIPES.items() if r.problem in ("", "untested") and r.listed and recipes.raw.get(n, {}).get("surface_conditions")]
+    return [*names, "steam-condensation"]  # no condition of its own, but its steam has one
+
+
+def test_every_pair_of_a_bound_recipe_and_a_set_of_sources_is_told_right() -> None:
+    for name in _bound_recipes():
+        for preset in SOURCES:
+            supply = SupplyChoices(planet_preset=preset)  # type: ignore[arg-type]
+            preview = inspect_recipe_supply(name, supply)
+            planets = planets_for(preview["preview_stages"])
+            home = HOME_OF.get(preset)
+            far = [f for f in preview["preview_external_inputs"] if f in ONLY_FROM and ONLY_FROM[f] not in planets]
+            impossible = not planets or bool(home and home not in planets) or bool(far)
+            note, conflict = preview["planet_note"], preview["planet_conflict"]
+            warned = bool(conflict) or bool(note and not note["here"])
+            assert warned == impossible, (name, preset, planets, note, conflict)
+            for offer in {(conflict or {}).get("preset"), (note or {}).get("preset")} - {None}:
+                other = SupplyChoices(planet_preset=offer)
+                there = inspect_recipe_supply(name, other)
+                where = planets_for(there["preview_stages"])
+                assert where and there["planet_conflict"] is None, (name, preset, offer)
+                assert offer == "nauvis_main_bus" or HOME_OF[offer] in where, (name, preset, offer)
+
+
+def test_a_stage_inside_binds_the_factory_too() -> None:
+    note = planet_note("steam-condensation", SupplyChoices(planet_preset="nauvis_main_bus"))
+    assert note and note["planets"] == ["vulcanus"] and not note["here"] and note["preset"] == "vulcanus_molten_bus"
+    assert [w["recipe"] for w in note["why"]] == ["acid-neutralisation"]
+    assert planet_note("electronic-circuit", SupplyChoices()) is None
+
+
+@pytest.mark.parametrize("recipe", ["fusion-power-cell", "sulfur", "fusion-reactor", "coal-synthesis"])
+def test_nothing_is_needed_to_make_itself(recipe: str) -> None:
+    supply = SupplyChoices(planet_preset="exact")
+    made = inspect_recipe_supply(recipe, supply)["preview_stages"]
+    order = {get_recipe(n).results[0][0]: k for k, n in enumerate(made)}
+    for n in made:  # inputs side first: nothing takes what is only made later
+        assert all(order.get(i, -1) < order[get_recipe(n).results[0][0]] for i, _, _ in get_recipe(n).ingredients), (n, made)
+
+
+def test_water_of_chosen_inputs_only_comes_from_outside() -> None:
+    cfg = StudioConfig(target_recipe="fusion-power-cell", target_items_per_sec=0.5, supply=SupplyChoices(planet_preset="exact"))
+    assert "water" in solve_production_dag(cfg).raw_inputs_per_sec
+    assert "water" in settled(cfg).supply.external_items
+    # nor from acid that would be made of the product just to get the water
+    sulfur = inspect_recipe_supply("sulfur", SupplyChoices(planet_preset="exact"))
+    assert "water" in sulfur["preview_external_inputs"] and "acid-neutralisation" not in sulfur["preview_stages"]

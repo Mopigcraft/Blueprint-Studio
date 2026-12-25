@@ -11,7 +11,7 @@ from typing import Literal
 
 from ortools.sat.python import cp_model
 
-from bp_studio.catalog import BELTS, POLES, RECIPES, get_fluidbox_ports
+from bp_studio.catalog import BELTS, POLES, RECIPES, PoleSpec, get_fluidbox_ports
 from bp_studio.models import (
     Direction21,
     PlacedEntity,
@@ -42,6 +42,17 @@ class StageLayout:
     out_ports: list[StagePort] = field(default_factory=list)
     redundant_poles_pruned: int = 0
     style_tag: str = "standard"
+
+
+def poles_for(choice: str) -> tuple[str, ...]:
+    """The poles a blueprint may have: the one the player picked. "auto" is substations, with medium poles where they do not fit."""
+    return ("substation", "medium-electric-pole") if choice == "auto_substation" else (choice,)
+
+
+def gap_pole(choice: str) -> PoleSpec | None:
+    """The 1x1 pole for the gaps between machines and inserters; None when the choice has none (substations only)."""
+    spec = POLES[poles_for(choice)[-1]]
+    return spec if spec.width == 1 else None
 
 
 def _periodic_pole_xs(width: int, wire_reach: float, pole_w: int, supply_span: int, interior_only: bool = False) -> list[int]:
@@ -697,7 +708,9 @@ def synthesize_stage_row(
         blk_out: set[int] = set()
         if opposite_2fluid and north_pole_y is not None and south_pole_y is not None:
             # Place medium poles in BOTH 1-tile reach spacers (distance = 9 == exact medium pole wire_reach!)
-            mp = POLES["medium-electric-pole"]
+            mp = gap_pole(config.pole_type)
+            if mp is None:
+                return None
             pxs = _periodic_pole_xs(width, mp.wire_reach, 1, mp.supply_area_size, interior_only=True)
             if not pxs:
                 return None
@@ -1131,6 +1144,9 @@ def synthesize_direct_insertion_pair(
     with direct machine-to-machine inserters (`[A] ==>> [B]`), eliminating an entire vertical stage row!
     Returns `(combined_layout, actual_ips_a, actual_ips_b)` or `None` if not eligible.
     """
+    gap = gap_pole(config.pole_type)
+    if gap is None:
+        return None
     if (
         not config.allow_direct_insertion
         or sp_a.fluid_inputs_each
@@ -1226,9 +1242,9 @@ def synthesize_direct_insertion_pair(
         if mh >= 4:
             entities.append(PlacedEntity(name=di_ins, x=ins_x, y=mach_y + 2, direction=Direction21.WEST, quality=config.quality, role="inserter"))
         # Tuck medium electric poles cleanly inside the inter-machine gap (powers BOTH machines, inserters & top/bottom beacons!)
-        entities.append(PlacedEntity(name="medium-electric-pole", x=ins_x, y=mach_y + 1, role="pole"))
+        entities.append(PlacedEntity(name=gap.name, x=ins_x, y=mach_y + 1, role="pole"))
         if beacons:
-            entities.append(PlacedEntity(name="medium-electric-pole", x=ins_x, y=top_ins_y, role="pole"))
+            entities.append(PlacedEntity(name=gap.name, x=ins_x, y=top_ins_y, role="pole"))
 
         # Top input inserters for A (near) and B (far, long-handed)
         a_ins = sp_a.inserters_in[0][2] if sp_a.inserters_in else config.inserter_tier
@@ -1288,7 +1304,7 @@ def synthesize_direct_insertion_pair(
             entities.append(PlacedEntity(name="long-handed-inserter", x=mx_a + 1, y=bot_ins_y, direction=Direction21.NORTH, quality=config.quality, role="inserter"))
             entities.append(PlacedEntity(name="long-handed-inserter", x=mx_a + mw_a - 2, y=bot_ins_y, direction=Direction21.NORTH, quality=config.quality, role="inserter"))
         if beacon_mode == "sandwich" or out_a_y is not None:
-            entities.append(PlacedEntity(name="medium-electric-pole", x=ins_x, y=bot_ins_y, role="pole"))
+            entities.append(PlacedEntity(name=gap.name, x=ins_x, y=bot_ins_y, role="pole"))
 
     if out_a_y is not None:
         ents_oa, ok_oa = _belt_row(out_a_y, width, config.belt_tier, set(), "out_belt", Direction21.EAST, config.quality)
@@ -1853,8 +1869,7 @@ def _ensure_unified_power_grid(
     config: StudioConfig,
 ) -> None:
     """Guarantee 100% power coverage for every machine/inserter/beacon AND 1 single connected electric grid."""
-    pref_sub = config.pole_type in ("auto_substation", "substation")
-    pole_candidates = ["substation", "medium-electric-pole"] if pref_sub else ["medium-electric-pole", "substation"]
+    pole_candidates = list(poles_for(config.pole_type))
 
     def _add_pole(pname: str, px: int, py: int) -> PlacedEntity:
         ps = POLES[pname]
@@ -1898,8 +1913,9 @@ def _ensure_unified_power_grid(
                 poles.append(_add_pole(pname, best_pos[1], best_pos[2]))
                 placed = True
                 break
-        if not placed and (w, cy) not in occ:
-            poles.append(_add_pole("medium-electric-pole", w, cy))
+        gap = gap_pole(config.pole_type)
+        if not placed and gap and (w, cy) not in occ:
+            poles.append(_add_pole(gap.name, w, cy))
 
     # Pass B: Bridge disconnected pole components into ONE unified electric network!
     for _ in range(24):
@@ -1946,10 +1962,11 @@ def _ensure_unified_power_grid(
         dist, a, b = best_pair
         ax, ay = a.x + a.width / 2.0, a.y + a.height / 2.0
         bx, by = b.x + b.width / 2.0, b.y + b.height / 2.0
-        frac = min(0.5, 8.0 / max(1.0, dist))
+        step = min(8.0, min(POLES[n].wire_reach for n in pole_candidates) - 0.5)
+        frac = min(0.5, step / max(1.0, dist))
         mx, my = int(round(ax + (bx - ax) * frac)), int(round(ay + (by - ay) * frac))
         bridged = False
-        for pname in ("substation", "medium-electric-pole"):
+        for pname in pole_candidates:
             ps = POLES[pname]
             for rad in range(0, 6):
                 for dy in range(-rad, rad + 1):

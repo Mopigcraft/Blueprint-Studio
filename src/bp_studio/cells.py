@@ -212,9 +212,14 @@ class CellSearch:
     def _arriving(self, item: str, shipped: frozenset[str]) -> frozenset[str]:
         """Shipped items that the cell making `item` really uses (nothing upstream of them is crafted in it)."""
         arriving: set[str] = set()
+        seen: set[str] = set()
         todo = [item]
         while todo:
-            stage = self.stages[todo.pop()]
+            now = todo.pop()
+            if now in seen:  # chambers that make nutrients burn them too: without this the way back never ended
+                continue
+            seen.add(now)
+            stage = self.stages[now]
             for name, _ in (*stage.item_inputs_each, *stage.fluid_inputs_each):
                 if name in shipped:
                     arriving.add(name)

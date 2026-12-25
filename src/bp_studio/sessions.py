@@ -9,9 +9,11 @@ from typing import Any
 import uuid
 
 from bp_studio import __version__, saves
+from bp_studio.assemble import wrong_pole
 from bp_studio.auditor import audit_variant
 from bp_studio.bus import preview
-from bp_studio.catalog import get_recipe
+from bp_studio.catalog import POLES, get_recipe
+from bp_studio.cell_store import layout_hash
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.joining import PART_SEC, Joining
 from bp_studio.book import bundle
@@ -22,10 +24,10 @@ from bp_studio.modules import choose_copies, module_config, on_side_walls, pull,
 from bp_studio import judge
 from bp_studio.oracle import oracle_available, reaches_rate, game_notes, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.trim import without_wall_lanes
-from bp_studio.planner import careful, solve_production_dag, water_from_outside
+from bp_studio.planner import careful, settled, solve_production_dag, water_from_outside
 from bp_studio.procs import Stopped
 from bp_studio.feeds import merged
-from bp_studio.scoring import score_variant
+from bp_studio.scoring import measured_rate, score_variant
 from bp_studio.search_state import (
     PROOF_TICKS,
     PULL_SEC,
@@ -53,6 +55,46 @@ def _keep_last(d: dict[str, Any]) -> None:
         d.pop(next(iter(d)))
 
 
+def fits_pole(v: BlueprintVariant, choice: str) -> bool:
+    """Only the chosen pole, everything that needs power near one, and one grid."""
+    return not wrong_pole(v.entities, choice) and judge.powered(v)
+
+
+def once_each(variants: list[BlueprintVariant]) -> list[BlueprintVariant]:
+    """Every layout once: a second search with the same settings can find the one kept from before. The measured copy stays.
+
+    Where only the poles stand differently it is the same layout to the player.
+    """
+    keys = [
+        (v.tile_width, v.tile_height, v.copies, layout_hash(v.model_copy(update={"entities": [e for e in v.entities if e.role != "pole"]})))
+        for v in variants
+    ]
+    keep: dict[tuple[int, int, int, str], BlueprintVariant] = {}
+    for key, v in zip(keys, variants):
+        if key not in keep or (measured_rate(keep[key]) is None and measured_rate(v) is not None):
+            keep[key] = v
+    return [v for key, v in zip(keys, variants) if keep[key] is v]
+
+
+def settle(sim: ContinuousSimJob, whole: StudioConfig) -> None:
+    """The finished list: every layout once, scored again with what was measured, and those that miss their rate last."""
+    goal = whole.target_items_per_sec
+
+    def rank(v: BlueprintVariant) -> tuple[int, float]:
+        got = measured_rate(v)
+        if got is None:
+            return int(judge.alone()), 0.0  # without the game, not known to the simulator comes after what passed it
+        return (0, 0.0) if judge.reaches(got, min(goal, v.items_per_sec)) else (2, v.score)
+
+    with sim.lock:
+        for v in sim.variants:
+            if measured_rate(v) is not None:
+                score_variant(v, sim.req.objective, goal)
+        # the order of the rest stays: the steps before may have put a layout first on purpose
+        sim.variants = sorted(once_each([v for v in sim.variants if fits_pole(v, whole.pole_type)]), key=rank)
+        sim.version += 1
+
+
 def merge_belts(sim: ContinuousSimJob, cfg: StudioConfig) -> None:
     """The best layouts again with one trunk per item where their copies had a belt each (1.1.1, `feeds.py`).
     Both stay in the list; the score, which charges for every belt more, decides."""
@@ -77,6 +119,22 @@ class StudioSessionManager(ModuleSearch, Joining):
         self._warm_cache: dict[str, dict[str, Any]] = {}
         self._best_before: dict[str, BlueprintVariant] = {}  # best factory of earlier searches with the same settings
         self._lock = threading.Lock()
+
+    @staticmethod
+    def _record(sim: ContinuousSimJob, best_map: dict[str, BlueprintVariant], improved: bool, idle_sec: float, by: str = "") -> None:
+        """`ModuleSearch._record` with what may be shown only: the chosen pole, every layout once, scored with what was measured."""
+        cfg = sim.req.config
+        fit = {k: v for k, v in best_map.items() if fits_pole(v, cfg.pole_type)}
+        for v in fit.values():
+            if measured_rate(v) is not None:
+                score_variant(v, sim.req.objective, cfg.target_items_per_sec)
+        kept = {id(v) for v in once_each(list(fit.values()))}
+        shown: dict[str, BlueprintVariant] = {}
+        for k, v in fit.items():
+            if id(v) in kept:
+                kept.remove(id(v))  # one object may stand under two names
+                shown[k] = v
+        ModuleSearch._record(sim, shown, improved, idle_sec, by)
 
     def clear_warm_cache(self) -> int:
         with self._lock:
@@ -163,10 +221,10 @@ class StudioSessionManager(ModuleSearch, Joining):
                 if req.objective == "minimize_power"
                 else (BeaconStrategy.SANDWICH if req.objective == "max_output_beacons" else BeaconStrategy.COMPACT)
             )
-            whole = cfg
+            whole = cfg = settled(cfg)
             # Something spoils: only cells made of rows take spoilage out, and the factory is made as one module
             rots = careful(solve_production_dag(whole).stages)
-            copies = sim.copies = 1 if rots else choose_copies(whole, (b_strat,) if b_strat == BeaconStrategy.NONE else (BeaconStrategy.NONE, b_strat))
+            copies = sim.copies = 1 if rots else choose_copies(whole, (b_strat,) if b_strat == BeaconStrategy.NONE else (BeaconStrategy.NONE, b_strat), sim.least_copies)
             if req.book and not sim.is_part and not rots and self._run_book(sim, whole):
                 return
             cfg = module_config(whole, copies)  # from here on one module is designed
@@ -185,7 +243,7 @@ class StudioSessionManager(ModuleSearch, Joining):
                 if count == 1:
                     module = without_wall_lanes(module, one)  # a single module needs no lanes along its walls
                 beside = preview(module, count, one) if count > 1 and req.modules == "row" else None
-                v = beside or stack(module, count)
+                v = beside or stack(module, count, cfg.pole_type)
                 v = remember(sim, v, module, draft)
                 score_variant(v, req.objective, whole.target_items_per_sec)
                 v.audit = audit_variant(v, whole)
@@ -414,6 +472,13 @@ class StudioSessionManager(ModuleSearch, Joining):
                     if req.modules == "repeat" and not rots and not sim.stop_requested:
                         self._make_piece(sim, whole)
                 self._last_point(sim)
+
+            if not sim.stop_requested and sim.book is None:
+                settle(sim, whole)
+                self._last_point(sim)
+                if not sim.variants and not sim.is_part and whole.pole_type != "auto_substation":
+                    pole = POLES[whole.pole_type].display_name
+                    raise ValueError(f"No layout was found that the chosen power pole ({pole}) can power. Choose another pole.")
 
             with sim.lock:
                 sim.step(None)

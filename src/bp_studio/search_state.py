@@ -235,6 +235,7 @@ class ContinuousSimJob:
         self._cmd_sender: Any = None
         self.lock = threading.RLock()  # the methods below take it themselves, and are often called with it held
         self.copies = 1  # identical modules the factory is made of
+        self.least_copies = 1  # more when one module was held back by a crowded belt
         self.is_part = False  # it makes one part of a factory for another search
         self.from_parts: BlueprintVariant | None = None  # the whole factory from one part per product, proven in Factorio
         self.book: list[dict[str, Any]] | None = None  # the blocks of a book and how to join them (`book.plan_book`)

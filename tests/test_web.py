@@ -67,7 +67,7 @@ def test_no_answer_and_time_out_without_a_solution_count_as_no_solution() -> Non
 def test_the_program_uses_only_what_milp_has() -> None:
     """Every call on an OR-Tools model in the program must exist in the stand-in, or the browser loses that model."""
     used: set[str] = set()
-    for f in ("layout.py", "patterns.py", "compact.py"):
+    for f in ("layout.py", "patterns.py", "compact.py", "own.py"):
         text = (ROOT / "src" / "bp_studio" / f).read_text(encoding="utf-8")
         used |= set(re.findall(r"\b(?:model|m|solver|s)\.((?:[a-z]+_)*[a-z]+|[A-Z][A-Za-z]+)\(", text[text.index("cp_model"):]))
         used |= set(re.findall(r"cp_model\.([A-Za-z_]+)", text))

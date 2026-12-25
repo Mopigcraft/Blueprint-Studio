@@ -124,14 +124,11 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
     }
 
     // 3. Place minimal poles to achieve 100% standalone power coverage
-    let pref_sub = spec.pole_type == "auto_substation" || spec.pole_type == "substation";
-    // Small poles are what the user asked for: nothing else is placed instead.
-    let pole_order: Vec<&PoleInfo> = if spec.pole_type == "small-electric-pole" {
-        vec![&SMALL]
-    } else if pref_sub {
+    // The pole the user picked, and nothing else in its place. Only "auto" mixes substations and medium poles.
+    let pole_order: Vec<&PoleInfo> = if spec.pole_type == "auto_substation" {
         vec![&SUB, &MED]
     } else {
-        vec![&MED, &SUB]
+        vec![pole_spec(&spec.pole_type)]
     };
     let mut poles: Vec<OutEntity> = entities.iter().filter(|e| e.role == "pole").cloned().collect();
     let consumers: Vec<OutEntity> = entities
@@ -197,7 +194,6 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
 
     // 4. Bridge disconnected pole components into 1 unified electric network.
     // Every new pole is wired to a pole of the nearest other piece and stands as close to it as the wire allows.
-    let bridge_order: Vec<&PoleInfo> = if spec.pole_type == "small-electric-pole" { vec![&SMALL] } else { vec![&SUB, &MED] };
     for _ in 0..400 {
         let comps = components(&poles);
         if comps.len() <= 1 {
@@ -222,7 +218,7 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
         let ru = pole_spec(&poles[u].name).reach;
         // The free spot nearest to v that is still on the wire of u
         let mut best: Option<(f64, &PoleInfo, i32, i32)> = None;
-        for &ps in &bridge_order {
+        for &ps in &pole_order {
             let r = ru.min(ps.reach);
             let span = r.ceil() as i32 + 1;
             for py in (uy as i32 - span)..=(uy as i32 + span) {

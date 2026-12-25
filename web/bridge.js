@@ -84,7 +84,8 @@
     readyBad(new Error(text));
   }
 
-  // ---- kept files (IndexedDB) --------------------------------------------------------------------------------------
+  // ---- kept files ----
+  // What the program wrote, kept in IndexedDB
   const db = new Promise((ok, bad) => {
     const r = indexedDB.open("blueprint-studio", 1);
     r.onupgradeneeded = () => r.result.createObjectStore("files");
@@ -98,13 +99,22 @@
       return keys.map((k, i) => [k, values[i]]);
     } catch (_) { return []; }
   }
+  // False when the browser did not keep them (no room, a private window): the page says so
   async function keep(put, gone) {
     try {
       const tx = (await db).transaction("files", "readwrite"), store = tx.objectStore("files");
       for (const [path, bytes] of put) store.put(bytes, path);
       for (const path of gone) store.delete(path);
-    } catch (e) { console.warn("Blueprint Studio: could not keep files", e); }
+      await new Promise((ok, bad) => { tx.oncomplete = ok; tx.onabort = () => bad(tx.error); });
+      return true;
+    } catch (e) {
+      console.warn("Blueprint Studio: could not keep files", e);
+      const only = !gone.length && put.every(([path]) => path.endsWith("/settings.json"));
+      window.dispatchEvent(new CustomEvent("bp-not-kept", { detail: only ? "nosave_settings" : "nosave_work" }));
+      return false;
+    }
   }
+  // ---- end of kept files ----
 
   // ---- the engine on every thread ----------------------------------------------------------------------------------
   let engineModule = null, simModule = null, merger = null, pool = [], current = null, jobNo = 0;
@@ -125,7 +135,7 @@
     }
     return pool[i];
   }
-  async function runEngine(task) {
+  async function runEngine(task, kind) {
     const line = task.split("\n")[0];
     let spec = {};
     try { spec = JSON.parse(line); } catch (_) { /* the engine says what is wrong */ }
@@ -134,7 +144,7 @@
     const parts = await new Promise(resolve => {
       const got = new Array(n).fill(null);
       let left = n;
-      current = { job, finish: () => { current = null; resolve(got.filter(Boolean)); } };
+      current = { job, kind, finish: () => { current = null; resolve(got.filter(Boolean)); } };
       for (let i = 0; i < n; i++) {
         const t = thread(i);
         t.started.then(() => {
@@ -151,12 +161,12 @@
   }
   // The simulator: every layout of the request on a thread of its own, a free one takes the next. The answer is the
   // list of reports the program would print
-  async function runSim(task) {
+  async function runSim(task, kind) {
     const { rules, jobs } = JSON.parse(task);
     const job = ++jobNo, got = new Array(jobs.length).fill(null);
     let next = 0, left = jobs.length, stopped = false;
     await new Promise(resolve => {
-      current = { job, finish: () => { current = null; stopped = left > 0; resolve(); } };
+      current = { job, kind, finish: () => { current = null; stopped = left > 0; resolve(); } };
       const give = t => {
         if (next >= jobs.length) return;
         const i = next++;
@@ -178,18 +188,22 @@
     // every part is "[report]" or {"error": ...}
     return `[${got.map(p => p.startsWith("[") ? p.slice(1, -1) : p).join(",")}]`;
   }
-  // Stop: the threads end now (a new set starts for the next task); what they found so far is lost, as with a stopped engine
-  function stopEngine() {
-    if (!current) return;
+  // ---- stop ----
+  // Stop: the threads end now (a new set starts for the next task); what they found so far is lost, as with a stopped engine.
+  // Every search has its own Stop: the threads end only when they work for that one (a line, a mall, an own blueprint)
+  function stopFor(path) {
+    const asked = /\/api\/(sim|mall|own)(?:\/job)?\/[^/]+\/stop$/.exec(path);
+    if (!asked || !current || current.kind !== asked[1]) return;
     for (const t of pool) if (t) t.worker.terminate();
     pool = [];
     current.finish();
   }
+  // ---- end of stop ----
 
   // ---- requests of the page ----------------------------------------------------------------------------------------
   let inbox, inboxBytes, engineCtl, engineBytes, py;
   const queue = [], waiting = new Map();
-  let nextId = 1;
+  let nextId = 1, keeping = null;  // keeping: the files of the answer that comes next
   function pump() {
     if (!inbox || Atomics.load(inbox, 0) !== 0 || !queue.length) return;
     const req = queue.shift(), bytes = enc.encode(JSON.stringify(req));
@@ -205,13 +219,15 @@
   }
   async function ask(path, query, opts) {
     await ready;
-    if (/\/api\/(sim\/[^/]+|mall\/job\/[^/]+)\/stop$/.test(path)) stopEngine();
+    stopFor(path);
     const headers = {};
     new Headers(opts.headers || {}).forEach((v, k) => { headers[k] = v; });
     const bodyText = opts.body == null ? null : typeof opts.body === "string" ? opts.body : await new Response(opts.body).text();
     return new Promise(resolve => {
       const id = nextId++;
-      waiting.set(id, { resolve });
+      // a save or a setting is answered only when the browser really kept it
+      const writes = (opts.method || "GET").toUpperCase() !== "GET" && /\/api\/(saves|settings)(\/|$)/.test(path);
+      waiting.set(id, { resolve, writes });
       queue.push({ id, method: (opts.method || "GET").toUpperCase(), path, query, headers, bodyText });
       pump();
     });
@@ -231,14 +247,17 @@
     else if (m.type === "ready") { progress("start", 1); closeBox(); readyOk(); }
     else if (m.type === "failed") fail(m.error);
     else if (m.type === "took") pump();
-    else if (m.type === "files") keep(m.put, m.gone);
+    else if (m.type === "files") keeping = keep(m.put, m.gone);
     else if (m.type === "response") {
-      const r = waiting.get(m.id);
+      const r = waiting.get(m.id), kept = keeping;
       waiting.delete(m.id);
-      if (r) r.resolve(new Response(m.body, { status: m.status, headers: JSON.parse(m.headers || "{}") }));
+      keeping = null;
+      const reply = ok => r.resolve(ok !== false ? new Response(m.body, { status: m.status, headers: JSON.parse(m.headers || "{}") })
+        : new Response(JSON.stringify({ detail: "The browser could not keep it." }), { status: 507 }));
+      if (r) r.writes && kept ? kept.then(reply) : reply();
       pump();
     } else if (m.type === "engine" || m.type === "sim") {
-      (m.type === "sim" ? runSim : runEngine)(m.task).catch(err => JSON.stringify({ error: String(err) })).then(text => {
+      (m.type === "sim" ? runSim : runEngine)(m.task, m.kind).catch(err => JSON.stringify({ error: String(err) })).then(text => {
         let bytes = enc.encode(text);
         if (bytes.length > engineBytes.length) bytes = enc.encode(JSON.stringify({ error: "the engine's answer is too big" }));
         engineBytes.set(bytes);

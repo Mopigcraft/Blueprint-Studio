@@ -16,7 +16,7 @@ import uvicorn
 from pydantic import BaseModel, Field
 
 from bp_studio import __version__, game_save, settings
-from bp_studio.catalog import BELTS, INSERTERS, MODULE_PRESET_INFO, POLES, RECIPES
+from bp_studio.catalog import ALL_POLES, BELTS, INSERTERS, MODULE_PRESET_INFO, POLES, RECIPES
 from bp_studio.book import block_text, book_text, bundle, test_copy
 from bp_studio.exporter import export_blueprint_string, export_book_string, panel_texts
 from bp_studio.icons import get_icon_png, icons_available
@@ -27,6 +27,7 @@ from bp_studio.vlsi_bridge import vlsi_engine_available
 from bp_studio.models import (
     BeaconStrategy,
     BlueprintVariant,
+    MachinePreferences,
     QualityTier,
     StudioConfig,
     SupplyChoices,
@@ -36,6 +37,7 @@ from bp_studio.planner import inspect_recipe_supply
 from bp_studio.graph import drawing_extras, production_graph
 from bp_studio.cells import MAX_CELL_MACHINES, MAX_PATTERN_MACHINES
 from bp_studio.modules import MAX_MODULE_MACHINES
+from bp_studio.scoring import score_variant
 from bp_studio.sections import BIG
 from bp_studio.hardware import read_telemetry
 from bp_studio.sessions import BLOCK_GIVE_UP_SEC, MAX_BLOCK_MACHINES, MIN_PUZZLE_MACHINES, SESSION_MANAGER, ContinuousSimJob, SimRequest
@@ -97,7 +99,7 @@ async def security_headers(request: Request, call_next: Any) -> Response:
 
 def _serialize_variant(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]:
     texts = panel_texts(v)
-    pole_specs = {k: {"supply": p.supply_area_size, "reach": p.wire_reach} for k, p in POLES.items()}
+    pole_specs = {k: {"supply": p.supply_area_size, "reach": p.wire_reach} for k, p in ALL_POLES.items()}
     return {
         "variant_id": v.variant_id,
         "path_name": v.path_name,
@@ -176,7 +178,7 @@ def api_read_game_save(req: GameSaveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": exc.code, "text": str(exc)}) from exc
 
 
-PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript"}
+PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript"}
 
 
 @app.get("/static/{name}")
@@ -284,6 +286,7 @@ def api_catalog() -> dict[str, Any]:
                 {"id": "electromagnetic-plant", "label": "Electromagnetic Plant (4×4, +50% Prod, 5 slots)"},
                 {"id": "assembling-machine-3", "label": "Assembling Machine 3 (3×3, 4 slots)"},
                 {"id": "assembling-machine-2", "label": "Assembling Machine 2 (3×3, 2 slots)"},
+                {"id": "assembling-machine-1", "label": "Assembling Machine 1 (3×3, 0 slots)"},
             ],
             "metallurgy": [
                 {"id": "foundry", "label": "Foundry (5×5, +50% Prod, 4 slots)"},
@@ -321,7 +324,8 @@ def api_supply_preview(payload: dict[str, Any]) -> dict[str, Any]:
     supply_raw = payload.get("supply") or {}
     try:
         supply = SupplyChoices.model_validate(supply_raw)
-        return inspect_recipe_supply(recipe, supply)
+        machines = MachinePreferences.model_validate(payload.get("machines") or {})
+        return inspect_recipe_supply(recipe, supply, machines)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -434,15 +438,72 @@ def api_mall_job_stop(job_id: str) -> dict[str, Any]:
 
 @app.post("/api/mall/verify")
 def api_mall_verify(payload: dict[str, Any]) -> dict[str, Any]:
+    global _MALL_CHECK
     from bp_studio.mall import build, verify
 
     req = _mall_request(payload)
+    _MALL_CHECK["stop"] = True  # only one test at a time
+    check = _MALL_CHECK = {"stop": False}  # before the mall is built: Stop pressed meanwhile counts too
     built = _LAST_MALL.get(_mall_key(req)) or build(req)
     if not built.get("ok"):
         return {"ok": False, "error": built.get("error"), "machines": []}
+    if check["stop"]:
+        return {"ok": False, "error": "stopped", "machines": []}
     if not oracle_available():
         return {"ok": False, "error": "Factorio.exe not found on this machine.", "machines": []}
-    return verify(built, req.fill_minutes)
+    return verify(built, req.fill_minutes, stop=lambda: check["stop"])
+
+
+# The mall's game test that runs now
+_MALL_CHECK: dict[str, bool] = {"stop": False}
+
+
+@app.post("/api/mall/verify/stop")
+def api_mall_verify_stop() -> dict[str, Any]:
+    _MALL_CHECK["stop"] = True
+    return {"ok": True}
+
+
+# The player's own blueprint: one run at a time, a new one stops the old
+_OWN_JOB: dict[str, Any] = {}
+
+
+@app.post("/api/own/start")
+def api_own_start(payload: dict[str, Any]) -> dict[str, Any]:
+    import threading
+    import uuid
+
+    from bp_studio.own_job import OwnJob, OwnRequest
+
+    try:
+        req = OwnRequest.model_validate(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    old = _OWN_JOB.get("job")
+    if old is not None:
+        old.ask_stop()
+    job = OwnJob(req, uuid.uuid4().hex[:12], _serialize_variant)
+    _OWN_JOB["job"] = job
+    threading.Thread(target=job.run, name="own-blueprint", daemon=True).start()
+    return {"id": job.id}
+
+
+def _own_job(job_id: str) -> Any:
+    job = _OWN_JOB.get("job")
+    if job is None or job.id != job_id:
+        raise HTTPException(status_code=404, detail="no such run")
+    return job
+
+
+@app.get("/api/own/job/{job_id}")
+def api_own_job(job_id: str, have: int = -1) -> dict[str, Any]:
+    return _own_job(job_id).status(have)
+
+
+@app.post("/api/own/job/{job_id}/stop")
+def api_own_job_stop(job_id: str) -> dict[str, Any]:
+    _own_job(job_id).ask_stop()
+    return {"ok": True}
 
 
 @app.post("/api/sim/start")
@@ -614,6 +675,8 @@ def api_sim_milestone_verify(sim_id: str, name: str) -> dict[str, Any]:
     if report["ok"] and report["results"]:
         with sim.lock:
             v.real_items_per_sec = report["results"][0]["real_items_per_sec"]
+            score_variant(v, sim.req.objective, cfg.target_items_per_sec)
+            sim.version += 1
     return report
 
 

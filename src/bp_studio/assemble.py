@@ -18,13 +18,13 @@ import time
 from typing import Any
 
 from bp_studio.beacons import reaches
-from bp_studio.catalog import BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, fuel_per_sec, get_fluidbox_ports, get_recipe, scaled_module_effects
+from bp_studio.catalog import BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, PoleSpec, fuel_per_sec, get_fluidbox_ports, get_recipe, scaled_module_effects
 from bp_studio.flow import check_flow, check_fluids, one_lane_entries
 from bp_studio.oracle import LANES
-from bp_studio.layout import _count_beacons_per_machine
+from bp_studio.layout import _count_beacons_per_machine, poles_for
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StageReport, StudioConfig, TileMode
 from bp_studio.pieces import UNDERGROUND_SPAN, VEC, Piece, Port, Tile, _Network, is_belt, is_pipe, rotate, step, tiles_of
-from bp_studio.planner import DagSolution, estimate_power_mw
+from bp_studio.planner import WASTE, DagSolution, estimate_power_mw
 from bp_studio.procs import run_stoppable
 from bp_studio.vlsi_bridge import RUST_BIN
 
@@ -232,7 +232,7 @@ def leftovers(cells: list[CellLayout], cfg: StudioConfig) -> dict[str, tuple[flo
     belt = BELTS[cfg.belt_tier].items_per_sec
     fluids = {q.item for c in cells for q in c.piece.outputs if q.kind == "fluid"}
     out = {}
-    for item in supply.keys() & demand.keys() - made:
+    for item in supply.keys() & demand.keys() - made - {WASTE}:  # spoilage that leaves is not what comes in
         if item in fluids and supply[item] <= 1.02 * demand[item]:
             continue
         feeds = item not in fluids and supply[item] >= 2.2 * demand[item] and supply[item] <= belt * LANE_SAFE
@@ -255,6 +255,8 @@ class Assembler:
         `mixers`: belts that cannot be dealt to the cells one by one are joined by splitters. `lanes`: how much wider than
         usual the lanes between the cells may be at first. `full`: share of a belt that is planned for. All for big factories.
         """
+        if any(wrong_pole(p.entities, cfg.pole_type) for c in cells for p in (c.piece, *c.others)):
+            raise Unbuildable("a piece stands on other power poles than the chosen one")
         self.full = full
         self.may_mix = mixers
         self.mixers: list[CellLayout] = []  # small pieces with splitters that stand between the cells
@@ -317,9 +319,11 @@ class Assembler:
                     raise NoPort(f"{c.item}: no port for {sorted(missing)}")
         nets = []
         groups_of = [(item, kind, sources.get(item, []), sinks.get(item, [])) for item, kind in kinds.items()]
-        if product == FUEL_ITEM and sinks.get(product):
-            # Nutrients made by chambers that burn nutrients: the fuel comes from outside, what is made goes out
-            groups_of = [g for g in groups_of if g[0] != product] + [(product, "item", sources[product], []), (product, "item", [], sinks[product])]
+        # Nutrients made by chambers that burn nutrients, and spoilage as an ingredient: what comes in comes from outside,
+        # what is left goes out, on belts of their own
+        for both in (*((product,) if product == FUEL_ITEM else ()), WASTE):
+            if sinks.get(both) and sources.get(both):
+                groups_of = [g for g in groups_of if g[0] != both] + [(both, "item", sources[both], []), (both, "item", [], sinks[both])]
         for item, (left, feeds) in leftovers(self.cells, self.cfg).items():
             outs, ins, kind = sources[item], sinks[item], kinds[item]
             groups_of = [g for g in groups_of if g[0] != item]
@@ -507,7 +511,7 @@ class Assembler:
             else:
                 e = PlacedEntity(name="pipe-to-ground", x=x, y=y, direction=turn, role="pipe", fluid_name=net.name)
             entities.append(e)
-        if not self._signposts(entities, wired, state["h"]) or not _link_poles(entities, state["w"], state["h"], tries=12 + 2 * len(self.owner)):
+        if not self._signposts(entities, wired, state["h"]) or not _link_poles(entities, state["w"], state["h"], tries=12 + 2 * len(self.owner), choice=self.cfg.pole_type):
             return None
         top = min(e.y for e in entities)
         height = max(e.y2 for e in entities) - top
@@ -516,7 +520,11 @@ class Assembler:
         for net, at in zip(self.nets, wired["entries"]):
             if at and net.kind == "item":
                 entries[net.name.split("#")[0]].append((at[0], at[1] - top))
-        share, problems = check_flow(moved, entries, allow_side_entry=True)
+        leaves: dict[str, list[Tile]] = defaultdict(list)
+        for net, at in zip(self.nets, wired["exits"]):
+            if at and net.kind == "item":
+                leaves[net.name.split("#")[0]].append((at[0], at[1] - top))
+        share, problems = check_flow(moved, entries, allow_side_entry=True, leaves=leaves)
         problems += check_fluids(moved)
         rows: dict[str, list[int]] = defaultdict(list)
         for net, at in zip(self.nets, wired["entries"]):
@@ -630,7 +638,7 @@ def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution]
     made_per_sec = cells[-1].rate * cells[-1].copies * share
     left = {i: feeds for i, (_, feeds) in leftovers(cells, cfg).items()}
     used = {i for c in cells for i in c.needs}
-    leaves = {i: 0.0 if i in made and i in used else r - (raw.get(i, 0.0) if left.get(i, True) and i != FUEL_ITEM else 0.0) for i, r in spare.items()}
+    leaves = {i: 0.0 if i in made and i in used else r - (raw.get(i, 0.0) if left.get(i, True) and i not in (FUEL_ITEM, WASTE) else 0.0) for i, r in spare.items()}
     entities = f.entities
     fuel = _fuel_needed(entities, made_per_sec)
     if fuel and FUEL_ITEM in raw:
@@ -648,7 +656,7 @@ def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution]
         occupied_tiles=sum(e.width * e.height for e in f.entities), items_per_sec=round(cells[-1].rate * cells[-1].copies * share, 3),
         power_mw=estimate_power_mw(f.entities, per_machine, cfg), beacons_avg=round(sum(per_machine) / max(1, len(per_machine)), 2),
         max_belt_load_pct=max((s.max_belt_load_pct for s in stages), default=0.0), stages=stages,
-        raw_inputs_per_sec={i: r for i, r in raw.items() if i not in spare or i == FUEL_ITEM or not left.get(i, True)},
+        raw_inputs_per_sec={i: r for i, r in raw.items() if i not in spare or i in (FUEL_ITEM, WASTE) or not left.get(i, True)},
         byproducts_per_sec={i: round(r, 3) for i, r in leaves.items() if r > 0}, flow_problems=f.flow_problems,
     )
 
@@ -694,10 +702,21 @@ def _share_out(
     raise Unbuildable("an item needs more than one belt and cannot be dealt to several")
 
 
-def _link_poles(entities: list[PlacedEntity], width: int, height: int, tries: int = 12) -> bool:
+def link_pole(entities: list[PlacedEntity], choice: str | None) -> PoleSpec:
+    """The pole that joins power grids: the player's pick. Without it, small poles stay with small ones."""
+    if choice is None:
+        choice = "small-electric-pole" if any(e.name == "small-electric-pole" for e in entities) else "medium-electric-pole"
+    return POLES["medium-electric-pole" if choice == "auto_substation" else choice]
+
+
+def wrong_pole(entities: list[PlacedEntity], choice: str) -> bool:
+    return any(e.name in POLES and e.name not in poles_for(choice) for e in entities)
+
+
+def _link_poles(entities: list[PlacedEntity], width: int, height: int, tries: int = 12, choice: str | None = None) -> bool:
     """Join separate power grids with extra poles."""
     taken = {t for e in entities for t in tiles_of(e)}
-    link = POLES["medium-electric-pole"]
+    link = link_pole(entities, choice)
     poles = [(e.x + e.width / 2, e.y + e.height / 2, POLES[e.name].wire_reach) for e in entities if e.role == "pole"]
 
     def near(a: tuple[float, float, float], b: tuple[float, float, float]) -> bool:
@@ -713,11 +732,11 @@ def _link_poles(entities: list[PlacedEntity], width: int, height: int, tries: in
         if len(set(group)) <= 1:
             return True
         best: tuple[float, Tile] | None = None
-        for x in range(1, width - 1):
-            for y in range(height):
-                if (x, y) in taken:
+        for x in range(1, width - link.width):
+            for y in range(height - link.height + 1):
+                if any((x + i, y + j) in taken for i in range(link.width) for j in range(link.height)):
                     continue
-                p = (x + 0.5, y + 0.5, link.wire_reach)
+                p = (x + link.width / 2, y + link.height / 2, link.wire_reach)
                 reached = {g for g, q in zip(group, poles) if near(p, q)}
                 if not reached:
                     continue
@@ -728,9 +747,9 @@ def _link_poles(entities: list[PlacedEntity], width: int, height: int, tries: in
         if best is None:
             return False
         x, y = best[1]
-        taken.add((x, y))
-        poles.append((x + 0.5, y + 0.5, link.wire_reach))
-        entities.append(PlacedEntity(name=link.name, x=x, y=y, role="pole"))
+        taken.update((x + i, y + j) for i in range(link.width) for j in range(link.height))
+        poles.append((x + link.width / 2, y + link.height / 2, link.wire_reach))
+        entities.append(PlacedEntity(name=link.name, x=x, y=y, width=link.width, height=link.height, role="pole"))
     return False
 
 

@@ -7,6 +7,7 @@ recipes, machine footprints, fluidboxes, modules, belts, inserters, and poles di
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import functools
 import math
 
 from bp_studio.models import MachinePreferences, ModulePreset, QualityTier, StudioConfig
@@ -101,12 +102,27 @@ class RecipeSpec:
     spoils: bool = False
     # Made only when asked for: a factory never makes it for itself, it arrives from outside (biochamber recipes)
     top_only: bool = False
+    # How much of a product a craft gets back and gives out again (cold fluid returned hot): productivity adds nothing to it
+    catalyst: tuple[tuple[str, float], ...] = ()
+
+
+def made_per_craft(recipe: RecipeSpec, name: str, productivity: float) -> float:
+    """How much of `name` one craft gives; `productivity` is 1.0 without a bonus."""
+    amount = next(a for n, a, _ in recipe.results if n == name)
+    back = min(amount, dict(recipe.catalyst).get(name, 0.0))
+    return back + (amount - back) * productivity
 
 
 # Recipes with something that spoils whose layouts were measured in the game, also after a standstill (docs/psucie.md).
 # Biter eggs hatch when the factory waits, so productivity module 3 and the biolab are not here.
-SPOIL_OK = frozenset({"stack-inserter", "efficiency-module-3", "agricultural-tower", "capture-robot-rocket"})
-BIO_OK = frozenset({"yumako-processing", "jellynut-processing", "bioflux", "nutrients-from-bioflux", "bioplastic", "carbon-fiber"})
+SPOIL_OK = frozenset({
+    "stack-inserter", "efficiency-module-3", "agricultural-tower", "capture-robot-rocket", "artificial-yumako-soil", "artificial-jellynut-soil",
+})
+BIO_OK = frozenset({
+    "yumako-processing", "jellynut-processing", "bioflux", "nutrients-from-bioflux", "bioplastic", "carbon-fiber",
+    "nutrients-from-yumako-mash", "nutrients-from-spoilage", "nutrients-from-fish", "rocket-fuel-from-jelly", "biolubricant", "biosulfur", "burnt-spoilage",
+    "copper-bacteria", "iron-bacteria",
+})
 FUEL_ITEM = "nutrients"  # what a biochamber burns
 
 
@@ -115,6 +131,19 @@ def spoil_ticks(item: str) -> int:
     from draftsman.data import items as d_items
 
     return int(d_items.raw.get(item, {}).get("spoil_ticks") or 0)
+
+
+# Furnaces that burn coal. Only the player's own blueprint has them (our layouts use electric ones), so they are not
+# among `MACHINES`, which the search chooses from. From the game's data: 90 kW, coal holds 4 MJ
+BURNERS: dict[str, "MachineSpec"] = {}
+COAL_PER_SEC = 90.0 / 4000.0
+
+
+def pole_reach(e: object) -> tuple[int, float]:
+    """(supply area side, wire reach) of a pole. A player's pole of better quality carries `level`: each level adds a
+    tile to every side of the area and two tiles to the wire (read from the game, 2.1)."""
+    p, level = ALL_POLES[getattr(e, "name")], getattr(e, "level", 0)
+    return p.supply_area_size + 2 * level, p.wire_reach + 2 * level
 
 
 def fuel_per_sec(machine: str, power_kw: float) -> float:
@@ -248,6 +277,19 @@ POLES: dict[str, PoleSpec] = {
     "medium-electric-pole": PoleSpec("medium-electric-pole", "Medium Electric Pole (7×7)", 1, 1, 7, 9.0),
     "substation": PoleSpec("substation", "Substation (18×18)", 2, 2, 18, 18.0),
 }
+
+
+def _game_pole(name: str, label: str) -> PoleSpec:
+    """A pole read from the game's data."""
+    from draftsman.data import entities as d_entities
+
+    raw = d_entities.raw[name]
+    (x0, y0), (x1, y1) = raw["collision_box"]
+    return PoleSpec(name, label, math.ceil(x1 - x0), math.ceil(y1 - y0), int(2 * raw["supply_area_distance"]), float(raw["maximum_wire_distance"]))
+
+
+# The poles a player's own blueprint may have. The search for layouts of our own picks from `POLES` only
+ALL_POLES: dict[str, PoleSpec] = {**POLES, "big-electric-pole": _game_pole("big-electric-pole", "Big Electric Pole (4×4)")}
 
 MODULES: dict[str, ModuleSpec] = {
     "speed-module": ModuleSpec("speed-module", speed=0.20, consumption=0.50, allowed_in_beacon=True),
@@ -474,6 +516,8 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
             problem=problem,
             spoils=perishable,
             top_only=r_name in BIO_OK,
+            catalyst=tuple((str(x["name"]), float(x["ignored_by_productivity"])) for x in raw.get("results") or []
+                           if isinstance(x, dict) and x.get("ignored_by_productivity")),
             # made only where there is no gravity (in space), from asteroids, or one of SPACE_THINGS
             listed=not (r_name in SPACE_THINGS or "crushing" in cats or "asteroid" in r_name
                         or any(c.get("property") == "gravity" and c.get("max") == 0 for c in raw.get("surface_conditions") or [])),
@@ -497,56 +541,68 @@ def _load_vanilla_space_age_recipes() -> dict[str, RecipeSpec]:
 RECIPES: dict[str, RecipeSpec] = _load_vanilla_space_age_recipes()
 
 
+BURNERS.update({
+    "stone-furnace": MachineSpec("stone-furnace", "Stone Furnace", 2, 2, 1.0, 0, ("smelting",), power_kw=90.0),
+    "steel-furnace": MachineSpec("steel-furnace", "Steel Furnace", 2, 2, 2.0, 0, ("smelting",), power_kw=90.0),
+})
+
+
 def get_recipe(recipe_name: str) -> RecipeSpec:
     if recipe_name not in RECIPES:
         raise ValueError(f"Unknown vanilla Factorio 2.1 + Space Age recipe '{recipe_name}'.")
     return RECIPES[recipe_name]
 
 
-def select_machine(recipe: RecipeSpec, prefs: MachinePreferences) -> MachineSpec:
-    """Select the crafting building honoring the user's explicit MachinePreferences."""
+def _machine_choice(recipe: RecipeSpec, prefs: MachinePreferences) -> tuple[str | None, str]:
+    """(the machine the player chose for this kind of recipe, or None; the one that stands there when that one cannot)."""
     cats = set(recipe.categories)
 
     # 1. Oil processing always uses oil-refinery
     if "oil-processing" in cats:
-        return MACHINES["oil-refinery"]
+        return None, "oil-refinery"
 
     # 2. Pure smelting uses electric-furnace (casting-* uses metallurgy -> Foundry!)
     if cats == {"smelting"}:
-        return MACHINES["electric-furnace"]
+        return None, "electric-furnace"
 
-    # 3. Electronics domain: user chooses EM Plant vs Assembler 3 vs Assembler 2
+    # 3. Electronics domain: user chooses EM Plant vs Assembler 3 vs Assembler 2 vs 1
     if cats & {"electromagnetics", "electronics", "electronics-with-fluid", "electronics-or-assembling"}:
-        cand = MACHINES[prefs.electronics]
-        if cats & set(cand.categories):
-            return cand
-        return MACHINES["electromagnetic-plant"]
+        return prefs.electronics, "electromagnetic-plant"
 
     # 4. Metallurgy / Pressing domain: user chooses Foundry vs Assembler/Furnace
     if cats & {"metallurgy", "crafting-with-fluid-or-metallurgy", "metallurgy-or-assembling", "pressing"}:
-        cand = MACHINES[prefs.metallurgy]
-        if cats & set(cand.categories):
-            return cand
-        return MACHINES["foundry"]
+        return prefs.metallurgy, "foundry"
 
     # 5. Chemistry / Cryogenics domain: user chooses Chemical Plant vs Cryogenic Plant
     if cats & {"chemistry", "chemistry-or-cryogenics", "cryogenics", "cryogenics-or-assembling"}:
-        cand = MACHINES[prefs.chemistry]
-        if cats & set(cand.categories):
-            return cand
-        if "cryogenics" in cats:
-            return MACHINES["cryogenic-plant"]
-        return MACHINES["chemical-plant"]
+        return prefs.chemistry, "cryogenic-plant" if "cryogenics" in cats else "chemical-plant"
 
     # 6. Pure Gleba organic, and the recipes that are made in the biochamber for its extra output
     if cats == {"organic"} or recipe.name in BIO_OK:
-        return MACHINES["biochamber"]
+        return None, "biochamber"
 
     # 7. Standard assembling domain: user chooses Assembler 3 / 2 / 1
-    cand = MACHINES[prefs.assembling]
-    if cats & set(cand.categories):
-        return cand
-    return MACHINES["assembling-machine-3"]
+    return prefs.assembling, "assembling-machine-3"
+
+
+def select_machine(recipe: RecipeSpec, prefs: MachinePreferences) -> MachineSpec:
+    """Select the crafting building honoring the user's explicit MachinePreferences."""
+    wanted, other = _machine_choice(recipe, prefs)
+    if wanted and set(recipe.categories) & set(MACHINES[wanted].categories):
+        return MACHINES[wanted]
+    return MACHINES[other]
+
+
+def swapped_machine(recipe: RecipeSpec, prefs: MachinePreferences) -> str | None:
+    """The chosen machine when it cannot make this recipe and another one takes its place."""
+    wanted = _machine_choice(recipe, prefs)[0]
+    return wanted if wanted and select_machine(recipe, prefs).name != wanted else None
+
+
+def takes_quality(machine: str) -> bool:
+    from draftsman.data import entities
+
+    return "quality" in (entities.raw.get(machine, {}).get("allowed_effects") or [])
 
 
 def resolve_module_preset(
@@ -568,7 +624,14 @@ def resolve_module_preset(
         return ("speed-module-3" if machine.module_slots > 0 else "", "speed-module-3", True)
     if preset == ModulePreset.QUALITY_GRIND:
         # Never put speed beacons on quality grinding (speed modules reduce quality chance!)
-        return ("quality-module-3" if machine.module_slots > 0 else "", "", False)
+        if machine.module_slots <= 0:
+            return ("", "", False)
+        # Quality only in the last stage (`fast` marks the others): a machine takes ingredients of one quality, so better
+        # ones made inside stay on the belt and stop the factory (measured: 0/s). Not where the game refuses the module.
+        # Speed in the earlier stages: the smallest layout for what the last one needs
+        if not fast and recipe.results[0][2] == "item" and takes_quality(machine.name):
+            return ("quality-module-3", "", False)
+        return ("productivity-module-3" if productive else "speed-module-3", "", False)
     if preset == ModulePreset.NAUVIS_TIER1:  # beacons come later in the game
         m_mod = "productivity-module" if productive else "speed-module"
         return (m_mod if machine.module_slots > 0 else "", "", False)
@@ -614,12 +677,16 @@ def get_fluidbox_ports(
     my: int,
     direction_val: int = 0,
     prod_type: str = "input",
+    mirror: bool = False,
 ) -> list[tuple[int, int, int]]:
     """Query Draftsman 4.0.1 for exact external pipe connection tiles `(px, py, dir16)`.
 
     They come in the order of the fluids of a recipe. A machine with three inlets gives the first of two fluids the first two
     inlets and the second one the last (measured in Factorio on the cryogenic plant), so the middle inlet comes last here.
     `port_fluid` says what each of them carries.
+
+    `mirror`: as in a blueprint. The game flips the machine left to right as it stands facing north and then turns it; which
+    opening carries which fluid stays (measured in Factorio 2.1 on every machine with fluid boxes, every direction).
     """
     spec = MACHINES[machine_name]
     rot_steps = (direction_val // 4) % 4
@@ -639,6 +706,8 @@ def get_fluidbox_ports(
             for conn in fb.get("pipe_connections", []):
                 rx, ry = float(conn["position"][0]), float(conn["position"][1])
                 cdir = int(conn.get("direction", 0))
+                if mirror:
+                    rx, cdir = -rx, (16 - cdir) % 16
                 for _ in range(rot_steps):
                     rx, ry = -ry, rx
                     cdir = (cdir + 4) % 16
@@ -657,8 +726,41 @@ def get_fluidbox_ports(
     return results
 
 
+PUMP_PER_SEC = 1_200  # a pump of normal quality (20 a tick)
+
+
+def pipe_openings(name: str, x: int, y: int, direction: int) -> list[tuple[int, int, int]]:
+    """Where pipes join a storage tank or a pump: (its own tile, way of the opening as 0, 4, 8 or 12). A pump gives the way
+    out first, then the way in. Read from Factorio 2.1; neither can be mirrored there."""
+    if name == "storage-tank":  # two opposite corners with two openings each
+        return [(x + a, y + b, d) for a, b, d in (((0, 0, 0), (2, 2, 4), (2, 2, 8), (0, 0, 12)) if direction % 8 == 0 else ((2, 0, 0), (2, 0, 4), (0, 2, 8), (0, 2, 12)))]
+    dx, dy = ((0, -1), (1, 0), (0, 1), (-1, 0))[direction // 4]
+    return [(x + max(dx, 0), y + max(dy, 0), direction), (x + max(-dx, 0), y + max(-dy, 0), (direction + 8) % 16)]
+
+
 def port_fluid(k: int, fluids: list[str], side: str) -> str | None:
     """What the connection number `k` of `get_fluidbox_ports` carries for a recipe with these fluids; None = nothing."""
     if len(fluids) == 1 or k < len(fluids):
         return fluids[min(k, len(fluids) - 1)]
     return fluids[0] if side == "input" and len(fluids) == 2 and k == 2 else None
+
+
+@functools.lru_cache(maxsize=None)
+def port_fluids(recipe: str, side: str) -> dict[int, str]:
+    """Number of the connection (as `get_fluidbox_ports` lists them) -> the fluid it carries for this recipe.
+
+    A recipe may name the opening of a fluid: basic oil processing takes crude oil by the second inlet and gives gas by the
+    third outlet, as advanced oil processing does. Else a single fluid uses all of them, and more take turns.
+    """
+    from draftsman.data import recipes as d_recipes
+
+    r = RECIPES[recipe]
+    fluids = [n for n, _, kind in (r.ingredients if side == "input" else r.results) if kind == "fluid"]
+    parts = d_recipes.raw.get(recipe, {}).get("ingredients" if side == "input" else "results") or []
+    named = {p["name"]: p["fluidbox_index"] - 1 for p in parts if isinstance(p, dict) and p.get("fluidbox_index")}
+    out = {k: n for n, k in named.items() if n in fluids}
+    loose = [n for n in fluids if n not in named]
+    if not named:
+        return {k: f for k in range(9) if (f := port_fluid(k, loose, side))} if loose else {}
+    free = [k for k in range(9) if k not in out]
+    return out | dict(zip(free, loose))

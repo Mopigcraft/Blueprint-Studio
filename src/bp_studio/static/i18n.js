@@ -29,8 +29,13 @@ const numLocale = () => (LANGS.find(l => l[0] === currentLang) || LANGS[0])[2];
 
 const I18N = {};  // filled by lang/<code>.js
 
-// A word of the page; a key the language lacks falls back to English, then to the key itself
-function t(k) { return (I18N[currentLang] && I18N[currentLang][k]) ?? (I18N.en && I18N.en[k]) ?? k; }
+// No game to test in: the browser version, or a computer without Factorio
+const noGame = () => !!window.BP_WEB || (typeof catalog !== "undefined" && !!catalog && catalog.oracle_available === false);
+// A finger and no mouse: there is no wheel and no W, A, S, D to speak of ("_touch" words)
+const touchOnly = () => !!(globalThis.window && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+// A word of the page; a key the language lacks falls back to English, then to the key itself. Without the game the
+// "_sim" words are said where there are any ("c_result_sim" is another message, not the same one said differently)
+function t(k) { if (noGame() && k !== "c_result" && I18N.en && I18N.en[`${k}_sim`] != null) k = `${k}_sim`; if (touchOnly() && I18N.en && I18N.en[`${k}_touch`] != null) k = `${k}_touch`; return (I18N[currentLang] && I18N[currentLang][k]) ?? (I18N.en && I18N.en[k]) ?? k; }
 // A table of words (lists, groups, presets...): English with the language's own words over it
 const dict = name => ({...((I18N.en || {})[name] || {}), ...((I18N[currentLang] || {})[name] || {})});
 // "{n} {belts}": the right form of a word for a count, by the rules of the language (one, few, many, other)

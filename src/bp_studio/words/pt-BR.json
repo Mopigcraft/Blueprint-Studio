@@ -27,5 +27,12 @@
   "belt": "Esteira",
   "fluid_in": "{f} entra por um cano na borda leste, quadrado {y} a partir do topo",
   "fluid_in_south": "{f} entra pelo sul: um cano subterrâneo sob o quadrado {x} a partir do oeste"
+ },
+ "mall_blocks": {
+  "empty": "A lista não tem produtos.",
+  "none": "Nenhum produto da lista pode ser feito: ",
+  "unknown": "receita desconhecida",
+  "fluid": "precisa de fluido",
+  "machine": "precisa de outra máquina"
  }
 }

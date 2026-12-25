@@ -92,7 +92,7 @@ function buildBeltNetworks(entities, ugPartner) {
 
 function drawSvg(v, autoFit = false) {
   // While the mall shows its result on this canvas, a layout of the production line waits for its return (mall.js)
-  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v.variant_id !== "mall") { MALL_STAGE.pending = [v, autoFit]; return; }
+  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v.variant_id !== "mall" && v.variant_id !== "own") { MALL_STAGE.pending = [v, autoFit]; return; }
   const cols = v.tile_width, rows = v.tile_height;
 
   // Precompute spatial hash (O(1) hover), pipe map, fluid machine tiles, underground links, and poles ONCE per variant!
@@ -428,16 +428,24 @@ function spread(items) {
 }
 function portBadges(ctx, v, cols, px) {
   ctx.font = PORT_FONT;
+  const narrow = el("bpCanvas").clientWidth < NARROW_PX;
   const lines = (n, fluid) => `${n} ${plural(n, fluid ? "pipe_forms" : "belt_forms")}`;
   const groups = new Map();
   for (const e of v.entities) {
     if (!e.text) continue;
     const left = e.x < cols / 2, top = e.y === 0 && e.x > 0 && left && e.role === "signpost", side = top ? "top" : left ? "left" : "right";
     const item = e.icon_name || e.name, m = /^([\d.]+)\s*\/s/.exec(e.text);
-    const row = {e, at: top ? (e.x + 1) * px : (e.y + 0.5) * px, rate: m ? parseFloat(m[1]) : null};
+    const row = {e, out: !left, at: top ? (e.x + 1) * px : (e.y + 0.5) * px, rate: m ? parseFloat(m[1]) : null, text: e.text};
     const key = `${side}|${item}`;
     if (!groups.has(key)) groups.set(key, {side, item, out: !left, rows: []});
     groups.get(key).rows.push(row);
+  }
+  // What leaves as the product: the measured amount, shared out over its exits as the plan shares it
+  const exits = [...groups.values()].filter(g => v.made && g.item === v.made.item).flatMap(g => g.rows).filter(r => r.out && r.rate !== null);
+  const planned = exits.reduce((n, r) => n + r.rate, 0);
+  if (planned > 0) for (const r of exits) {
+    r.rate *= v.made.rate / planned;
+    r.text = `${r.rate >= 1 ? r.rate.toFixed(1) : r.rate ? r.rate.toPrecision(2) : "0"}/s`;
   }
   const badges = [];
   for (const g of groups.values()) g.rows.sort((p, q) => p.at - q.at);
@@ -467,11 +475,12 @@ function portBadges(ctx, v, cols, px) {
       const icons = rows.length === 1 && rows[0].e.icons ? rows[0].e.icons : null;
       // "iron-plate|copper-plate": one belt with a thing of its own on each lane, both have to be brought
       const pair = !icons && g.item.includes("|") ? [...new Set(g.item.split("|").filter(Boolean))] : null;
-      const text = icons ? "" : rows.length > 1 ? `${sum.toFixed(1)}/s, ${lines(rows.length, rows[0].e.icon_type === "fluid")}` : rows[0].e.text;
-      const sign = g.out ? 34 : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + 14 + 18 + (pair ? 20 * (pair.length - 1) : 0);
+      const text = icons ? "" : rows.length > 1 ? `${sum.toFixed(1)}/s${narrow ? "" : `, ${lines(rows.length, rows[0].e.icon_type === "fluid")}`}` : narrow ? rows[0].text.split(" = ")[0] : rows[0].text;
+      const sign = g.out ? 34 : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + (narrow ? 6 : 14) + 18 + (pair ? 20 * (pair.length - 1) : 0);
       badges.push({
+        short: g.out && g.item === v.made?.item ? v.made.short : "",
         side: g.side, out: g.out, item: g.item, icons: icons || pair, rows, text, sign, wide, waste: g.out && g.item in (v.byproducts_per_sec || {}),
-        c: (rows[0].at + rows.at(-1).at) / 2, x: rows[0].e.x, key: `${g.side}|${g.item}|${rows.map(r => `${r.e.x},${r.e.y}`).join(";")}`,
+        c: (rows[0].at + rows.at(-1).at) / 2, x: g.side === "left" && rows[0].e.x === 1 ? 0 : rows[0].e.x, key: `${g.side}|${g.item}|${rows.map(r => `${r.e.x},${r.e.y}`).join(";")}`,
       });
     }
   }
@@ -485,9 +494,9 @@ function portBadges(ctx, v, cols, px) {
 function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
   if (!el("lkAmounts").checked) return;
   const { v, cols } = bpState, box = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
-  if (portsKept.v !== v || portsKept.px !== pxPerTile || portsKept.cols !== cols || portsKept.lang !== currentLang) {
+  if (portsKept.v !== v || portsKept.made !== v.made?.rate || portsKept.px !== pxPerTile || portsKept.cols !== cols || portsKept.lang !== currentLang) {
     if (portsKept.v !== v) portFade.clear();
-    portsKept = {v, px: pxPerTile, cols, lang: currentLang, list: portBadges(ctx, v, cols, pxPerTile)};
+    portsKept = {v, made: v.made?.rate, px: pxPerTile, cols, lang: currentLang, list: portBadges(ctx, v, cols, pxPerTile)};
   }
   const now = performance.now(), dt = Math.min(64, now - portsClock);
   portsClock = now;
@@ -515,13 +524,14 @@ function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
   }
   ctx.textBaseline = "middle"; ctx.textAlign = "left";
   for (const {a, b} of shown) {
-    const color = b.out ? b.waste ? "#f0b866" : "#7fd19b" : "#6db0ff";
+    const color = b.out ? b.short === "none" ? "#ff8a80" : b.short || b.waste ? "#f0b866" : "#7fd19b" : "#6db0ff";
     let x, y;
     if (b.side === "top") { x = panX + b.p - b.wide / 2; y = panY - 26; if (x + b.wide < 0 || x > width || y < -20) continue; }
     else {
       y = panY + b.p - BADGE_H / 2 + (b.rows.length > 1 ? along[b.side] : 0);
       x = panX + (b.x + (b.side === "left" ? 0 : 1)) * pxPerTile + (b.side === "left" ? -b.wide - 4 : 4);
       if (y < -20 || y > height + 20) continue;
+      if (width < NARROW_PX) x = Math.max(1, Math.min(width - b.wide - 1, x));  // over the edge of the layout rather than off the screen
     }
     ctx.globalAlpha = a;
     if (b.side !== "top" && b.rows.at(-1).at - b.rows[0].at < 120) {  // a badge that stands away from its entries is joined to them by thin lines
@@ -544,11 +554,11 @@ function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
       ctx.beginPath(); ctx.moveTo(x + 5, y + 10); ctx.lineTo(x + 14, y + 10); ctx.moveTo(x + 10.5, y + 6.5); ctx.lineTo(x + 14, y + 10); ctx.lineTo(x + 10.5, y + 13.5); ctx.stroke();
     }
     (b.icons || [b.item]).forEach((item, k) => {
-      const icon = getCachedIcon(item), ix = x + b.sign + 2 + k * 20;
+      const icon = getCachedIcon(item), ix = x + b.sign + (width < NARROW_PX ? 1 : 2) + k * 20;
       ctx.globalAlpha = a * .16; ctx.fillStyle = "#e6ebf2"; box(ix, y + 1.5, 18, BADGE_H - 3, 3); ctx.fill(); ctx.globalAlpha = a;  // coal is as dark as the page
       if (icon) ctx.drawImage(icon, ix + 1, y + 2, 16, 16);
     });
-    if (b.text) { ctx.fillStyle = b.out ? color : "#e6ebf2"; ctx.fillText(b.text, x + b.sign + 7 + 18 + 20 * ((b.icons || [1]).length - 1), y + 10.5); }
+    if (b.text) { ctx.fillStyle = b.out ? color : "#e6ebf2"; ctx.fillText(b.text, x + b.sign + (width < NARROW_PX ? 3 : 7) + 18 + 20 * ((b.icons || [1]).length - 1), y + 10.5); }
   }
   ctx.globalAlpha = 1;
   if (busy) scheduleCanvasDraw();
@@ -818,6 +828,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     }
   }
   drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy);
+  if (v.variant_id === "own" && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
 
   // 5. Power wire overlay
   if (el("ovPower").checked) {

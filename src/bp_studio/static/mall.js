@@ -3,14 +3,76 @@
 
 const MALL = {
   options: null, step: 1, rows: [], built: null, check: null, busy: false,
-  products: [], sources: {},
+  products: [], sources: {}, auto: {}, touched: {},
   gear: {belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole", chest: "iron-chest", rows: "3", shape: "blocks", fill_minutes: 10, search_sec: 15, target_minutes: 60},
 };
 const ML_STEPS = 4;
+const ML_DEFAULT_GEAR = {...MALL.gear};
+
+// ---- What the player has in the game (PREFS.have, asked on the production line page) ----
+// Gear that fits it, for every choice the player has not made in the mall himself
+const ML_HAVE = {
+  start: {machine: "assembling-machine-1", belt: "transport-belt", inserter: "inserter", pole: "small-electric-pole"},
+  mid: {machine: "assembling-machine-2", belt: "fast-transport-belt", inserter: "fast-inserter", pole: "medium-electric-pole"},
+  late: {machine: "assembling-machine-3", belt: "express-transport-belt", inserter: "bulk-inserter", pole: "medium-electric-pole"},
+  space: {machine: "assembling-machine-3", belt: "turbo-transport-belt", inserter: "bulk-inserter", pole: "medium-electric-pole"},
+};
+const mlNoRobots = () => PREFS.have === "start" || PREFS.have === "mid";  // requester chests come later
+// Of the ready lists, what needs more than red science (from the game's technology list, 2.1)
+const ML_PAST_RED = new Set(("medium-electric-pole assembling-machine-2 fast-transport-belt fast-underground-belt fast-splitter express-transport-belt " +
+  "express-underground-belt express-splitter bulk-inserter storage-tank passive-provider-chest active-provider-chest storage-chest buffer-chest " +
+  "requester-chest rail train-stop rail-signal rail-chain-signal locomotive cargo-wagon fluid-wagon big-electric-pole substation power-switch " +
+  "solar-panel accumulator steam-turbine heat-pipe heat-exchanger pump pumpjack chemical-plant oil-refinery assembling-machine-3 steel-furnace " +
+  "electric-furnace beacon centrifuge arithmetic-combinator decider-combinator selector-combinator constant-combinator programmable-speaker " +
+  "display-panel gate laser-turret flamethrower-turret piercing-rounds-magazine grenade land-mine roboport logistic-robot construction-robot " +
+  "speed-module efficiency-module productivity-module").split(" "));
+
+function mlApplyHave() {
+  const fits = ML_HAVE[PREFS.have];
+  let changed = false;
+  for (const [key, value] of Object.entries(fits || {})) {
+    if (MALL.touched[key] || MALL.gear[key] === value) continue;
+    MALL.gear[key] = value;
+    changed = true;
+  }
+  return changed;
+}
+
+// Without robots, what would come into requester chests is asked for on a belt (or made here: cheap parts), unless the
+// player chose otherwise in step 2. What still finds no lane is said in the result
+async function mlAuto() {
+  const auto = {};
+  if (mlNoRobots()) {
+    try {
+      for (let round = 0; round < 3; round++) {
+        const res = await mlPost("/api/mall/table", {...mlRequest(), sources: {...auto, ...MALL.sources}});
+        let more = false;
+        for (const r of res.rows) {
+          if (r.source !== "chest" || MALL.sources[r.item] || auto[r.item]) continue;
+          auto[r.item] = r.can_make && r.why === "cheap_once" ? "made" : "belt";
+          more = true;
+        }
+        if (!more) break;
+      }
+    } catch (e) { /* the build says what is wrong */ }
+  }
+  MALL.auto = auto;
+}
 const mlName = n => GAME_NAMES[n] || (MALL.options && MALL.options.names[n]) || pretty(n);
 
+// ---- undo of an answer ----
+// The mall's gear from before the answer comes back with the undo; a choice made in the mall since then stays
+const mlGearNow = () => Object.fromEntries(Object.keys(ML_HAVE.start).map(k => [k, MALL.gear[k]]));
+function mlGearBack(was) {
+  for (const [k, v] of Object.entries(was)) if (!MALL.touched[k]) MALL.gear[k] = v;
+  MALL.built = null; MALL.check = null;
+  if (MALL.options) mlFillSelects();
+  if (document.body.classList.contains("mode-mall") && !document.body.classList.contains("mode-own")) mlOpen();
+}
+// ---- end of undo of an answer ----
+
 function mallPrefs() {
-  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, mode: document.body.classList.contains("mode-mall") ? "mall" : "line"};
+  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, mode: document.body.classList.contains("mode-own") ? "own" : document.body.classList.contains("mode-mall") ? "mall" : "line"};
 }
 (() => {
   const kept = PREFS.mall;
@@ -18,11 +80,13 @@ function mallPrefs() {
     if (Array.isArray(kept.products)) MALL.products = kept.products.filter(p => p && typeof p.recipe === "string").map(p => ({recipe: p.recipe, slots: Math.max(1, Math.min(48, parseInt(p.slots, 10) || 1))}));
     if (kept.sources && typeof kept.sources === "object") MALL.sources = kept.sources;
     if (kept.gear && typeof kept.gear === "object") Object.assign(MALL.gear, kept.gear);
+    if (kept.touched && typeof kept.touched === "object") Object.assign(MALL.touched, kept.touched);
+    else for (const key in kept.gear || {}) if (kept.gear[key] !== ML_DEFAULT_GEAR[key]) MALL.touched[key] = true;  // saved before this was kept
   }
 })();
 
 // "blocks": blocks 23 tiles high that work alone (4.14.5); "2".."4": the long strip with that many rows
-const mlRequest = () => ({products: MALL.products, sources: MALL.sources, ...MALL.gear,
+const mlRequest = () => ({products: MALL.products, sources: {...MALL.auto, ...MALL.sources}, ...MALL.gear,
   layout: MALL.gear.shape === "blocks" ? "blocks" : "strip", rows: MALL.gear.shape === "blocks" ? 3 : Number(MALL.gear.shape) || 3,
   fill_minutes: Number(MALL.gear.fill_minutes) || 10, search_sec: mlSearchSec(), target_minutes: mlTarget(), lang: currentLang});
 // Minutes after which the last chest should be full (4.14.8); 0 = no target
@@ -37,9 +101,11 @@ function mlSearchSec() {
 }
 
 const mlMinutes = x => x == null ? "?" : (Math.round(x * 10) / 10).toLocaleString(numLocale());
+// an estimate: no tenths from ten minutes on
+const mlAbout = x => x >= 10 ? Math.round(x).toLocaleString(numLocale()) : mlMinutes(x);
 
-async function mlPost(path, body) {
-  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+async function mlPost(path, body, signal) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json();
 }
@@ -61,18 +127,23 @@ function leaveModePick() {
   if (document.body.classList.contains("mode-picked")) hideModePick();
   else pickMode("line");
 }
+const modeName = () => t(document.body.classList.contains("mode-own") ? "md_own" : document.body.classList.contains("mode-mall") ? "md_mall" : "md_line");
 function pickMode(mode) {
   hideModePick();
   // windows of one mode (progress chart, algorithms, saved) do not belong over the other one
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   if (typeof FIND !== "undefined" && FIND.open) findClose();  // the search belongs to the drawing of the mode left behind
-  const mall = mode === "mall";
+  const mall = mode === "mall", own = mode === "own";
   document.body.classList.add("mode-picked");
-  document.body.classList.toggle("mode-mall", mall);
+  mlStage(false);  // the drawing goes home first, whichever mode had it
+  // "mode-mall": the bars of the production line are away; the player's own blueprint is shown that way too
+  document.body.classList.toggle("mode-mall", mall || own);
+  document.body.classList.toggle("mode-own", own);
   el("mallView").classList.toggle("hidden", !mall);
-  if (!mall) mlStage(false);
-  el("btnModeName").textContent = t(mall ? "md_mall" : "md_line");
+  el("ownView").classList.toggle("hidden", !own);
+  el("btnModeName").textContent = modeName();
   if (mall) mlOpen();
+  if (own && typeof ownOpen === "function") ownOpen();
   keepSoon();
 }
 
@@ -81,8 +152,13 @@ async function mlOpen() {
     try {
       MALL.options = await (await fetch("/api/mall/options")).json();
     } catch (e) { mlStatus(t("ml_err") + " " + e.message, true); return; }
+    mlApplyHave();
+    mlFillSelects();
+  } else if (mlApplyHave()) {
+    MALL.built = null; MALL.check = null;
     mlFillSelects();
   }
+  if (MALL.step === 4 && !MALL.built) mlBuild();
   mlRender();
 }
 
@@ -112,7 +188,7 @@ function mlPick(id, list, key, onPick, name = mlName, icon = n => n) {
     const o = document.createElement("button");
     o.type = "button"; o.dataset.value = n; o.setAttribute("role", "option");
     o.append(makeIcon(icon(n)), name(n));
-    o.onclick = () => { MALL.gear[key] = n; face(); show(false); btn.focus(); onPick(); keepSoon(); };
+    o.onclick = () => { MALL.gear[key] = n; MALL.touched[key] = true; face(); show(false); btn.focus(); onPick(); keepSoon(); };
     menu.append(o);
   }
   box.replaceChildren(btn, menu);
@@ -122,7 +198,7 @@ function mlPick(id, list, key, onPick, name = mlName, icon = n => n) {
 
 function mlFillSelects() {
   const o = MALL.options;
-  const changed = key => () => { MALL.built = null; MALL.check = null; if (key === "machine") mlLoadTable(); };
+  const changed = key => () => { MALL.built = null; MALL.check = null; mlDropStale(); if (key === "machine") mlLoadTable(); };
   for (const [id, list, key] of [["mlBelt", o.belts, "belt"], ["mlInserter", o.inserters, "inserter"], ["mlMachine", o.machines, "machine"],
                                  ["mlPole", o.poles, "pole"], ["mlChest", o.chests, "chest"]]) mlPick(id, list, key, changed(key));
   // Blocks as people build them, or the long strip with 2 to 4 rows (fewer is lower and longer)
@@ -135,13 +211,13 @@ function mlFillSelects() {
   };
   const s = el("mlSearchSec");
   s.value = mlSearchSec();
-  s.onchange = () => { const v = Math.max(0, Math.min(60, Math.round(parseFloat(s.value)))); s.value = Number.isFinite(v) ? v : 15; MALL.gear.search_sec = Number(s.value); MALL.built = null; MALL.check = null; keepSoon(); };
+  s.onchange = () => { const v = Math.max(0, Math.min(60, Math.round(parseFloat(s.value)))); s.value = Number.isFinite(v) ? v : 15; MALL.gear.search_sec = Number(s.value); MALL.built = null; MALL.check = null; mlDropStale(); keepSoon(); };
   mlPick("mlRows", shapes, "shape", () => { changed("shape")(); hint(); },
          n => n === "blocks" ? t("ml_shape_blocks") : fill(t("ml_rows_n"), {n}), () => MALL.gear.machine);
   hint();
   const f = el("mlFill");
   f.value = MALL.gear.fill_minutes;
-  f.onchange = () => { const v = Math.max(1, Math.min(120, parseFloat(f.value) || 10)); f.value = v; MALL.gear.fill_minutes = v; MALL.built = null; MALL.check = null; };
+  f.onchange = () => { const v = Math.max(1, Math.min(120, parseFloat(f.value) || 10)); f.value = v; MALL.gear.fill_minutes = v; MALL.touched.fill_minutes = true; MALL.built = null; MALL.check = null; mlDropStale(); };
 }
 
 function mlStatus(text, bad = false) {
@@ -160,6 +236,7 @@ function mlGo(step) {
 }
 
 function mlRender() {
+  if (MALL.step !== 4) mlDropStale();  // on the result the build loop sees it and starts again
   for (const b of document.querySelectorAll("#mlSteps .tab-btn")) {
     const n = Number(b.dataset.step);
     b.classList.toggle("active", n === MALL.step);
@@ -324,7 +401,8 @@ function mlAddFromSearch() {
 }
 
 function mlChanged() {
-  MALL.built = null; MALL.check = null; MALL.rows = [];
+  mlDropCheck();
+  MALL.built = null; MALL.check = null; MALL.rows = []; MALL.failed = null;
   mlRender();
 }
 
@@ -342,7 +420,7 @@ function mlRenderProducts() {
       const input = document.createElement("input");
       input.type = "number"; input.min = "1"; input.max = "48"; input.value = p.slots;
       input.setAttribute("aria-label", t("ml_slots") + " " + mlName(p.recipe));
-      input.onchange = () => { p.slots = Math.max(1, Math.min(48, parseInt(input.value, 10) || 1)); input.value = p.slots; MALL.built = null; };
+      input.onchange = () => { p.slots = Math.max(1, Math.min(48, parseInt(input.value, 10) || 1)); input.value = p.slots; MALL.built = null; mlDropStale(); };
       slots.append(t("ml_slots"), input);
       const del = document.createElement("button");
       del.type = "button"; del.className = "btn square"; del.textContent = "×";
@@ -357,6 +435,8 @@ function mlRenderProducts() {
 // ---- 2. Where each ingredient comes from ----
 async function mlLoadTable() {
   if (!MALL.products.length) return;
+  mlDropStale();
+  await mlAuto();
   try {
     const res = await mlPost("/api/mall/table", mlRequest());
     MALL.rows = res.rows;
@@ -399,7 +479,8 @@ function mlRenderTable() {
       const why = document.createElement("span");
       why.className = "ml-why";
       const own = MALL.sources[r.item] && MALL.sources[r.item] !== r.suggested;
-      why.textContent = own ? fill(t("ml_own"), {s: t("ml_src_" + r.suggested).toLowerCase()}) : t("ml_hint_" + r.why);
+      why.textContent = own ? fill(t("ml_own"), {s: t("ml_src_" + r.suggested).toLowerCase()})
+        : MALL.auto[r.item] && !MALL.sources[r.item] ? t("ml_hint_no_robots") : t("ml_hint_" + r.why);
       row.append(name, uses, seg, why);
       return row;
     }));
@@ -410,7 +491,8 @@ function mlRenderTable() {
 // program; the table asks the server once, when the button is let go
 const ML_PAINT = {src: null, rows: new Set(), done: false, last: -1};
 function mlSetSource(r, s) {
-  if (s === r.suggested) delete MALL.sources[r.item]; else MALL.sources[r.item] = s;
+  // where the page chose for a game without robots, the player's word is kept even when it is the usual suggestion
+  if (s === r.suggested && !MALL.auto[r.item]) delete MALL.sources[r.item]; else MALL.sources[r.item] = s;
 }
 function mlPaintRow(row) {
   const r = row.mlRow, s = ML_PAINT.src;
@@ -469,8 +551,14 @@ function mlLive(text, canStop = false) {
     el("mlLiveText").innerHTML = text;
     el("mlWorkingLive").innerHTML = text;
   }
-  el("mlStopSearch").hidden = !canStop;
-  el("mlStopSearch").disabled = false;
+  const stop = el("mlStopSearch"), game = canStop === "game";
+  stop.hidden = !canStop;
+  stop.disabled = false;
+  stop.textContent = t(game ? "ml_stop_check" : "ml_stop_search");
+  stop.title = game ? "" : t("ml_stop_tip");
+  // the line of the test is long: on a phone it wraps, so that the seconds stay in sight
+  el("mlLive").style.whiteSpace = game ? "normal" : "";
+  el("mlLive").style.width = game ? "max-content" : "";
 }
 
 function mlLiveSearch(s) {
@@ -480,20 +568,34 @@ function mlLiveSearch(s) {
   return fill(esc(t("ml_live")), {w: `<b>${s.width ?? "?"}</b>`, n: fmtCount(s.tries || 0), s: left});
 }
 
+// What a search was asked for. The language is left out: it changes the words, not the mall
+const mlSig = () => JSON.stringify({...mlRequest(), lang: undefined});
+
 async function mlBuild() {
-  const req = mlRequest(), sig = JSON.stringify(req);
-  MALL.busy = true; MALL.check = null; MALL.built = null;
-  el("mlWorkingWhat").textContent = fill(t("ml_working_what"), {n: MALL.products.length});
+  if (mlNoRobots()) await mlAuto(); else MALL.auto = {};
+  const req = mlRequest(), sig = mlSig();
+  if (MALL.job && MALL.jobSig === sig) return;  // this very mall is being built
+  MALL.jobSig = sig;
+  mlDropCheck();
+  MALL.busy = true; MALL.check = null; MALL.built = null; MALL.failed = null;
   mlRender();
   let id;
   try {
     id = (await mlPost("/api/mall/start", req)).id;
-  } catch (e) { MALL.busy = false; mlRender(); mlStatus(t("ml_err") + " " + e.message, true); return; }
+  } catch (e) { MALL.busy = false; MALL.failed = e.message; mlRender(); mlStatus(t("ml_err") + " " + e.message, true); return; }
   MALL.job = id;
   mlProgress(0);
   let have = -1, last = null, misses = 0;
+  // The list or a setting changed meanwhile: the search is for a mall nobody asks for now. On the result a new one
+  // starts at once, elsewhere the next visit of the result starts it
+  const stale = () => {
+    if (mlSig() === sig) return false;
+    mlStopJob();
+    if (MALL.step === 4 && MALL.products.length) mlBuild(); else mlRender();
+    return true;
+  };
   while (MALL.job === id) {
-    if (JSON.stringify(mlRequest()) !== sig) { mlStopJob(); break; }  // the list or a setting changed meanwhile
+    if (stale()) return;
     try {
       const r = await fetch(`/api/mall/job/${id}?have=${have}`);
       if (!r.ok) throw new Error(`${r.status}`);
@@ -504,6 +606,7 @@ async function mlBuild() {
       await mlSleep(800); continue;
     }
     if (MALL.job !== id) return;  // a newer build took over
+    if (stale()) return;
     if (last.result) { have = last.pictures; MALL.built = last.result; mlRender(); }
     mlProgress(last.share);
     const text = mlLiveSearch(last);
@@ -515,6 +618,7 @@ async function mlBuild() {
   if (MALL.job !== id) return;
   MALL.job = null; MALL.busy = false;
   mlLive(null); mlProgress(null);
+  if (last && last.state === "error") MALL.failed = last.error;
   mlRender();
   if (last && last.state === "error") mlStatus(t("ml_err") + " " + last.error, true);
   else if (MALL.built && MALL.built.ok) mlStatus(fill(t("ml_built"), {n: MALL.built.segments.length, w: MALL.built.width, h: MALL.built.height}));
@@ -526,6 +630,13 @@ async function mlStopSearch() {
   el("mlStopSearch").disabled = true;
   try { await mlPost(`/api/mall/job/${MALL.job}/stop`, {}); } catch (e) { /* the search ends by itself */ }
 }
+// A change made a running build one nobody asks for: it stops at once, so that "Next" is free even while the page
+// waits for an answer (in the browser that may take most of a minute)
+function mlDropStale() {
+  if (!MALL.job || mlSig() === MALL.jobSig) return;
+  mlStopJob();
+  el("mlNext").disabled = !MALL.products.length;
+}
 function mlStopJob() {
   if (!MALL.job) return;
   fetch(`/api/mall/job/${MALL.job}/stop`, {method: "POST"}).catch(() => {});
@@ -534,24 +645,28 @@ function mlStopJob() {
 }
 
 async function mlVerify() {
-  if (!MALL.built || MALL.busy) return;
-  MALL.busy = true;
-  const b = el("mlVerify");
-  b.disabled = true; b.textContent = t("ml_checking");
-  const m0 = Math.round((MALL.built.fill_minutes || Number(MALL.gear.fill_minutes) || 10) * 1.5);
+  if (!MALL.built || MALL.busy || MALL.checking) return;
+  const run = new AbortController(), sig = mlSig(), built = MALL.built;
+  MALL.checking = run; MALL.check = null;
+  mlRender();
+  const m0 = Math.ceil(built.test_minutes);
   mlStatus(fill(t("ml_checking_d"), {m: m0}));
   // The game gives nothing back until it ends: the card counts the seconds so it is clear that it lives
   const t0 = performance.now();
-  const tick = () => mlLive(fill(esc(t("ml_live_game")), {m: m0, s: `<b>${Math.round((performance.now() - t0) / 1000)}</b>`}));
-  tick();
+  const tick = () => {
+    if (mlSig() !== sig) { mlDropCheck(); mlRender(); return; }  // the test is of a mall nobody asks for now
+    mlLive(fill(esc(t("ml_live_game")), {m: m0, s: `<b>${Math.round((performance.now() - t0) / 1000)}</b>`}), "game");
+  };
   const timer = setInterval(tick, 1000);
+  tick();
+  let check;
   try {
-    MALL.check = await mlPost("/api/mall/verify", mlRequest());
-  } catch (e) { MALL.check = {ok: false, error: e.message, machines: []}; }
+    check = await mlPost("/api/mall/verify", mlRequest(), run.signal);
+  } catch (e) { check = {ok: false, error: e.message, machines: []}; }
   clearInterval(timer);
+  if (MALL.checking !== run) return;  // stopped, or the mall changed: nothing to show
+  MALL.checking = null; MALL.check = check;
   mlLive(null);
-  MALL.busy = false;
-  b.disabled = false; b.textContent = t("ml_verify");
   mlRender();
   const m = (MALL.check.machines || []).filter(x => !x.head && !x.helper);
   const c = MALL.check;
@@ -560,9 +675,19 @@ async function mlVerify() {
     ? fill(t("ml_check_time"), {t: mlMinutes(c.all_full_min), e: mlMinutes(c.estimate_min)})
     : fill(t("ml_check_time_part"), {k: c.full_count, n: m.length, g: mlMinutes(c.game_min)}));
   // Requester chests are filled by the game in the test, as robots would: said aloud, so a pass is not read as "all on belts"
-  const asked = MALL.built && MALL.built.chest_items && MALL.built.chest_items.length ? " " + fill(t("ml_check_asks"), {n: MALL.built.chest_items.length}) : "";
-  mlStatus(c.error ? t("ml_err") + " " + c.error
+  const asked = built.chest_items && built.chest_items.length ? " " + fill(t("ml_check_asks"), {n: built.chest_items.length}) : "";
+  mlStatus(c.error === "timeout" ? t("ml_check_timeout") : c.error ? t("ml_err") + " " + c.error
     : fill(t(c.ok ? "ml_check_ok" : "ml_check_bad"), {ok: m.filter(x => x.ok).length, n: m.length, full: m.filter(x => x.full).length}) + time + asked, !c.ok);
+}
+
+// The page stops waiting for the test, and the server ends the game
+function mlDropCheck() {
+  if (!MALL.checking) return false;
+  MALL.checking.abort();
+  MALL.checking = null;
+  mlPost("/api/mall/verify/stop", {}).catch(() => {});
+  mlLive(null);
+  return true;
 }
 
 function chip(item, extra = "") {
@@ -581,6 +706,136 @@ function mlLimitText(b) {
   return base + " " + t(l.kind === "plates" ? "ml_limit_plates" : "ml_limit_parts");
 }
 
+// The long strip stands in for the blocks: said first, with what it had to leave out
+function mlRenderFellBack(b) {
+  let box = el("mlFellBack");
+  if (!box) {
+    box = document.createElement("article");
+    box.id = "mlFellBack"; box.className = "ml-seg ml-kpi-warn"; box.setAttribute("role", "status");
+    el("mlKpis").before(box);
+  }
+  box.hidden = !b.fell_back;
+  if (!b.fell_back) return;
+  const lines = [t("ml_strip_used")];
+  const out = Object.entries(b.problems || {}).filter(([, why]) => why === "fluid").map(([n]) => mlName(n));
+  if (out.length) lines.push(`${t("ml_left_out")} ${out.join(", ")}`);
+  box.replaceChildren(...lines.map(x => { const p = document.createElement("p"); p.className = "ml-muted"; p.textContent = x; return p; }));
+  box.style.borderColor = "var(--warn)";
+}
+
+// Above the copy buttons: what only logistic robots can bring, for which products and why
+function mlRenderRobots(b) {
+  let box = el("mlRobots");
+  if (!box) {
+    box = document.createElement("article");
+    box.id = "mlRobots"; box.className = "ml-seg";
+    el("mlSegments").before(box);
+  }
+  const list = b.by_robots || [];
+  box.hidden = !list.length;
+  if (!list.length) return;
+  const fold = document.createElement("details"); fold.open = !!box.querySelector("details[open]");
+  const h = document.createElement("summary"); h.style.fontWeight = "600"; h.textContent = `${t("ml_rob_t")} (${list.length})`;
+  const d = document.createElement("p"); d.className = "ml-muted"; d.textContent = t("ml_rob_d");
+  const ul = document.createElement("ul"); ul.className = "ml-made";
+  for (const r of list) {
+    const li = document.createElement("li");
+    li.style.display = "block";
+    const name = document.createElement("b"); name.className = "ml-name"; name.append(makeIcon(r.item), mlName(r.item));
+    const why = document.createElement("div"); why.className = "ml-muted";
+    const names = r.for.slice(0, 4).map(mlName).join(", ") + (r.for.length > 4 ? "…" : "");
+    why.textContent = `${fill(t("ml_rob_for"), {p: names})} — ${fill(t("ml_rob_" + r.why), {n: r.used})}`;
+    li.append(name, why);
+    ul.append(li);
+  }
+  fold.append(h, d, ul);
+  if (mlNoRobots()) {
+    const p = document.createElement("p"); p.className = "ml-muted"; p.textContent = t("ml_rob_hand");
+    d.after(p);
+  }
+  box.replaceChildren(fold);
+}
+
+// How much of every plate and fluid has to arrive each second: right under the Copy buttons
+function mlRenderBring(b) {
+  let box = el("mlBring");
+  if (!box) {
+    box = document.createElement("article");
+    box.id = "mlBring"; box.className = "ml-seg";
+    el("mlSegments").before(box);
+  }
+  box.hidden = !(b.bring && b.bring.length);
+  if (box.hidden) return;
+  const h = document.createElement("h3"); h.textContent = t("ml_bring_t");
+  const ul = document.createElement("ul"); ul.className = "ml-made ml-bring";
+  for (const x of b.bring) {
+    const li = document.createElement("li");
+    const name = document.createElement("span"); name.className = "ml-name"; name.append(makeIcon(x.item), mlName(x.item));
+    const how = document.createElement("span"); how.className = "ml-muted"; how.textContent = t("ml_bring_" + x.by);
+    const n = document.createElement("b"); n.style.marginLeft = "auto"; n.textContent = fill(t("ml_per_sec"), {n: x.per_sec.toLocaleString(numLocale(), {maximumFractionDigits: x.per_sec < 0.1 ? 2 : 1})});
+    li.append(name, how, n);
+    ul.append(li);
+  }
+  box.replaceChildren(h, ul);
+}
+
+// Products only one planet allows, as the server's planet note of the production line has it (no second list here)
+const ML_PLANETS = new Map();  // product -> planets that allow it; null: any of several, or not known
+function mlRenderPlanet() {
+  const names = MALL.products.map(p => p.recipe);
+  const ask = names.filter(n => !ML_PLANETS.has(n));
+  if (ask.length) {
+    for (const n of ask) ML_PLANETS.set(n, null);
+    Promise.all(ask.map(n => mlPost("/api/supply-preview", {recipe: n}).then(r => {
+      const own = r.planet_note && r.planet_note.why.find(w => w.recipe === n);
+      if (own && own.planets.length < 2) ML_PLANETS.set(n, own.planets);
+    }).catch(() => ML_PLANETS.delete(n)))).then(() => {
+      if (MALL.built && MALL.built.ok && ask.some(n => ML_PLANETS.get(n))) mlShowPlanet();
+    });
+  }
+  mlShowPlanet();
+}
+function mlShowPlanet() {
+  let box = el("mlPlanet");
+  if (!box) {
+    box = document.createElement("article");
+    box.id = "mlPlanet"; box.className = "ml-seg"; box.setAttribute("role", "status");
+    el("mlKpis").before(box);
+  }
+  const where = new Map();
+  for (const p of MALL.products) {
+    const planets = ML_PLANETS.get(p.recipe);
+    if (planets) where.set(planets.join(), [...where.get(planets.join()) || [], p.recipe]);
+  }
+  box.hidden = !where.size;
+  if (!where.size) return;
+  box.style.borderColor = "var(--warn)";
+  box.replaceChildren(...[...where].map(([planet, list]) => {
+    const p = document.createElement("p"); p.className = "ml-muted";
+    const names = list.map(mlName).join(", ");
+    p.textContent = !planet ? fill(t("ml_planet_space"), {p: names})
+      : fill(t("ml_planet"), {w: dict("planet_on")[planet] || planet, p: names}) + (planet === "nauvis" ? "" : " " + t("ml_planet_test"));
+    return p;
+  }));
+}
+
+// "Just started": products of the list that red science does not unlock yet, said before copying
+function mlRenderTooSoon() {
+  let box = el("mlTooSoon");
+  if (!box) {
+    box = document.createElement("article");
+    box.id = "mlTooSoon"; box.className = "ml-seg"; box.setAttribute("role", "status");
+    el("mlKpis").before(box);
+  }
+  const soon = PREFS.have === "start" ? MALL.products.map(p => p.recipe).filter(r => ML_PAST_RED.has(r)) : [];
+  box.hidden = !soon.length;
+  if (!soon.length) return;
+  const p = document.createElement("p"); p.className = "ml-muted";
+  p.textContent = `${t("ml_too_soon")} ${soon.map(mlName).join(", ")}`;
+  box.style.borderColor = "var(--warn)";
+  box.replaceChildren(p);
+}
+
 function mlRenderResult() {
   const b = MALL.built;
   const box = el("mlResult");
@@ -588,24 +843,37 @@ function mlRenderResult() {
   empty.classList.toggle("hidden", !!(b && b.ok) || MALL.busy);
   el("mlWorking").classList.toggle("hidden", !(MALL.busy && !(b && b.ok)));
   box.classList.toggle("hidden", !(b && b.ok));
-  el("mlVerify").disabled = el("mlRebuild").disabled = MALL.busy;
-  if (!b || !b.ok) { if (b && !b.ok) empty.textContent = t("ml_nothing"); mlStage(false); return; }
+  el("mlVerify").disabled = el("mlRebuild").disabled = MALL.busy || !!MALL.checking;
+  el("mlVerify").textContent = t(MALL.checking ? "ml_checking" : "ml_verify");
+  el("mlWorkingWhat").textContent = fill(t("ml_working_what"), {n: MALL.products.length});
+  if (!b || !b.ok) {  // never an empty page: the search (the cogs above), or here why there is no layout
+    const bad = Object.entries(b && b.problems || {}).map(([n, why]) => `${mlName(n)} (${t("ml_why_" + why)})`);
+    empty.textContent = b ? [t("ml_nothing"), bad.join(", ")].join(" ").trim() : MALL.failed ? t("ml_err") + " " + MALL.failed : t("ml_wait");
+    mlStage(false); return;
+  }
   el("mlKpis").replaceChildren(...[
     ["ml_k_products", MALL.products.length - Object.keys(b.problems || {}).length],
     ["ml_k_segments", b.segments.length],
     ["ml_k_size", `${b.width} × ${b.height}`],
     ["ml_k_entries", Object.keys(b.entries).length],
-    ["ml_k_fill", fill(t("ml_minutes"), {m: b.fill_minutes})],
+    ["ml_k_fill", fill(t("ml_about"), {m: mlAbout(b.fill_minutes)})],
     ...(b.target_minutes && !b.target_reached ? [["ml_k_target", mlLimitText(b)]] : []),
+    // the time set for a chest, when the whole mall takes clearly longer: said, not left to be noticed
+    ...(MALL.touched.fill_minutes && b.fill_minutes > (Number(MALL.gear.fill_minutes) || 10) * 1.2 ? [["ml_k_set", fill(t("ml_set_miss"), {s: mlMinutes(Number(MALL.gear.fill_minutes) || 10), m: mlAbout(b.fill_minutes)})]] : []),
     ...(b.pace ? [["ml_k_pace", fill(t("ml_pace"), {m: mlMinutes(b.pace.planned), a: mlMinutes(b.pace.asked)})]] : []),
-    ["ml_k_moved", b.moved_to_chest.length ? b.moved_to_chest.map(mlName).join(", ") : "—"],
   ].map(([k, v]) => {
     const d = document.createElement("div"); const s = document.createElement("span"); s.textContent = t(k); const n = document.createElement("b"); n.textContent = v; d.append(s, n);
-    if (k === "ml_k_moved" || k === "ml_k_target" || k === "ml_k_pace") d.className = "ml-kpi-wide";
-    if (k === "ml_k_target" || (k === "ml_k_moved" && b.moved_to_chest.length)) d.classList.add("ml-kpi-warn");
+    if (k === "ml_k_target" || k === "ml_k_pace" || k === "ml_k_set") d.className = "ml-kpi-wide";
+    if (k === "ml_k_target" || k === "ml_k_set") d.classList.add("ml-kpi-warn");
     return d;
   }));
-  el("mlVerify").disabled = !MALL.options.game || MALL.busy;
+  mlRenderTooSoon();
+  mlRenderPlanet();
+  mlRenderFellBack(b);
+  mlRenderBring(b);
+  mlRenderRobots(b);
+  if (el("mlPasteHow")) el("mlPasteHow").textContent = "";
+  el("mlVerify").disabled = !MALL.options.game || MALL.busy || !!MALL.checking;
   el("mlVerify").title = MALL.options.game ? "" : t("ml_no_game");
   const verdict = new Map((MALL.check && MALL.check.machines || []).filter(m => !m.head && !m.helper).map(m => [m.recipe, m]));
   // The bus once, belt by belt from the top: what comes in from the west, ★ what the mall makes itself
@@ -673,7 +941,7 @@ function mlRenderResult() {
     }
     return card;
   }));
-  mlStage(MALL.step === 4 && document.body.classList.contains("mode-mall"));
+  if (!document.body.classList.contains("mode-own")) mlStage(MALL.step === 4 && document.body.classList.contains("mode-mall"));
 }
 
 // The drawing of the mall is the drawing of the production line: its canvas, its look panel, zoom and moving, tips,
@@ -781,10 +1049,30 @@ el("mlSlotsAll").onchange = () => {
   mlChanged();
 };
 el("mlRebuild").onclick = mlBuild;
-el("mlStopSearch").onclick = mlStopSearch;
+el("mlStopSearch").onclick = () => {
+  if (!mlDropCheck()) { mlStopSearch(); return; }
+  mlRender();
+  mlStatus(t("ml_check_stopped"));
+};
 el("mlVerify").onclick = mlVerify;
-el("mlCopyBook").onclick = () => copyText(el("mlCopyBook"), () => MALL.built && MALL.built.book);
-el("mlCopyWhole").onclick = () => copyText(el("mlCopyWhole"), () => MALL.built && MALL.built.whole);
+// After a copy: how to paste it in the game, under the buttons
+function mlCopy(btn, get) {
+  copyText(btn, get).then(() => {
+    if (!btn.classList.contains("good")) return;  // the button says that the copy failed
+    let note = el("mlPasteHow");
+    if (!note) {
+      note = document.createElement("p");
+      note.id = "mlPasteHow"; note.className = "ml-muted"; note.setAttribute("role", "status");
+      btn.parentElement.after(note);
+    }
+    const open = !note.textContent;
+    note.textContent = t("paste_how");
+    note.dataset.on = "1";
+    if (open) move(note, [{opacity: 0, transform: "translateY(-6px)"}, {opacity: 1, transform: "none"}], 260);
+  });
+}
+el("mlCopyBook").onclick = () => mlCopy(el("mlCopyBook"), () => MALL.built && MALL.built.book);
+el("mlCopyWhole").onclick = () => mlCopy(el("mlCopyWhole"), () => MALL.built && MALL.built.whole);
 for (const c of document.querySelectorAll(".mode-card")) c.onclick = () => pickMode(c.dataset.mode);
 el("btnMode").onclick = showModePick;
 el("modePick").addEventListener("click", e => { if (e.target === el("modePick")) leaveModePick(); });
@@ -795,7 +1083,8 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && el("modePi
   const before = setLang;
   setLang = function (lang) {
     before(lang);
-    el("btnModeName").textContent = t(document.body.classList.contains("mode-mall") ? "md_mall" : "md_line");
+    el("btnModeName").textContent = modeName();
+    if (typeof ownWords === "function") ownWords();
     if (MALL.options) {
       el("mlPresets").replaceChildren();
       mlFillSelects();
@@ -803,8 +1092,3 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && el("modePi
     }
   };
 }
-
-// The first opening of the page starts with the choice of mode; later the page opens in the mode it was left in
-el("btnModeName").textContent = t("md_line");
-if (PREFS.mall && (PREFS.mall.mode === "mall" || PREFS.mall.mode === "line")) pickMode(PREFS.mall.mode);
-else showModePick();

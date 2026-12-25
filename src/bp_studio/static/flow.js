@@ -112,7 +112,7 @@ function renderFlow() {
   const winWay = ended && top ? flWayOf(top, ways) : "";
 
   // 1. The four stations and the belts between them
-  const real = top ? top.real_items_per_sec ?? top.simulated_items_per_sec ?? null : null;
+  const made = top ? measured(sim, top) : null;
   const lastTest = tests[tests.length - 1];
   const rate = (r, g) => fill(t("st_test_s"), {r: fmtNum(r, 2), g: fmtNum(g, 2)});
   const st = {plan: "idle", race: "idle", pick: "idle", test: "idle"}, say = {plan: "", race: "", pick: "", test: ""};
@@ -125,7 +125,7 @@ function renderFlow() {
     st.pick = raceDone && top ? "done" : least ? "live" : "waiting";
     say.pick = raceDone && top ? fieldsOf(top.area) : least ? fill(t("st_pick_s"), {a: fieldsOf(least)}) : "";
     if (testing) { st.test = "running"; say.test = t(simKey("st_test_run")); }
-    else if (ended && real !== null) { st.test = real >= goal * (simRate(top) != null ? 0.98 : 0.97) ? "done" : "bad"; say.test = rate(real, goal); }
+    else if (ended && made) { const need = goalOf(sim, top); st.test = simPasses(made.rate, need) ? "done" : "bad"; say.test = rate(made.rate, need); }
     else if (lastTest) { st.test = "live"; say.test = `${lastTest.ok ? "✓" : "✕"} ${rate(lastTest.real, lastTest.goal)}`; }
     else if (ended) { st.test = "skipped"; say.test = t(simKey("st_test_off")); }
     else st.test = "waiting";

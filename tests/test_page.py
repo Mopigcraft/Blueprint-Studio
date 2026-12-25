@@ -1,0 +1,424 @@
+"""The page itself: small parts of its scripts are run with node, its words and its HTML are read as text."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+STATIC = Path(__file__).resolve().parents[1] / "src" / "bp_studio" / "static"
+LANGS = sorted(p.stem for p in (STATIC / "lang").glob("*.js"))
+
+
+def _read(name: str) -> str:
+    return (STATIC / name).read_text(encoding="utf-8")
+
+
+def _words(lang: str) -> str:
+    return _read(f"lang/{lang}.js")
+
+
+def _node(code: str) -> object:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    run = subprocess.run([node, "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+def _part(script: str, name: str) -> str:
+    text = _read(script)
+    found = re.search(rf"// ---- {name} ----\n(.*?)// ---- end of {name} ----", text, re.S)
+    assert found, f"{script} has no part called {name!r}"
+    return found.group(1)
+
+
+def _has(lang: str, *keys: str) -> None:
+    for key in keys:
+        assert re.search(rf"^\s*{key}:", _words(lang), re.M), f"{lang} lacks {key}"
+
+
+def test_a_layout_below_its_goal_is_called_so() -> None:
+    code = _part("app.js", "what a layout makes") + """
+const rd = {target_items_per_sec: 5, variants: []};
+const v = (more) => ({variant_id: "a", items_per_sec: 5, ...more});
+const report = {...rd, oracle_report: {ok: true, results: [{variant_id: "a", real_items_per_sec: 3.15}]}};
+const book = {...rd, book: [{variant_id: "a", total: 4, copies: 2}]};  // a block: two copies, 2/s each
+console.log(JSON.stringify([
+  [measured(rd, v({real_items_per_sec: 3.52, simulated_items_per_sec: 5})), shortOf(rd, v({real_items_per_sec: 3.52, simulated_items_per_sec: 5}))],
+  [measured(report, v({})), shortOf(report, v({}))],
+  [measured(rd, v({simulated_items_per_sec: 4.95})), shortOf(rd, v({simulated_items_per_sec: 4.95}))],
+  [measured(rd, v({})), shortOf(rd, v({}))],
+  [measured(rd, v({real_items_per_sec: 0})), shortOf(rd, v({real_items_per_sec: 0}))],
+  [shortOf(book, {variant_id: "a", items_per_sec: 2, real_items_per_sec: 2})],
+]));
+"""
+    assert _node(code) == [
+        [{"rate": 3.52, "game": True}, "slow"],
+        [{"rate": 3.15, "game": True}, "slow"],
+        [{"rate": 4.95, "game": False}, ""],
+        [None, ""],
+        [{"rate": 0, "game": True}, "none"],
+        [""],
+    ]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_can_say_that_a_layout_is_too_slow(lang: str) -> None:
+    _has(lang, "seal_slow", "seal_none", "rate_of", "copied_slow", "copied_none", "c_result_slow", "c_result_none",
+         "short_note", "stages_measured", "best_slow")
+
+
+def test_the_page_knows_what_is_made_on_aquilo() -> None:
+    from bp_studio.catalog import RECIPES
+    from bp_studio.planner import ONLY_FROM, planets_for
+
+    code = _part("app.js", "made on Aquilo") + """
+const v = (recipe, ...inputs) => ({stages: [{recipe_name: recipe}], raw_inputs_per_sec: Object.fromEntries(inputs.map(x => [x, 1]))});
+console.log(JSON.stringify({recipes: AQUILO_RECIPES, fluids: AQUILO_FLUIDS, got: [
+  onAquilo(v("cryogenic-science-pack")), onAquilo(v("lithium-plate", "lithium-brine")), onAquilo(v("electronic-circuit", "iron-plate"))]}));
+"""
+    said = _node(code)
+    assert said["got"] == [True, True, False]
+    # the two short lists of the page are the game's own facts
+    assert sorted(said["recipes"]) == sorted(n for n, r in RECIPES.items() if r.listed and planets_for([n]) == ["aquilo"])
+    there = {f for f, planet in ONLY_FROM.items() if planet == "aquilo"}
+    for _ in range(3):  # and what nothing but those fluids gives (ammonia, from ammoniacal solution)
+        for r in RECIPES.values():
+            for name, *_, kind in r.results:
+                makers = [m for m in RECIPES.values() if any(x[0] == name for x in m.results)]
+                if kind == "fluid" and all(m.ingredients and all(i[0] in there for i in m.ingredients) for m in makers):
+                    there.add(name)
+    assert sorted(said["fluids"]) == sorted(there)
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_warns_about_freezing(lang: str) -> None:
+    _has(lang, "aquilo_cold")
+
+
+def test_the_page_speaks_english_before_the_language_files_arrive() -> None:
+    page, english = _read("index.html"), _words("en")
+    for key, text in re.findall(r'data-i18n="(\w+)">([^<]+)<', page):
+        word = re.search(rf'^\s*{key}: (".*"),?\s*$', english, re.M)
+        assert word and json.loads(word[1]) == text, f"{key}: {text!r}"
+
+
+# Words that speak of a test in the game, and so need other words where there is no game
+GAME_WORDS = ["tip_how_b", "tip_test_t", "tip_test_b", "tip_mall_gear_b", "stage_3", "r_test", "rd_parts", "rd_cells", "rd_modules", "rd_test",
+              "how_puzzle", "algo_winner", "n_too_slow", "sv_auto", "sv_empty", "op_book_d", "gain_bigger", "lg_line", "lg_test_ok",
+              "lg_test_bad", "unmeasured"]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_has_words_for_a_page_without_the_game(lang: str) -> None:
+    _has(lang, *(f"{k}_sim" for k in GAME_WORDS), "paste_how", "rate_changed")
+
+
+def test_without_the_game_the_words_do_not_promise_it() -> None:
+    code = _read("i18n.js").split("const MODULE_KIND")[0] + """
+let catalog = null;
+""" + _words("en") + """
+const said = () => [t("tip_test_t"), t("tip_test_t") === I18N.en.tip_test_t_sim, t("c_result") === I18N.en.c_result];
+globalThis.window = {}; const desktop = said();
+window.BP_WEB = {}; const browser = said();
+console.log(JSON.stringify([desktop.slice(1), browser.slice(1)]));
+"""
+    code = 'globalThis.navigator = {language: "en"}; globalThis.document = {getElementById: () => null}; globalThis.localStorage = {getItem: () => null};\n' + code
+    assert _node(code) == [[False, True], [True, True]]
+
+
+def test_a_rate_that_will_not_be_taken_is_noticed() -> None:
+    code = _part("app.js", "a rate that is not taken") + """
+console.log(JSON.stringify([["8", 1], ["2*3", 1], ["0", 1], ["abc", 1], ["100000", 1], ["3", 1 / 60], ["1", 1 / 60]].map(([x, u]) => rateRefused(x, u))));
+"""
+    assert _node(code) == [False, False, True, True, True, False, True]
+
+
+TOUCH_WORDS = ["empty_1", "ml_legend", "tip_drawing_b"]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_a_finger_is_not_told_of_a_wheel_or_keys(lang: str) -> None:
+    _has(lang, *(f"{k}_touch" for k in TOUCH_WORDS))
+    for key in TOUCH_WORDS:
+        line = re.search(rf"^\s*{key}_touch: .*$", _words(lang), re.M)
+        assert line and "W, A, S, D" not in line[0] and "W、A" not in line[0]
+
+
+def test_touch_picks_the_words_for_a_finger() -> None:
+    code = _read("i18n.js").split("const MODULE_KIND")[0] + """
+let catalog = null;
+""" + _words("en") + """
+const said = () => t("empty_1") === I18N.en.empty_1_touch;
+globalThis.window = {matchMedia: () => ({matches: false})}; const mouse = said();
+window.matchMedia = () => ({matches: true});
+console.log(JSON.stringify([mouse, said()]));
+"""
+    code = 'globalThis.navigator = {language: "en"}; globalThis.document = {getElementById: () => null}; globalThis.localStorage = {getItem: () => null};\n' + code
+    assert _node(code) == [False, True]
+
+
+def test_a_phone_leaves_the_drawing_most_of_its_width() -> None:
+    code = _part("app.js", "the room beside a drawing") + """
+console.log(JSON.stringify([360 - 2 * sideRoom(360), sideRoom(1024), sideRoom(1440)]));
+"""
+    left, mid, wide = _node(code)
+    assert left >= 180 and mid == wide == 150
+
+
+def test_on_a_phone_the_cards_scroll_and_the_copy_menu_is_not_cut() -> None:
+    phone = _read("app.css").split("/* ---- Phones:")[1]
+    assert re.search(r"#pathCards \{[^}]*overflow: auto", phone)
+    assert re.search(r"#copyMenu \{ position: fixed", phone)
+    assert re.search(r"min-height: 40px", phone)
+
+
+def test_the_four_answers_hold_only_what_they_say() -> None:
+    app = _read("app.js")
+    sets = re.search(r"const READY_SETS = (\{.*?\n\});", app, re.S)[1]
+    code = f"const READY_SETS = {sets};\n" + _part("app.js", "what the player has") + """
+console.log(JSON.stringify(Object.fromEntries(Object.entries(HAVE).map(([k, h]) => [k, {gear: h.values || READY_SETS[h.set], rate: h.rate || null}]))));
+"""
+    have = _node(code)
+    assert have["start"] == {"gear": ["none", "assembling-machine-1", "assembling-machine-1", "chemical-plant", "assembling-machine-1",
+                                      "transport-belt", "inserter", "small-electric-pole", "normal"], "rate": 1}
+    space_age = {"foundry", "electromagnetic-plant", "cryogenic-plant", "turbo-transport-belt", "stack-inserter"}
+    for key in ("start", "mid", "late"):
+        assert not space_age & set(have[key]["gear"]), key
+        assert have[key]["rate"] == (1 if key == "start" else None)
+    assert {"foundry", "turbo-transport-belt", "stack-inserter"} <= set(have["space"]["gear"])
+
+
+def test_a_card_names_the_machine_and_belt_of_its_layout() -> None:
+    code = _part("app.js", "the gear of a layout") + """
+const m = name => ({name, role: "primary", recipe: "x"});
+console.log(JSON.stringify(gearOf({entities: [m("assembling-machine-2"), m("assembling-machine-2"), m("foundry"),
+  {name: "fast-underground-belt", role: "in_belt"}, {name: "fast-transport-belt", role: "in_belt"}]})));
+"""
+    assert _node(code) == ["assembling-machine-2", "fast-transport-belt"]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_asks_what_the_player_has(lang: str) -> None:
+    _has(lang, "wl_have", "wl_start", "wl_start_d", "wl_mid", "wl_mid_d", "wl_late", "wl_late_d", "wl_space", "wl_space_d")
+
+
+def test_a_result_is_held_to_the_goal_asked_for_not_to_a_rate_written_over_the_plan() -> None:
+    code = _part("app.js", "what a layout makes") + """
+const slow = {variant_id: "p", items_per_sec: 3.525, real_items_per_sec: 3.525};  // the engine writes the measured rate over the plan
+const rd = {target_items_per_sec: 5, variants: [slow]};
+const piece = {variant_id: "q", items_per_sec: 1, real_items_per_sec: 1, repeat: {most: 4}};
+const step = {variant_id: "s", items_per_sec: 2.5, real_items_per_sec: 2.5};
+console.log(JSON.stringify([shortOf(rd, slow), shortOf({...rd, variants: [piece]}, piece), shortOf(rd, step),
+  shortOf({...rd, variants: [{variant_id: "r"}]}, {variant_id: "r", items_per_sec: 4.999, real_items_per_sec: 4.95})]));
+"""
+    assert _node(code) == ["slow", "", "", ""]
+
+
+def test_the_algorithms_window_uses_the_same_threshold_as_the_cards() -> None:
+    flow = _read("flow.js")
+    assert "0.97" not in flow and "measured(sim, top)" in flow and "simPasses(made.rate, need)" in flow
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_the_note_names_the_column_and_the_block(lang: str) -> None:
+    _has(lang, "copied_slow_block", "copied_none_block")
+    column = re.search(r'^\s*th_act: "(.*?)",', _words(lang), re.M)[1]
+    assert column in re.search(r"^\s*stages_measured: .*$", _words(lang), re.M)[0]
+
+
+def test_a_tab_writes_only_the_settings_it_changed_itself() -> None:
+    code = _part("app.js", "settings of two tabs") + """
+const start = {rate: 8, gear_sets: {}, mall: {mode: "line", products: []}};
+const other = {rate: 8, gear_sets: {Vulcanus: ["a"]}, mall: {mode: "line", products: ["x"]}};  // another tab wrote this
+const mine = {rate: 12, gear_sets: {}, mall: {mode: "mall", products: []}};
+console.log(JSON.stringify([
+  mergePrefs(start, mine, other),
+  mergePrefs(other, {...other, gear_sets: {}}, {...other, gear_sets: {Vulcanus: ["a"], Gleba: ["b"]}}).gear_sets,  // removed here
+  mergePrefs(other, other, {rate: 8, gear_sets: {}}).gear_sets,  // removed in the other tab
+  mergePrefs(other, {...other, gear_sets: {Vulcanus: ["a"], Gleba: ["b"]}}, {}).gear_sets,  // nothing kept yet
+]));
+"""
+    merged, removed_here, removed_there, fresh = _node(code)
+    assert merged == {"rate": 12, "gear_sets": {"Vulcanus": ["a"]}, "mall": {"mode": "mall", "products": ["x"]}}
+    assert removed_here == {"Gleba": ["b"]}
+    assert removed_there == {}
+    assert fresh == {"Vulcanus": ["a"], "Gleba": ["b"]}
+
+
+def test_a_saved_book_opens_on_the_block_that_was_shown() -> None:
+    code = _part("app.js", "the layout on screen") + """
+let activeVariantIdx = 2, activeSnap = null, activeStep = null, stepLayouts = {};
+const openedSave = {variants: ["one", "two", "three"]};
+const shownSim = () => openedSave;
+const picked = activeLayout();
+activeVariantIdx = 7;  // an old save, or a number that no longer fits
+console.log(JSON.stringify([picked, activeLayout()]));
+"""
+    assert _node(code) == ["three", "one"]
+    assert "savedBlocks[s.id] || 0" in _read("app.js") and "save_blocks: savedBlocks" in _read("app.js")
+
+
+def test_the_test_copy_is_of_the_shown_layout() -> None:
+    code = _part("app.js", "where the test copy is made") + """
+const a = {entities: [1]}, b = {entities: [2]}, sim = {sim_id: "s", version: 4, variants: [a, b]};
+const save = {save: {id: "kept 1"}};
+console.log(JSON.stringify([
+  testPlace(null, sim, b, 1, "pl"),
+  testPlace(null, sim, {entities: [2]}, 0, "en"),  // a step of the search that is the second result
+  testPlace(null, sim, {entities: [3]}, 0, "en"),  // a step or a moment that is none of the results
+  testPlace(save, sim, b, 1, "en"),
+]));
+"""
+    assert _node(code) == ["/api/sim/s/test/1?version=4&lang=pl", "/api/sim/s/test/1?version=4&lang=en", "", "/api/saves/kept%201/test/1"]
+    _has("en", "cp_test_later")
+    _has("pl", "cp_test_later")
+
+
+def test_a_save_that_fails_is_said() -> None:
+    for lang in LANGS:
+        _has(lang, "nosave_work", "nosave_settings", "nosave_change")
+    assert 'id="saveWarn"' in _read("index.html")
+    part = _part("app.js", "a save that failed")
+    code = """
+const box = {dataset: {}, firstElementChild: {}, parentElement: null, classes: new Set(),
+  classList: {add: c => box.classes.add(c), remove: c => box.classes.delete(c)}, offsetWidth: 1};
+const document = {body: {append: () => { box.parentElement = document.body; }}, querySelector: () => null, addEventListener: () => {}};
+const el = () => box, t = k => k, window = {};
+""" + part + """
+const seen = [], open = () => seen.push(box.classes.has("open") ? box.firstElementChild.textContent : "");
+notSaved("nosave_work"); open();
+savedAgain("nosave_settings"); open();  // another kind worked: this one is still not saved
+savedAgain("nosave_work"); open();
+notSaved("nosave_settings"); closeSaveWarn(); notSaved("nosave_settings"); open();  // closed by the reader: not again
+savedAgain("nosave_settings"); notSaved("nosave_settings"); open();
+console.log(JSON.stringify(seen));
+"""
+    assert _node(code) == ["nosave_work", "nosave_work", "", "", "nosave_settings"]
+
+
+# ---- the browser version (web/) ----
+
+def test_each_stop_in_the_browser_ends_only_its_own_search() -> None:
+    code = _part("../../../web/bridge.js", "stop") + """
+let current = null, pool = [], ended = [];
+const run = kind => { pool = [{worker: {terminate: () => ended.push(kind)}}]; current = {kind, finish: () => { current = null; }}; };
+const seen = [];
+for (const [kind, path] of [["sim", "/api/mall/job/a/stop"], ["sim", "/api/own/job/a/stop"], ["mall", "/api/sim/x/stop"],
+                            ["sim", "/api/sim/x/stop"], ["mall", "/api/mall/job/a/stop"], ["own", "/api/own/job/a/stop"]]) {
+  run(kind); stopFor(path); seen.push(current === null);
+}
+console.log(JSON.stringify([seen, ended]));
+"""
+    assert _node(code) == [[False, False, False, True, True, True], ["sim", "mall", "own"]]
+    assert "kind" in _read("../../../web/py-worker.js")
+
+
+def test_files_the_browser_could_not_keep_are_told() -> None:
+    part = _part("../../../web/bridge.js", "kept files")
+    code = """
+const told = [], window = {dispatchEvent: e => told.push(e.detail)};
+class CustomEvent { constructor(type, o) { this.type = type; this.detail = o.detail; } }
+let fails = false;
+const indexedDB = {open: () => {
+  const r = {};
+  r.result = {transaction: () => { const tx = {objectStore: () => ({put: () => {}, delete: () => {}}), error: new Error("no room")};
+    setTimeout(() => (fails ? tx.onabort : tx.oncomplete)(), 0); return tx; }};
+  setTimeout(() => r.onsuccess(), 0); return r;
+}};
+console.warn = () => {};
+""" + part + """
+(async () => {
+  const got = [await keep([["/home/web/saves/a.json", 1]], [])];
+  fails = true;
+  got.push(await keep([["/home/web/settings.json", 1]], []), await keep([["/home/web/saves/a.json", 1], ["/home/web/settings.json", 1]], []));
+  console.log(JSON.stringify([got, told]));
+})();
+"""
+    assert _node(code) == [[True, False, False], ["nosave_settings", "nosave_work"]]
+
+
+def test_a_too_slow_block_of_a_book_is_not_green() -> None:
+    # 8/s from two copies, the game measured 3/s a copy and the plan of the layout got that number written over it
+    code = _part("app.js", "what a layout makes") + """
+const rd = {target_items_per_sec: 5, variants: [{variant_id: "a"}], book: [{variant_id: "a", total: 8, copies: 2}]};
+const v = real => ({variant_id: "a", items_per_sec: real, real_items_per_sec: real});
+console.log(JSON.stringify([goalOf(rd, v(3)), shortOf(rd, v(3)), shortOf(rd, v(3.95)), goalOf({...rd, book: null}, v(3))]));
+"""
+    assert _node(code) == [4, "slow", "", 5]
+
+
+def test_the_question_waits_until_answered_and_the_answer_is_kept() -> None:
+    code = _part("app.js", "what the player has") + """
+console.log(JSON.stringify([
+  rateForHave("start", 8, undefined),  // a beginner: 1/s, the old rate remembered
+  rateForHave("mid", 1, 8),            // the answer changed: the rate comes back
+  rateForHave("mid", 3, 8),            // the player chose a rate since: it stays
+  rateForHave("late", 17, undefined),
+  [somebodyToAsk({}), somebodyToAsk({ask: 1, gear: {}, product: "x"}), somebodyToAsk({gear: {}}), somebodyToAsk({ask: 0})],
+]));
+"""
+    assert _node(code) == [{"rate": 1, "kept": 8}, {"rate": 8}, {"rate": 3}, {"rate": 17}, [True, True, False, False]]
+    app = _read("app.js")
+    for kept in ("have: PREFS.have", "have_rate: PREFS.have_rate", "panels_taken:", "ask: PREFS.welcome ? undefined : PREFS.ask"):
+        assert kept in app, kept
+    for lang in LANGS:
+        _has(lang, "wl_skip", "wl_replaces", "wl_replaced", "wl_undo")
+
+
+def test_a_phone_lying_down_and_a_small_tablet() -> None:
+    css = _read("app.css")
+    low = css.split("/* ---- Low windows:")[1]
+    assert re.search(r"@media \(max-height: 520px\)", low)
+    assert re.search(r"\.rail \{[^}]*overflow-y: auto", low)  # the panel scrolls as one, so the cards keep their height
+    assert re.search(r"#copyMenu \{ position: fixed", low)
+    phone = css.split("/* ---- Phones:")[1]
+    assert re.search(r"\.split > \.btn:first-child \{[^}]*white-space: normal", phone)  # "Copied" is not cut
+    assert re.search(r"\.notes \.planet-note p \{[^}]*max-height", phone)  # notes fold
+    code = _part("app.js", "the room beside a drawing") + """
+console.log(JSON.stringify([414 < NARROW_PX, 528 < NARROW_PX]));
+"""
+    assert _node(code) == [True, False]  # at 768 px the drawing is 528 wide and keeps the belt shares
+
+
+def test_undo_of_an_answer_takes_the_mall_back_too() -> None:
+    part = _part("mall.js", "undo of an answer")
+    code = """
+const MALL = {gear: {machine: "assembling-machine-2", belt: "transport-belt", chest: "iron-chest"}, touched: {belt: true}, built: 1, check: 1};
+const ML_HAVE = {start: {machine: "assembling-machine-1", belt: "transport-belt"}};
+const document = {body: {classList: {contains: () => false}}};
+""" + part + """
+const was = mlGearNow();
+MALL.gear = {machine: "assembling-machine-1", belt: "fast-transport-belt", chest: "steel-chest"};  // the answer, then own picks
+mlGearBack(was);
+console.log(JSON.stringify([MALL.gear, MALL.built]));
+"""
+    assert _node(code) == [{"machine": "assembling-machine-2", "belt": "fast-transport-belt", "chest": "steel-chest"}, None]
+    assert "mall: mlGearNow()" in _read("app.js") and "mlGearBack(was.mall)" in _read("app.js")
+
+
+def test_two_tabs_that_change_different_fields_of_gear_keep_both() -> None:
+    code = _part("app.js", "settings of two tabs") + """
+const start = {gear: {belt: "a", arm: "a"}, sources: {iron: "auto", oil: "auto"}};
+const theirs = {gear: {belt: "b", arm: "a"}, sources: {iron: "ore", oil: "auto"}};  // the other tab wrote this
+const mine = {gear: {belt: "a", arm: "c"}, sources: {iron: "auto", oil: "pipe"}};
+const set = {gear: {belt: "a", arm: "c"}, sources: {iron: "auto", oil: "auto"}};
+console.log(JSON.stringify([mergePrefs(start, mine, theirs), mergeWhole(mergePrefs(start, set, theirs), set, ["gear"])]));
+"""
+    both, applied = _node(code)
+    assert both == {"gear": {"belt": "b", "arm": "c"}, "sources": {"iron": "ore", "oil": "pipe"}}
+    assert applied == {"gear": {"belt": "a", "arm": "c"}, "sources": {"iron": "ore", "oil": "auto"}}
+
+
+def test_a_set_of_gear_picked_by_hand_renews_the_notes_about_it():
+    """The notes about machines and quality modules stayed as they were for the gear before the click."""
+    app = _read("app.js")
+    picked = app[app.index("function gearPicked("):app.index("function gearChanged(")]
+    assert "refreshSupplyPreview(false)" in picked and "renderQualityNote()" in picked
+    assert "onclick = () => useGear(" not in app and "onclick = () => useReady(" not in app

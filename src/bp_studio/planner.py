@@ -20,16 +20,19 @@ from bp_studio.catalog import (
     compute_beacon_effects,
     FUEL_ITEM,
     fuel_per_sec,
+    made_per_craft,
     get_recipe,
     resolve_module_preset,
     scaled_module_effects,
     select_machine,
     spoil_ticks,
+    swapped_machine,
 )
 from bp_studio.models import (
     BeaconStrategy,
     BeltLoadInfo,
     MachinePreferences,
+    ModulePreset,
     PlacedEntity,
     StudioConfig,
     SupplyChoices,
@@ -86,6 +89,8 @@ PLANETS: dict[str, dict[str, float]] = {
 ONLY_FROM: dict[str, str] = {"lava": "vulcanus", "ammoniacal-solution": "aquilo", "lithium-brine": "aquilo", "fluorine": "aquilo"}
 # Sources to offer instead of one that does not fit, the most usual first
 PRESETS_TO_OFFER = ("nauvis_main_bus", "vulcanus_molten_bus", "vulcanus_raw_planet")
+# The planet a set of sources is named after. The main bus is also how plates and fluids are brought to another planet.
+HOME_OF = {"nauvis_main_bus": "nauvis", "nauvis_raw_ores": "nauvis", "vulcanus_raw_planet": "vulcanus", "vulcanus_molten_bus": "vulcanus"}
 
 IRON_CASTINGS = {"iron-plate", "steel-plate", "iron-gear-wheel", "pipe", "molten-iron"}
 COPPER_CASTINGS = {"copper-plate", "copper-cable", "molten-copper"}
@@ -171,7 +176,8 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
     root_item = root_rec.results[0][0]
 
     if supply.planet_preset == "exact":
-        return set(supply.external_items) - {root_item}, set(), target_recipe
+        base = set(supply.external_items) - {root_item}
+        return base, _break_loops(target_recipe, base, set()), target_recipe
 
     if supply.planet_preset == "direct_only":
         base = {ing[0] for ing in root_rec.ingredients}
@@ -252,7 +258,73 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
     eff_root = target_recipe
     if root_item in overrides and root_item in VULCANUS_OVERRIDES and VULCANUS_OVERRIDES[root_item] in RECIPES:
         eff_root = VULCANUS_OVERRIDES[root_item]
-    return base, overrides, eff_root
+    return base, _break_loops(eff_root, base, overrides), eff_root
+
+
+def _break_loops(eff_root: str, base: set[str], overrides: set[str]) -> set[str]:
+    """Adds to `base` what would otherwise be needed to make itself; returns the overrides that still hold."""
+    root_item = get_recipe(eff_root).results[0][0]
+    while True:
+        made = dict(_topological_order(eff_root, base, overrides))
+        # Water that needs water (steam from acid from water), or the product, to be made: it comes from outside
+        loop = {"water"} if root_item != "water" and "water" in made and _needs("water", {"water", root_item}, made, base) else set()
+        if loop and "steam" in made and any(g[0] == root_item for g in get_recipe(made["steam"]).ingredients):
+            loop.add("steam")  # the steam is made from the product as well: parts of the factory have to know it
+        if not loop:
+            # Made from the product itself (coal from carbon, carbon from coal): the factory would eat more than it makes
+            loop = {item for item, name in made.items() if item != root_item and any(g[0] == root_item for g in get_recipe(name).ingredients)}
+        if not loop:
+            # Or two things inside need each other: nothing would ever start
+            around = [item for item in made if item != root_item and _needs(item, {item}, made, base)]
+            loop = {"coal" if "coal" in around else around[0]} if around else set()
+        if not loop:
+            return overrides
+        base |= loop
+        if loop & {"steam", "water"}:
+            base.add("water")
+            overrides = overrides - WATER_VULC
+
+
+def _needs(start: str, goals: set[str], made: dict[str, str], base: set[str]) -> bool:
+    """Does making `start` take one of `goals`, directly or through other things made inside?"""
+    seen: set[str] = set()
+    todo = [start]
+    while todo:
+        for name, _, _ in get_recipe(made[todo.pop()]).ingredients:
+            if name in goals and name not in base:
+                return True
+            if name in made and name not in base and name not in seen:
+                seen.add(name)
+                todo.append(name)
+    return False
+
+
+def settled(cfg: StudioConfig) -> StudioConfig:
+    """The same settings with what has to come from outside because it is made from the product.
+
+    Parts of the factory are planned on their own, for another product: without this they would make it again. The same
+    for quality modules: they stay in the last stage, also when an earlier one is planned on its own.
+    """
+    as_is = cfg.supply
+    base, overrides, eff_root = _build_supply_rules(cfg.target_recipe, as_is)
+    if cfg.module_preset == ModulePreset.QUALITY_GRIND:
+        inner = {name for _, name in _topological_order(eff_root, base, overrides)} - {eff_root, cfg.target_recipe}
+        if inner - set(cfg.speed_recipes):
+            cfg = cfg.model_copy(update={"speed_recipes": sorted({*cfg.speed_recipes, *inner})})
+    root = get_recipe(cfg.target_recipe).results[0][0]
+    if as_is.planet_preset == "exact":
+        more = base - set(as_is.external_items) - {root}  # loops only
+    elif as_is.planet_preset == "direct_only":
+        return cfg
+    else:
+        made_from = {i for i in base if (name := _resolve_recipe(i, overrides)) and any(g[0] == root for g in get_recipe(name).ingredients)}
+        more = made_from - set(PLANET_BASE_INPUTS.get(as_is.planet_preset, ())) - set(as_is.external_items)
+    if not more:
+        return cfg
+    new = {"external_items": sorted({*as_is.external_items, *more})}
+    if "steam" in more:
+        new["water_source"] = "water_pipe"
+    return cfg.model_copy(update={"supply": as_is.model_copy(update=new)})
 
 
 def _resolve_recipe(item_name: str, overrides: set[str]) -> str | None:
@@ -300,6 +372,10 @@ def _plan_inputs(recipe_name: str, supply: SupplyChoices) -> tuple[list[str], li
         for iname, _, _ in get_recipe(rn).ingredients:
             if (iname in base or _resolve_recipe(iname, overrides) is None) and iname not in outside:
                 outside.append(iname)
+    # What the machines burn comes in too, unless the factory makes it for them
+    burns = any(fuel_per_sec(select_machine(get_recipe(rn), MachinePreferences()).name, 1.0) for _, rn in topo)
+    if burns and (FUEL_ITEM in base or _resolve_recipe(FUEL_ITEM, overrides) is None) and FUEL_ITEM not in outside:
+        outside.append(FUEL_ITEM)
     return [rn for _, rn in reversed(topo)], outside
 
 
@@ -344,21 +420,61 @@ def _no_common_planet(recipe_name: str, supply: SupplyChoices) -> dict[str, Any]
     }
 
 
+def _offer(recipe_name: str, supply: SupplyChoices) -> str | None:
+    """A set of sources that works, keeping the player's other choices: first one of a planet where this can be made,
+    else the main bus, whose plates and fluids can be brought anywhere. None when neither does."""
+    fitting = []
+    for preset in PRESETS_TO_OFFER:
+        other = supply.model_copy(update={"planet_preset": preset})
+        planets = planets_for(_plan_inputs(recipe_name, other)[0])
+        home = HOME_OF[preset] in planets
+        if preset != supply.planet_preset and planets and (home or preset == "nauvis_main_bus") and _no_common_planet(recipe_name, other) is None:
+            fitting.append((not home, preset))
+    return min(fitting, key=lambda f: f[0])[1] if fitting else None
+
+
 def planet_conflict(recipe_name: str, supply: SupplyChoices) -> dict[str, Any] | None:
     """Does the chosen source ask for a fluid that is not on any planet where this can be made?
 
     None when it fits. Else the planets, the fluids, and the source to take instead (None when no source helps).
     """
     found = _no_common_planet(recipe_name, supply)
-    if found is None:
+    return found and {**found, "preset": _offer(recipe_name, supply)}
+
+
+def planet_note(recipe_name: str, supply: SupplyChoices) -> dict[str, Any] | None:
+    """Where a factory with these recipes can stand, when that is not everywhere: every stage made inside counts.
+
+    `planets` empty: no one planet allows them all (`space`: made on a space platform only). `here` False: not on the planet
+    the chosen sources are named after, so it has to be built elsewhere and fed there; `preset` is then a better choice.
+    """
+    from draftsman.data import recipes
+
+    made, _ = _plan_inputs(recipe_name, supply)
+    why = [
+        {"recipe": name, "display_name": get_recipe(name).display_name, "planets": where}
+        for name in made if len(where := planets_for([name])) < len(PLANETS)
+    ]
+    if not why:
         return None
-    for preset in PRESETS_TO_OFFER:
-        if _no_common_planet(recipe_name, SupplyChoices(planet_preset=preset)) is None:
-            return {**found, "preset": preset}
-    return {**found, "preset": None}
+    planets = planets_for(made)
+    home = HOME_OF.get(supply.planet_preset)
+    here = bool(planets) and (home is None or home in planets)
+    space = any(
+        c["property"] == "gravity" and c.get("max") == 0 for n in made for c in recipes.raw.get(n, {}).get("surface_conditions") or []
+    )
+    return {"planets": planets, "home": home, "here": here, "space": space, "why": why, "preset": None if here else _offer(recipe_name, supply)}
 
 
-def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None) -> dict[str, Any]:
+def machine_swaps(made: list[str], prefs: MachinePreferences) -> list[dict[str, str]]:
+    """Stages where the machine the player chose cannot make the recipe, so another one stands there."""
+    return [
+        {"recipe": name, "display_name": get_recipe(name).display_name, "wanted": wanted, "used": select_machine(get_recipe(name), prefs).name}
+        for name in made if (wanted := swapped_machine(get_recipe(name), prefs))
+    ]
+
+
+def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None, machines: MachinePreferences | None = None) -> dict[str, Any]:
     """Fast (<1ms) dependency inspector powering the UI's interactive Required Materials selector."""
     rec = get_recipe(recipe_name)
     root_item = rec.results[0][0]
@@ -392,16 +508,18 @@ def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None)
     uses_oil = bool(up_set & {"petroleum-gas", "light-oil", "heavy-oil", "plastic-bar", "sulfur"})
     uses_plastic = "plastic-bar" in up_set and root_item != "plastic-bar"
 
+    # Live preview of resulting stages & external bus inputs under current `supply`
+    eff_supply = supply or SupplyChoices()
+    made, ext_preview = _plan_inputs(recipe_name, eff_supply)
+
+    # Only what the plan really makes inside: what is delivered is not listed as made on site as well
+    on_site = {get_recipe(rn).results[0][0] for rn in made}
     base_plates = {"iron-plate", "copper-plate", "steel-plate", "plastic-bar", "stone-brick", "calcite"}
     intermediates = [
         {"name": it, "display_name": RECIPES[it].display_name}
         for it in upstream
-        if it != root_item and it not in raw_stop and it not in base_plates and not it.startswith("molten-") and it in RECIPES
+        if it in on_site and it != root_item and it not in raw_stop and it not in base_plates and not it.startswith("molten-") and it in RECIPES
     ]
-
-    # Live preview of resulting stages & external bus inputs under current `supply`
-    eff_supply = supply or SupplyChoices()
-    made, ext_preview = _plan_inputs(recipe_name, eff_supply)
 
     return {
         "recipe": recipe_name,
@@ -422,6 +540,8 @@ def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None)
         "preview_stages": made,
         "preview_external_inputs": sorted(ext_preview),
         "planet_conflict": planet_conflict(recipe_name, eff_supply),
+        "planet_note": planet_note(recipe_name, eff_supply),
+        "machine_swaps": machine_swaps(made, machines or MachinePreferences()),
     }
 
 
@@ -451,11 +571,14 @@ def compute_stage_plan(
     beacon_strategy_override: BeaconStrategy | None = None,
     min_parallel_rows: int = 1,
     reached_beacons: float | None = None,
+    inner: bool = False,
 ) -> StagePlan:
-    """`reached_beacons`: beacons per machine measured on a real layout; replaces the estimate when sizing the stage."""
+    """`reached_beacons`: beacons per machine measured on a real layout; replaces the estimate when sizing the stage.
+    `inner`: its product goes on into another machine of the factory, which only takes the normal quality."""
     rec = get_recipe(recipe_name)
     mach = select_machine(rec, config.machines)
-    m_mod, b_mod, preset_allows_beacons = resolve_module_preset(config.module_preset, rec, mach, rec.name in config.speed_recipes)
+    fast = rec.name in config.speed_recipes or (inner and config.module_preset == ModulePreset.QUALITY_GRIND)
+    m_mod, b_mod, preset_allows_beacons = resolve_module_preset(config.module_preset, rec, mach, fast)
 
     eff_b_strat = beacon_strategy_override or config.beacon_strategy
     if not preset_allows_beacons:
@@ -483,10 +606,8 @@ def compute_stage_plan(
         eff_prod = min(4.0, 1.0 + base_p + m_prod)
         pwr_kw = mach.power_kw * max(0.20, 1.0 + m_cons + b_cons)
         crafts_s = eff_spd / rec.energy_required
-        prim_amt = rec.results[0][1]
-        out_each = crafts_s * prim_amt * eff_prod
-        item_out_amt = sum(a for _, a, t in rec.results if t == "item")
-        item_out_each = crafts_s * item_out_amt * eff_prod
+        out_each = crafts_s * made_per_craft(rec, rec.results[0][0], eff_prod)
+        item_out_each = crafts_s * sum(made_per_craft(rec, n, eff_prod) for n, _, t in rec.results if t == "item")
         return eff_spd, eff_prod, pwr_kw, crafts_s, out_each, item_out_each
 
     eff_spd, eff_prod, pwr_kw, crafts_s, out_each, item_out_each = _eval_with_beacons(est_beacons)
@@ -571,8 +692,8 @@ def compute_stage_plan(
         item_name=item_name,
         recipe=rec,
         machine=mach,
-        required_per_sec=round(required_per_sec, 4),
-        exact_machines=round(exact_m, 2),
+        required_per_sec=round(required_per_sec, 9),
+        exact_machines=round(exact_m, 9),
         machine_count=m_count,
         parallel_rows=parallel_rows,
         machines_per_row=m_per_row,
@@ -599,6 +720,11 @@ def compute_stage_plan(
         dual_lane_output=dual_lane_out,
         waste=waste,
     )
+
+
+def _short(rate: float) -> float:
+    """Three places, and a trickle keeps its value: rounded to 0 it got no belt out, and the factory stood in the game."""
+    return round(rate, 3) if rate >= 0.1 else round(rate, 9)
 
 
 def solve_production_dag(
@@ -632,12 +758,13 @@ def solve_production_dag(
             beacon_strategy_override=beac_ovr.get(rec_name, beacon_strategy_override),
             reached_beacons=(reached_beacons or {}).get(rec_name),
             min_parallel_rows=row_ovr.get(rec_name, 1),
+            inner=idx > 0,
         )
         # Track secondary byproducts (e.g., stone from lava!); a stage with waste takes its seeds out with it
         if sp.waste:
             byproducts[WASTE] += WASTE_TRICKLE
-        for res_name, res_amt, _ in () if sp.waste else sp.recipe.results[1:]:
-            byproducts[res_name] += sp.crafts_per_sec_each * res_amt * sp.effective_productivity * sp.exact_machines
+        for res_name, _, _ in () if sp.waste else sp.recipe.results[1:]:
+            byproducts[res_name] += sp.crafts_per_sec_each * made_per_craft(sp.recipe, res_name, sp.effective_productivity) * sp.exact_machines
 
         for iname, irate_one in (*sp.item_inputs_each, *sp.fluid_inputs_each):
             flow = irate_one * sp.exact_machines
@@ -678,8 +805,8 @@ def solve_production_dag(
 
     return DagSolution(
         stages=stages,
-        raw_inputs_per_sec={k: round(v, 3) for k, v in sorted(raw_demand.items())},
-        byproducts_per_sec={k: round(v, 3) for k, v in sorted(byproducts.items())},
+        raw_inputs_per_sec={k: _short(v) for k, v in sorted(raw_demand.items())},
+        byproducts_per_sec={k: _short(v) for k, v in sorted(byproducts.items())},
         belt_loads=belt_loads,
     )
 
