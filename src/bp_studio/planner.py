@@ -42,14 +42,18 @@ from bp_studio.models import (
     SupplyChoices,
 )
 
+MAIN_BUS = {
+    "iron-plate", "copper-plate", "steel-plate", "plastic-bar", "coal", "stone", "stone-brick",
+    "sulfur", "water", "petroleum-gas", "sulfuric-acid", "lubricant", "crude-oil",
+    "tungsten-plate", "tungsten-carbide", "holmium-plate", "holmium-solution", "electrolyte",
+    "supercapacitor", "accumulator", "calcite", "carbon", "carbon-fiber",
+}
 PLANET_BASE_INPUTS: dict[str, set[str]] = {
     "direct_only": set(),
-    "nauvis_main_bus": {
-        "iron-plate", "copper-plate", "steel-plate", "plastic-bar", "coal", "stone", "stone-brick",
-        "sulfur", "water", "petroleum-gas", "sulfuric-acid", "lubricant", "crude-oil",
-        "tungsten-plate", "tungsten-carbide", "holmium-plate", "holmium-solution", "electrolyte",
-        "supercapacitor", "accumulator", "calcite", "carbon", "carbon-fiber",
-    },
+    "nauvis_main_bus": MAIN_BUS,
+    # The main bus with its metal in pipes: foundries cast it, everything else (water, oil, acid) is as on the main bus.
+    # Works on any planet, because casting asks for no planet; only lava and steam from acid tie a factory to Vulcanus
+    "nauvis_molten_bus": MAIN_BUS - {"iron-plate", "copper-plate", "steel-plate"} | {"molten-iron", "molten-copper"},
     "vulcanus_raw_planet": {
         "lava", "calcite", "coal", "tungsten-ore", "sulfuric-acid",
     },
@@ -94,10 +98,11 @@ ONLY_FROM: dict[str, str] = {"lava": "vulcanus", "ammoniacal-solution": "aquilo"
 # Sources to offer instead of one that does not fit, the most usual first
 PRESETS_TO_OFFER = ("nauvis_main_bus", "vulcanus_molten_bus", "vulcanus_raw_planet")
 # The planet a set of sources is named after. The main bus is also how plates and fluids are brought to another planet.
-HOME_OF = {"nauvis_main_bus": "nauvis", "nauvis_raw_ores": "nauvis", "vulcanus_raw_planet": "vulcanus", "vulcanus_molten_bus": "vulcanus"}
+HOME_OF = {"nauvis_main_bus": "nauvis", "nauvis_molten_bus": "nauvis", "nauvis_raw_ores": "nauvis", "vulcanus_raw_planet": "vulcanus", "vulcanus_molten_bus": "vulcanus"}
 
-IRON_CASTINGS = {"iron-plate", "steel-plate", "iron-gear-wheel", "pipe", "molten-iron"}
-COPPER_CASTINGS = {"copper-plate", "copper-cable", "molten-copper"}
+IRON_CASTINGS = {"iron-plate", "steel-plate", "iron-gear-wheel", "pipe"}
+COPPER_CASTINGS = {"copper-plate", "copper-cable"}
+FROM_LAVA = {"molten-iron", "molten-copper"}  # in the overrides: melted from lava, else from ore and calcite
 WATER_VULC = {"water", "steam"}
 OIL_VULC = {"heavy-oil", "light-oil", "petroleum-gas"}
 MAX_ROW_TILES = 36  # widest allowed stage row in machine tiles
@@ -190,13 +195,15 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
     base = set(PLANET_BASE_INPUTS[supply.planet_preset])
     overrides: set[str] = set()
     if supply.planet_preset in ("vulcanus_molten_bus", "vulcanus_raw_planet"):
-        overrides |= IRON_CASTINGS | COPPER_CASTINGS | {"low-density-structure"} | WATER_VULC | OIL_VULC
+        overrides |= IRON_CASTINGS | COPPER_CASTINGS | FROM_LAVA | WATER_VULC | OIL_VULC
+    elif supply.planet_preset == "nauvis_molten_bus":
+        overrides |= IRON_CASTINGS | COPPER_CASTINGS
 
     # Per-lineage overrides chosen interactively by user
     if supply.iron_source != "auto":
         for k in ("iron-plate", "steel-plate", "iron-ore", "molten-iron"):
             base.discard(k)
-        overrides -= IRON_CASTINGS
+        overrides -= IRON_CASTINGS | {"molten-iron"}
         if supply.iron_source == "plates":
             base.add("iron-plate")
             if root_item != "steel-plate":
@@ -206,14 +213,17 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
         elif supply.iron_source == "molten":
             base.add("molten-iron")
             overrides |= IRON_CASTINGS
+        elif supply.iron_source == "melt_ore":
+            base.update({"iron-ore", "calcite"})
+            overrides |= IRON_CASTINGS
         elif supply.iron_source == "lava":
             base.update({"lava", "calcite"})
-            overrides |= IRON_CASTINGS
+            overrides |= IRON_CASTINGS | {"molten-iron"}
 
     if supply.copper_source != "auto":
         for k in ("copper-plate", "copper-ore", "molten-copper"):
             base.discard(k)
-        overrides -= COPPER_CASTINGS
+        overrides -= COPPER_CASTINGS | {"molten-copper"}
         if supply.copper_source == "plates":
             base.add("copper-plate")
         elif supply.copper_source == "ores":
@@ -221,9 +231,12 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
         elif supply.copper_source == "molten":
             base.add("molten-copper")
             overrides |= COPPER_CASTINGS
+        elif supply.copper_source == "melt_ore":
+            base.update({"copper-ore", "calcite"})
+            overrides |= COPPER_CASTINGS
         elif supply.copper_source == "lava":
             base.update({"lava", "calcite"})
-            overrides |= COPPER_CASTINGS
+            overrides |= COPPER_CASTINGS | {"molten-copper"}
 
     if ("iron-plate" in overrides) and ("copper-plate" in overrides):
         overrides.add("low-density-structure")
@@ -471,7 +484,13 @@ def planet_note(recipe_name: str, supply: SupplyChoices) -> dict[str, Any] | Non
     space = any(
         c["property"] == "gravity" and c.get("max") == 0 for n in made for c in recipes.raw.get(n, {}).get("surface_conditions") or []
     )
-    return {"planets": planets, "home": home, "here": here, "space": space, "why": why, "preset": None if here else _offer(recipe_name, supply)}
+    offer = None if here else _offer(recipe_name, supply)
+    if supply.planet_preset == "vulcanus_molten_bus" and planets == ["vulcanus"]:
+        # Only the water and oil of Vulcanus keep it there, not the molten metal: the same bus with usual water works elsewhere too
+        free = supply.model_copy(update={"planet_preset": "nauvis_molten_bus"})
+        if "nauvis" in planets_for(_plan_inputs(recipe_name, free)[0]) and _no_common_planet(recipe_name, free) is None:
+            offer = "nauvis_molten_bus"
+    return {"planets": planets, "home": home, "here": here, "space": space, "why": why, "preset": offer}
 
 
 def machine_swaps(made: list[str], prefs: MachinePreferences) -> list[dict[str, str]]:

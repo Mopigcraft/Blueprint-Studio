@@ -352,6 +352,7 @@ local function setup_all()
     local first_pole = nil
     local primes = {{}}
     local gates = {{}}  -- pumps that wait for their tank
+    local ports = {{}}  -- roboports
 
     for _, e in ipairs(v.entities) do
       local cx = e.x + (e.width or 1) * 0.5
@@ -410,6 +411,7 @@ local function setup_all()
           if e.splitter.output_priority then ent.splitter_output_priority = e.splitter.output_priority end
           if e.splitter.filter then ent.splitter_filter = {{name = e.splitter.filter}} end
         end
+        if ent.type == "roboport" then ports[#ports + 1] = ent end
         if e.role == "primary" then
           machines[#machines + 1] = {{ent = ent, x = e.x, y = e.y, recipe = e.recipe, samples = {{}}, short = {{}}}}
         elseif e.role == "pole" and not first_pole then
@@ -573,6 +575,7 @@ local function setup_all()
       drains = drains,
       wants = v.wants,
       plan = v.plan or 0,
+      ports = ports,
       window = v.window,
       throw = v.throw, chance = v.chance,
       last = 0, good = 0, start = nil, done = false,
@@ -768,7 +771,16 @@ script.on_event(defines.events.on_tick, function(event)
           spoilage_in_product = st.fouled or 0, spoilage_out = st.cleared or 0,
         }}
       end
+      local networks, powered, seen = 0, 0, {{}}
+      for _, p in ipairs(st.ports) do
+        if p.valid then
+          if p.is_connected_to_electric_network() and p.energy > 0 then powered = powered + 1 end
+          local net = p.logistic_network
+          if net and not seen[net.network_id] then seen[net.network_id] = true; networks = networks + 1 end
+        end
+      end
       out[#out + 1] = {{
+        roboports = #st.ports > 0 and {{count = #st.ports, networks = networks, powered = powered}} or nil,
         after = after,
         delivered = delivered,
         variant_id = st.variant_id,
@@ -1204,6 +1216,7 @@ def _verify_once(
                     "blocked": blocked,
                     "delivered": r.get("delivered") or {},  # items that came out in the measured time, by name
                     **({"better_quality_per_sec": round(r["better_quality"] / (measure_ticks / 60.0), 3)} if r.get("better_quality") else {}),
+                    **({"roboports": r["roboports"]} if r.get("roboports") else {}),
                     "failed_placements": int(r.get("failed_placements", 0)),
                     "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],
                     "passed": real_ips >= c.target_items_per_sec * 0.85 and int(r.get("failed_placements", 0)) == 0,

@@ -180,7 +180,7 @@ def test_on_a_phone_the_cards_scroll_and_the_copy_menu_is_not_cut() -> None:
     phone = _read("app.css").split("/* ---- Phones:")[1]
     assert re.search(r"#pathCards \{[^}]*overflow: auto", phone)
     assert re.search(r"#copyMenu \{ position: fixed", phone)
-    assert re.search(r"min-height: 40px", phone)
+    assert re.search(r"min-height: 44px", phone)
 
 
 def test_the_four_answers_hold_only_what_they_say() -> None:
@@ -488,6 +488,22 @@ def test_every_language_has_rocket_unit_and_materials_label(lang: str) -> None:
 def test_every_language_has_lamps_option_and_mall_has_no_innerhtml(lang: str) -> None:
     _has(lang, "add_lamps", "add_lamps_tip")
     assert "innerHTML" not in _read("mall.js")
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_has_the_words_of_1_4_2(lang: str) -> None:
+    import re
+
+    _has(lang, "add_roboports", "add_roboports_tip", "opt_iron_melt", "opt_copper_melt", "nauvis_molten_bus", "md_power", "md_power_d",
+         *(f"pw_{kind}{end}" for kind in ("steam", "solar", "nuclear", "fusion") for end in ("", "_d", "_note")))
+    used = set(re.findall(r'"(pw_\w+)"', _read("power.js") + _read("index.html")))
+    assert len(used) > 12
+    _has(lang, *used)
+    assert "innerHTML" not in _read("power.js")
+    more = re.search(r"const FL_MORE = \[(.*?)\]", _read("flow.js"))
+    assert more
+    names = re.findall(r'"(\w+)"', more[1])
+    _has(lang, "fm_title", *(f"fm_{n}{end}" for n in names for end in ("", "_d")))
 
 
 def test_settings_keep_own_prefs_and_saves_restore_furnace() -> None:

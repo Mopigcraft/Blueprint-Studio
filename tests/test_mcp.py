@@ -95,7 +95,7 @@ def test_handshake_list_and_both_kinds_of_protocol(client: Client) -> None:
     assert client.rpc("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-11-25"
     assert client.rpc("ping")["result"] == {}
     tools = client.rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_status", "stop_design",
+    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_power_plant", "design_status", "stop_design",
                                           "check_blueprint", "improve_blueprint", "find_recipes"]
     assert all(t["inputSchema"]["additionalProperties"] is False and len(t["description"]) > 80 for t in tools)
 
@@ -159,6 +159,9 @@ def test_recipes_and_plan(client: Client) -> None:
     ("design_blueprint", {"recipe": "iron-plate", "rate_per_sec": 1, "tech_stage": "late"}, "must be one of"),
     ("design_blueprint", {"recipe": "iron-plate", "rate_per_sec": 1, "researched": ["no-such-thing"]}, "no-such-thing"),
     ("design_mall", {}, "products"),
+    ("design_power_plant", {"kind": "steam"}, "megawatts"),
+    ("design_power_plant", {"kind": "steam", "megawatts": 900}, "from 1 to 500"),
+    ("design_power_plant", {"kind": "wind", "megawatts": 9}, "steam"),
     ("design_mall", {"products": ["inserterr"]}, "inserter"),
     ("design_mall", {"products": ["inserter"], "fill_minutes": 0}, "at least 1"),
     ("design_mall", {"products": ["inserter"], "chest": "wooden-chest-9"}, "must be one of"),

@@ -44,6 +44,7 @@ async function setLang(lang) {
   // the mall's lists and names too (it may have drawn them before the game's names in this language arrived)
   if (typeof mlRender === "function" && typeof MALL !== "undefined" && MALL.options) { el("mlPresets").replaceChildren(); mlFillSelects(); mlRender(); }
   if (typeof ownWords === "function") ownWords();
+  if (typeof powerWords === "function") powerWords();
   setRate(rateNow);
 }
 
@@ -484,6 +485,7 @@ function buildStudioConfig() {
     allow_belt_weaving: el("chkWeaving").checked,
     add_io_signposts: el("chkSignposts").checked,
     add_lamps: el("chkLamps").checked,
+    add_roboports: el("chkRoboports").checked,
     time_limit_sec: 120.0, cpu_workers: parseInt(el("rngWorkers").value, 10),
   };
 }

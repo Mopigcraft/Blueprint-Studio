@@ -100,8 +100,8 @@ function drawFound(ctx) {
   f.list.forEach((e, k) => {
     const now = k === f.at, pad = now ? 0.32 : 0.18;
     ctx.lineWidth = w(now ? 3 : 1.5);
-    ctx.strokeStyle = now ? "#ffffff" : "rgba(109,176,255,.85)";
-    if (now) { ctx.shadowColor = "#6db0ff"; ctx.shadowBlur = 12; }
+    ctx.strokeStyle = now ? "#ffffff" : skin("accent");
+    if (now) { ctx.shadowColor = skin("accent"); ctx.shadowBlur = 12; }
     ctx.strokeRect((e.x - pad) * cell, (e.y - pad) * cell, (e.width + pad * 2) * cell, (e.height + pad * 2) * cell);
     ctx.shadowBlur = 0;
   });

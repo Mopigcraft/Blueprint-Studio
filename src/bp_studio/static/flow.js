@@ -19,7 +19,13 @@ const FL_ICONS = {
   block: "M5 5h14v14H5z",
   rows: "M4 5h16v3H4zM4 10.5h16v3H4zM4 16h16v3H4z",
   parts: "M4 4h7v16H4zM13 4h7v7h-7zM13 13h7v7h-7z",
+  refinery: "M5 20V9h4v11M11 20V4h4v16M17 20v-8h3v8M3 20h18",
+  molten: "M5 5h14l-3 7H8zM12 12v4M7 20h10",
+  extras: "M9 17h6M10 20h4M12 3a6 6 0 0 0-3 11h6a6 6 0 0 0-3-11z",
+  power: "M13 3L5 14h6l-1 7 9-12h-6z",
+  mcp: "M4 5h16v11H10l-4 4v-4H4zM9 9v3M15 9v3",
 };
+const FL_MORE = ["refinery", "molten", "extras", "power", "mcp"];  // what is built without a race, in words only
 const flIcon = name => {
   const svg = svgEl("svg", {viewBox: "0 0 24 24", class: "fl-ico", "aria-hidden": "true"});
   svg.append(svgEl("path", {d: FL_ICONS[name]}));
@@ -69,7 +75,16 @@ function buildFlow() {
     lanes.append(lane);
   }
   race.append(lanes, flMake("p", "fl-skipped"));
-  box.replaceChildren(line, race);
+  const more = flMake("section", "fl-race fl-more");
+  more.append(flMake("h3", "fl-race-head", t("fm_title")));
+  const list = flMake("div", "fl-more-list");
+  for (const name of FL_MORE) {
+    const one = flMake("div", "fl-who");
+    one.append(flIcon(name), flMake("b", "", t(`fm_${name}`)), flMake("small", "", t(`fm_${name}_d`)));
+    list.append(one);
+  }
+  more.append(list);
+  box.replaceChildren(line, race, more);
 }
 
 // The way of building a layout comes from: a shape people build, one block, long rows or cells in a puzzle

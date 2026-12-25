@@ -17,6 +17,7 @@ Serwer MCP pozwala agentowi (Claude Code, Claude Desktop i inne) zaplanować, za
 | `plan_factory` | etapy, liczba maszyn, wejścia, szacunek materiałów i liczby elementów; od razu |
 | `design_blueprint` | zaczyna szukanie, oddaje `job_id` |
 | `design_mall` | zaczyna projekt malla: wiele przedmiotów, po jednej maszynie na każdy, oddaje `job_id` |
+| `design_power_plant` | elektrownia na podane MW: parowa, słoneczna, jądrowa albo fuzyjna; od razu, bez szukania |
 | `design_status` | postęp, najlepszy wynik, na końcu blueprint, lista materiałów i miejsca wejść |
 | `stop_design` | przerywa zadanie |
 | `check_blueprint` | co robi cudzy blueprint, ile na sekundę, co go ogranicza |
@@ -36,6 +37,15 @@ Każdy wynik mówi w polu `rate_source`, skąd jest tempo: `game` (prawdziwa gra
 - Pola podane wprost (`belt`, `machines`...) mają pierwszeństwo przed sprzętem z etapu, ale też muszą być zbadane.
 - Odpowiedź ma pole `gear`: z czego powstanie układ.
 - Gdy każdy znaleziony układ zawiera coś niedozwolonego, `design_status` podaje `not_allowed` i ostrzeżenie. Takiego układu nie należy stawiać.
+
+### Metal, lampy i roboporty (`plan_factory`, `design_blueprint`)
+- `iron_source`, `copper_source`: skąd metal, np. `plates`, `molten` (gotowy z rury), `melt_ore` (ruda topiona z kalcytem na miejscu, na każdej planecie), `lava`, `ores`.
+- `add_roboports`, `add_lamps`: dokładane do gotowego układu, domyślnie wyłączone.
+
+### Elektrownia (`design_power_plant`)
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`) i `megawatts`. Opcjonalnie: `fuel` (parowa: `coal` albo `solid-fuel`), `roboports` (słoneczna), `max_entities`.
+- `verify_in_game`: uruchamia elektrownię w Factorio pod pełnym obciążeniem i podaje zmierzone MW. Trwa do kilku minut.
+- Moc fuzyjnej jest już po odjęciu tego, co zużywa sama elektrownia.
 
 ### Liczba elementów, paczki i wolny teren (`design_status`)
 - `entities_total` to liczba elementów do postawienia. `materials` to lista zakupów bez modułów, a `modules` podaje moduły osobno. W `plan_factory` liczba elementów jest tylko szacunkiem (zakres w `entities_range`).
@@ -102,7 +112,7 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - Factorio 2.1 + Space Age is optional. Without it (or with `--no-game`) every rate comes from the simulator.
 
 ### Tools
-`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
+`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_power_plant` (a steam, solar, nuclear or fusion plant for the megawatts you ask; instant), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
 
 ### Only what you have (`plan_factory`, `design_blueprint`)
 | Field | What it does |
@@ -115,6 +125,15 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - Fields you set yourself (`belt`, `machines`...) win over the gear of the stage, but have to be researched too.
 - The answer has `gear`: what the layout will be made with.
 - When every layout found has something that is not allowed, `design_status` gives `not_allowed` and a warning. Do not build such a layout.
+
+### Metal, lamps and roboports (`plan_factory`, `design_blueprint`)
+- `iron_source`, `copper_source`: where the metal comes from, for example `plates`, `molten` (ready, from a pipe), `melt_ore` (ore melted with calcite on site, on any planet), `lava`, `ores`.
+- `add_roboports`, `add_lamps`: added to the finished layout, off by default.
+
+### Power plant (`design_power_plant`)
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Optional: `fuel` (steam: `coal` or `solid-fuel`), `roboports` (solar), `max_entities`.
+- `verify_in_game`: runs the plant in Factorio under full load and gives the measured MW. Takes up to a few minutes.
+- The power of a fusion plant is what is left after its own use.
 
 ### Entity count, pieces and free ground (`design_status`)
 - `entities_total` is the number of things to place. `materials` is the shopping list without modules, `modules` lists those apart. In `plan_factory` the count is only an estimate (range in `entities_range`).

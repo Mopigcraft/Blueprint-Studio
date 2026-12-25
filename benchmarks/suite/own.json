@@ -1,0 +1,4 @@
+{
+ "about": "Blueprints of benchmarks/ranking/people.json (last 8 signs of the id) that tools/compare.py --own makes smaller with both versions.",
+ "ids": ["969ff10e", "0d064ff4", "c31b2d04", "fc70a89d", "09fd3dab", "759f554e", "3021c451", "d09415ce", "85ddf14d", "976b0cb3", "2490aa04", "ead3d96b", "144617e5", "0c4684df", "6df1ed95", "2874e190", "fd9e2e33", "bfe6d6df", "8e8f4c86", "77a08c7d", "3d31eb81", "6a80e884", "bf4b5a1c"]
+}

@@ -73,13 +73,14 @@ class SupplyChoices(BaseModel):
     planet_preset: Literal[
         "direct_only",
         "nauvis_main_bus",
+        "nauvis_molten_bus",
         "vulcanus_raw_planet",
         "vulcanus_molten_bus",
         "nauvis_raw_ores",
         "exact",  # only `external_items` come in: the ranking gives us what a person's layout gets
     ] = "nauvis_main_bus"
-    iron_source: Literal["auto", "plates", "molten", "lava", "ores"] = "auto"
-    copper_source: Literal["auto", "plates", "molten", "lava", "ores"] = "auto"
+    iron_source: Literal["auto", "plates", "molten", "melt_ore", "lava", "ores"] = "auto"
+    copper_source: Literal["auto", "plates", "molten", "melt_ore", "lava", "ores"] = "auto"
     water_source: Literal["auto", "water_pipe", "vulcanus_acid_steam"] = "auto"
     oil_source: Literal["auto", "gas_pipe", "vulcanus_coal_liquefaction"] = "auto"
     plastic_source: Literal["auto", "ready_belt", "craft_on_site"] = "auto"
@@ -117,6 +118,7 @@ class StudioConfig(BaseModel):
     allow_belt_weaving: bool = True  # Interleave 2 underground belt tiers on 1 row (saves 1 tile height & brings beacons closer!)
     add_io_signposts: bool = True  # Icon-only Factorio 2.1 display-panel (zero text!)
     add_lamps: bool = False  # Place small-lamps in free powered 1x1 tiles inside the bounding box
+    add_roboports: bool = False  # Roboports in one powered network; the factory grows by a strip only when nothing inside is free
     time_limit_sec: float = Field(default=4.0, ge=0.5, le=300.0)
     cpu_workers: int = Field(default=8, ge=1, le=64)
 

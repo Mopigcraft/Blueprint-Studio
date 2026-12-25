@@ -1,7 +1,24 @@
 # Changelog
 
-## [1.5.0]
-3-product oil refineries, optional lamps in free tiles, MCP 2.0 tooling, and a browser startup fix.
+## [1.4.2]
+Power plants, roboports, molten metal on any planet, three-product refineries, and a new look. (The page showed this work as 1.5.0 for a short time; 1.4.2 is newer.)
+
+**A new look**
+- The page now looks like the windows of Factorio: warm steel, sunken fields, a green Start. Text and edges are easier to see, and buttons on a phone are bigger.
+
+**Power plants**
+- New mode on the start page: choose steam, solar, nuclear or fusion and the megawatts you need, and get the whole plant as one blueprint.
+- Every kind was run in real Factorio 2.1 under full load and gave at least 99% of the planned power.
+
+**Roboports**
+- New **Roboports** option (off by default): adds powered roboports joined into one network. If there is no free place inside, the layout grows by one strip.
+
+**Molten metal away from Vulcanus**
+- New preset **Nauvis Molten Bus**: molten iron and copper from pipes, with ordinary water and oil.
+- Ore can also be melted with calcite inside the factory. The program no longer says such a factory can stand only on Vulcanus.
+
+**AI assistants (MCP)**
+- New tool `design_power_plant`, and new fields for metal sources, roboports and lamps.
 
 **3-product oil refinery (`advanced-oil-processing`)**
 - Advanced oil processing is now unlocked and built with a dedicated row layout: water and crude oil on the left, heavy oil, light oil and petroleum gas on three separate lines on the right, with optional modules and beacons.
@@ -18,6 +35,9 @@
 - Catalyst (`ignored_by_productivity`) support now applies to all recipes in the simulator, and inserters sharing the same belt tile take turns fairly.
 - Improved accuracy in "Your own blueprint" (mirrored fluidboxes, substation-only layouts, mixed machine tiers, and configurable research level) and fixed `beacon_strategy=none` in searches.
 - MCP server now supports `design_mall`, technology-stage filtering (`tech_stage` / `researched`), and splitting large blueprints into `max_entities` chunks.
+
+**Fixes**
+- Small factories that made a little too little now get the extra machine they need.
 
 ## [1.4.1]
 A maintenance release with fixes for the browser page, FactorioLab imports, MCP, and reliability.

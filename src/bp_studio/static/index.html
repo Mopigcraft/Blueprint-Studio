@@ -154,9 +154,9 @@
         </div>
         <div class="cols">
           <label id="wrapIron" class="field hidden"><span data-i18n="iron_src"></span><select id="selIron">
-            <option value="auto" data-i18n="opt_auto"></option><option value="plates" data-i18n="opt_iron_plates"></option><option value="molten" data-i18n="opt_iron_molten"></option><option value="lava" data-i18n="opt_lava"></option><option value="ores" data-i18n="opt_iron_ores"></option></select></label>
+            <option value="auto" data-i18n="opt_auto"></option><option value="plates" data-i18n="opt_iron_plates"></option><option value="molten" data-i18n="opt_iron_molten"></option><option value="melt_ore" data-i18n="opt_iron_melt"></option><option value="lava" data-i18n="opt_lava"></option><option value="ores" data-i18n="opt_iron_ores"></option></select></label>
           <label id="wrapCopper" class="field hidden"><span data-i18n="copper_src"></span><select id="selCopper">
-            <option value="auto" data-i18n="opt_auto"></option><option value="plates" data-i18n="opt_copper_plates"></option><option value="molten" data-i18n="opt_copper_molten"></option><option value="lava" data-i18n="opt_lava"></option><option value="ores" data-i18n="opt_copper_ores"></option></select></label>
+            <option value="auto" data-i18n="opt_auto"></option><option value="plates" data-i18n="opt_copper_plates"></option><option value="molten" data-i18n="opt_copper_molten"></option><option value="melt_ore" data-i18n="opt_copper_melt"></option><option value="lava" data-i18n="opt_lava"></option><option value="ores" data-i18n="opt_copper_ores"></option></select></label>
           <label id="wrapWater" class="field hidden"><span data-i18n="water_src"></span><select id="selWater">
             <option value="auto" data-i18n="opt_auto"></option><option value="water_pipe" data-i18n="opt_water_pipe"></option><option value="vulcanus_acid_steam" data-i18n="opt_water_vulc"></option></select></label>
           <label id="wrapOil" class="field hidden"><span data-i18n="oil_src"></span><select id="selOil">
@@ -204,6 +204,7 @@
         <form id="gearSave" class="bar-row"><input id="txtGearName" type="text" maxlength="24" data-i18n-placeholder="set_name" data-i18n-label="set_name"/><button class="btn" type="submit" data-i18n="set_save"></button></form>
         <label class="tick"><input id="chkSignposts" type="checkbox" checked/> <span data-i18n="icon_panels"></span></label>
         <label class="tick" data-i18n-title="add_lamps_tip"><input id="chkLamps" type="checkbox"/> <span data-i18n="add_lamps"></span></label>
+        <label class="tick" data-i18n-title="add_roboports_tip"><input id="chkRoboports" type="checkbox"/> <span data-i18n="add_roboports"></span></label>
         <label class="tick"><input id="chkWeaving" type="checkbox" checked/> <span data-i18n="belt_weaving"></span></label>
         <label class="tick" data-i18n-title="long_shapes_tip"><input id="chkLong" type="checkbox"/> <span data-i18n="long_shapes"></span></label>
       </section>
@@ -517,6 +518,44 @@
     </footer>
   </section>
 
+  <section id="powerView" class="mall own hidden" data-i18n-label="md_power">
+    <div class="own-body">
+      <aside class="ml-side">
+        <div class="ow-field"><span data-i18n="pw_kind"></span>
+          <div id="pwKind" class="pw-kinds" role="group" data-i18n-label="pw_kind">
+            <button class="pw-kind" type="button" data-kind="steam"><i data-icon="steam-engine"></i><span data-i18n="pw_steam"></span></button>
+            <button class="pw-kind" type="button" data-kind="solar"><i data-icon="solar-panel"></i><span data-i18n="pw_solar"></span></button>
+            <button class="pw-kind" type="button" data-kind="nuclear"><i data-icon="nuclear-reactor"></i><span data-i18n="pw_nuclear"></span></button>
+            <button class="pw-kind" type="button" data-kind="fusion"><i data-icon="fusion-reactor"></i><span data-i18n="pw_fusion"></span></button>
+          </div></div>
+        <p id="pwKindWhat" class="ml-muted"></p>
+        <label class="ow-field"><span data-i18n="pw_mw"></span><input id="pwMw" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="pwRange"/><small id="pwRange" class="pw-range"></small></label>
+        <div id="pwSizes" class="chips" role="group" data-i18n-label="pw_mw"></div>
+        <label id="pwFuelBox" class="ow-field ow-fold"><span data-i18n="pw_fuel"></span><select id="pwFuel"><option value="coal"></option><option value="solid-fuel"></option></select></label>
+        <label id="pwRoboBox" class="ow-check ow-fold folded"><input id="pwRobo" type="checkbox"/><span data-i18n="pw_robo"></span></label>
+        <div id="pwResult" class="ow-result hidden">
+          <div id="pwKpis" class="ml-kpis"></div>
+          <div class="pw-actions"><button id="pwCopy" class="btn primary" type="button" data-i18n="btn_copy_bp"></button><button id="pwVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button></div>
+          <p id="pwSaid" class="ow-said" role="status"></p>
+          <p id="pwNote" class="ow-limit"></p>
+          <div id="pwNeedsBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="ow_needs"></h4><ul id="pwNeeds" class="ow-list ow-also"></ul></div>
+          <div id="pwStartBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="pw_first"></h4><ul id="pwStart" class="ow-list ow-also"></ul></div>
+          <h4 data-i18n="pw_parts"></h4><ul id="pwCounts" class="ow-list ow-also"></ul>
+        </div>
+      </aside>
+      <div class="ow-right">
+        <p id="pwEmpty" class="ow-empty" data-i18n="pw_empty"></p>
+        <div id="pwStageSlot" class="ml-stage" role="img" data-i18n-label="pw_drawing"></div>
+      </div>
+    </div>
+    <footer class="mall-foot">
+      <span id="pwStatus" class="ml-muted" role="status"></span>
+      <div id="pwBar" class="ml-progress ow-bar-run pw-run" aria-hidden="true"><i></i></div>
+      <div class="grow"></div>
+      <button id="pwStop" class="btn stop hidden" type="button" data-i18n="ow_stop"></button>
+    </footer>
+  </section>
+
   <div id="modePick" class="mode-pick hidden" role="dialog" aria-modal="true" data-i18n-label="md_title">
     <div class="mode-box">
       <h2 data-i18n="md_title"></h2>
@@ -530,6 +569,9 @@
         <button class="mode-card" type="button" data-mode="own">
           <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="38" height="38" rx="3" stroke-dasharray="4 5"/><rect x="5" y="17" width="26" height="26" rx="3"/><path d="M42 6L33 15M33 8v7h7"/></svg>
           <b data-i18n="md_own"></b><span data-i18n="md_own_d"></span></button>
+        <button class="mode-card" type="button" data-mode="power">
+          <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M26 5L11 27h12l-2 16 16-23H25z"/></svg>
+          <b data-i18n="md_power"></b><span data-i18n="md_power_d"></span></button>
       </div>
     </div>
   </div>
@@ -639,6 +681,7 @@ if (API) {
 <script src="/static/app.js?v=__V__"></script>
 <script src="/static/mall.js?v=__V__"></script>
 <script src="/static/own.js?v=__V__"></script>
+<script src="/static/power.js?v=__V__"></script>
 <script src="/static/find.js?v=__V__"></script>
 <script src="/static/tips.js?v=__V__"></script>
 <script src="/static/flow.js?v=__V__"></script>

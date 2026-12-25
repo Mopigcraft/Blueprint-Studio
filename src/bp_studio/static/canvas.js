@@ -40,6 +40,10 @@ function getCachedIcon(name) {
 }
 
 const isBelt = e => e.name.includes("transport-belt") || e.name.includes("underground-belt") || e.name.includes("splitter");
+// Colours of the page (`:root` in app.css), read once: the drawing asks for them many times in every picture
+const SKIN = {};
+const skin = name => SKIN[name] ||= getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
+
 const BELT_COLORS = ["#9ece6a", "#7aa2f7", "#e0af68", "#f7768e", "#73daca", "#bb9af7", "#ff9e64", "#7dcfff", "#c0caf5", "#d5a6bd"];
 
 // Follow belts the way items move and merge connected ones into networks. Each network is drawn as one ribbon.
@@ -92,7 +96,7 @@ function buildBeltNetworks(entities, ugPartner) {
 
 function drawSvg(v, autoFit = false) {
   // While the mall shows its result on this canvas, a layout of the production line waits for its return (mall.js)
-  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v.variant_id !== "mall" && v.variant_id !== "own") { MALL_STAGE.pending = [v, autoFit]; return; }
+  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v.variant_id !== "mall" && v.variant_id !== "own" && !v.variant_id.startsWith("power-")) { MALL_STAGE.pending = [v, autoFit]; return; }
   const cols = v.tile_width, rows = v.tile_height;
 
   // Precompute spatial hash (O(1) hover), pipe map, fluid machine tiles, underground links, and poles ONCE per variant!
@@ -181,7 +185,7 @@ function scheduleCanvasDraw() {
 function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy) {
   const cell = BP_CELL, k = look.size;
   const disc = (x, y, r, icon, ring) => {
-    ctx.fillStyle = "#0d1117"; ctx.strokeStyle = ring; ctx.lineWidth = 1.8;
+    ctx.fillStyle = skin("d-ink"); ctx.strokeStyle = ring; ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     const img = getCachedIcon(icon);
     if (img) ctx.drawImage(img, x - r * .78, y - r * .78, r * 1.56, r * 1.56);
@@ -195,13 +199,13 @@ function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy) {
       const [dx, dy] = DIR_VEC[e.direction] || [0, -1], reach = e.name === "long-handed-inserter" ? 2 : 1;
       const far = cell * (reach - .3), tip = cell * (reach - .34), w = 3.4 * Math.sqrt(k), x1 = cx - dx * tip, y1 = cy - dy * tip;
       ctx.lineCap = "round"; ctx.lineJoin = "round";
-      for (const [wide, color] of [[w + 4, "#05080c"], [w, "#6f8197"]]) {
+      for (const [wide, color] of [[w + 4, skin("d-edge")], [w, "#6f8197"]]) {
         ctx.strokeStyle = color; ctx.lineWidth = wide;
         ctx.beginPath(); ctx.moveTo(cx + dx * far, cy + dy * far); ctx.lineTo(x1, y1); ctx.stroke();
       }
       const img = getCachedIcon(e.name), a = 4.6 * Math.sqrt(k);
       if (img) ctx.drawImage(img, cx - cell / 2 + 2, cy - cell / 2 + 2, cell - 4, cell - 4);
-      for (const [wide, color] of [[w + 4, "#05080c"], [2.4 * Math.sqrt(k), "#c3d2e3"]]) {
+      for (const [wide, color] of [[w + 4, skin("d-edge")], [2.4 * Math.sqrt(k), "#c3d2e3"]]) {
         ctx.strokeStyle = color; ctx.lineWidth = wide; ctx.beginPath();
         ctx.moveTo(x1 + dx * a - dy * a, y1 + dy * a + dx * a); ctx.lineTo(x1, y1); ctx.lineTo(x1 + dx * a + dy * a, y1 + dy * a - dx * a); ctx.stroke();
       }
@@ -210,7 +214,7 @@ function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy) {
       for (const f of e.fluids) {
         const [dx, dy] = DIR_VEC[f.d] || [0, -1];
         // just inside the machine, where the pipe joins it; blue ring = goes in, green ring = comes out
-        disc((f.x + .5 - dx * .98) * cell, (f.y + .5 - dy * .98) * cell, 10 * k, f.item, f.out ? "#7fd19b" : "#6db0ff");
+        disc((f.x + .5 - dx * .98) * cell, (f.y + .5 - dy * .98) * cell, 10 * k, f.item, f.out ? skin("ok") : skin("d-in"));
       }
     }
     if (look.modules && e.slots) {
@@ -219,10 +223,10 @@ function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy) {
       const x0 = cx - n * size / 2, y = (e.y + e.height) * cell - size - 4;
       for (let i = 0; i < n; i++) {
         const x = x0 + i * size, img = names[i] && getCachedIcon(names[i]);
-        ctx.fillStyle = "rgba(13,17,23,.85)"; ctx.strokeStyle = names[i] ? "#344255" : "#7d8ca1"; ctx.lineWidth = 1;
+        ctx.fillStyle = "rgba(18,16,14,.85)"; ctx.strokeStyle = names[i] ? skin("line") : skin("line-strong"); ctx.lineWidth = 1;
         if (look.dots) {
           const kind = /^(speed|productivity|efficiency|quality)/.exec(names[i] || "");
-          if (kind) ctx.fillStyle = {speed: "#6db0ff", productivity: "#ff8f6b", efficiency: "#7fd19b", quality: "#e6ebf2"}[kind[1]];
+          if (kind) ctx.fillStyle = {speed: "#6db0ff", productivity: "#ff8f6b", efficiency: "#7fd19b", quality: skin("text")}[kind[1]];
           ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, size * .38, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         } else {
           ctx.fillRect(x + .5, y, size - 1, size); ctx.strokeRect(x + .5, y, size - 1, size);
@@ -245,7 +249,7 @@ function tunnelPicture(l) {
   c.width = (l.flat ? size : h) * k; c.height = (l.flat ? h : size) * k;
   const g = c.getContext("2d"); g.scale(k, k);
   if (!l.flat) g.transform(0, 1, 1, 0, 0, 0);  // the same drawing with both axes swapped: the lower side becomes the right one
-  g.fillStyle = "#070b11"; g.fillRect(0, 0, size, h);
+  g.fillStyle = skin("d-edge"); g.fillRect(0, 0, size, h);
   const deep = Math.min(0.5, BP_CELL * 1.2 / size), along = g.createLinearGradient(0, 0, size, 0);
   for (const [at, a] of [[0, "99"], [deep, "4d"], [1 - deep, "4d"], [1, "99"]]) along.addColorStop(at, l.color + a);
   g.fillStyle = along; g.fillRect(0, 0, size, h);
@@ -290,7 +294,7 @@ function drawTunnels(ctx, lines, minTx, maxTx, minTy, maxTy) {
     if (l.to < a0 || l.from > a1 || l.at < b0 || l.at > b1) continue;
     const long = (l.to - l.from) * cell, side = l.at * cell + l.shift - l.half, w = l.flat ? long : 2 * l.half, h = l.flat ? 2 * l.half : long;
     const x = l.flat ? l.from * cell : side, y = l.flat ? side : l.from * cell;
-    if (l.flat) { ctx.fillStyle = "rgba(22,29,39,.8)"; ctx.fillRect(x, y - 1.5, w, h + 3); }  // keeps crossings apart
+    if (l.flat) { ctx.fillStyle = "rgba(26,24,22,.8)"; ctx.fillRect(x, y - 1.5, w, h + 3); }  // keeps crossings apart
     ctx.drawImage(tunnelPicture(l), x, y, w, h);
   }
 }
@@ -304,10 +308,10 @@ function drawMouth(to, color, wide, narrow) {
   c.width = box[2] * k; c.height = box[3] * k;
   ctx.scale(k, k); ctx.translate(-box[0], -box[1]);
   const h = BP_CELL / 2, hood = () => { ctx.beginPath(); ctx.moveTo(-wide, 0); ctx.lineTo(-wide, -3); ctx.lineTo(-narrow, -h); ctx.lineTo(narrow, -h); ctx.lineTo(wide, -3); ctx.lineTo(wide, 0); ctx.closePath(); };
-  hood(); ctx.fillStyle = "#0b1017"; ctx.fill();
+  hood(); ctx.fillStyle = skin("d-ink"); ctx.fill();
   const g = ctx.createLinearGradient(0, 0, 0, -h); g.addColorStop(0, color + "d9"); g.addColorStop(1, color + "66");
   hood(); ctx.fillStyle = g; ctx.fill();
-  ctx.fillStyle = "#05080c"; ctx.beginPath(); ctx.ellipse(0, 0, wide - 1, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = skin("d-edge"); ctx.beginPath(); ctx.ellipse(0, 0, wide - 1, 3.6, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.lineCap = "round";
   ctx.beginPath(); ctx.ellipse(0, 0, wide - .5, 3.8, 0, Math.PI, Math.PI * 2); ctx.stroke();
   mouthPictures.set(key, c);
@@ -341,7 +345,7 @@ function drawDots(ctx, w, h, pxPerTile, ox, oy) {
   for (let i = x0; i * gap + ox <= w; i++) {
     for (let j = y0; j * gap + oy <= h; j++) {
       const major = (i * step) % 5 === 0 && (j * step) % 5 === 0;
-      ctx.fillStyle = major ? "#36455a" : "#283343";  // a quiet background, not a pattern
+      ctx.fillStyle = major ? skin("d-dot-far") : skin("d-dot");  // a quiet background, not a pattern
       const d = major ? 2 : 1.3;
       ctx.fillRect(Math.round(i * gap + ox) - d / 2, Math.round(j * gap + oy) - d / 2, d, d);
     }
@@ -359,7 +363,7 @@ function renderBlueprintCanvas() {
 
   const ctx = cvs.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#161d27";
+  ctx.fillStyle = skin("d-ground");
   ctx.fillRect(0, 0, r.width, r.height);
   if (!bpState) { drawDots(ctx, r.width, r.height, BP_CELL, r.width / 2 % BP_CELL, r.height / 2 % BP_CELL); return; }
 
@@ -367,9 +371,9 @@ function renderBlueprintCanvas() {
   const cell = BP_CELL;
   const pxPerTile = cell * scale;
   // The blueprint stands on a slightly lighter sheet with a thin edge; the same dots run over it and around it
-  ctx.fillStyle = "#1a222e";
+  ctx.fillStyle = skin("d-floor");
   ctx.fillRect(panX, panY, cols * pxPerTile, rows * pxPerTile);
-  ctx.strokeStyle = "#283342"; ctx.lineWidth = 1;
+  ctx.strokeStyle = skin("d-line"); ctx.lineWidth = 1;
   ctx.strokeRect(Math.round(panX) - .5, Math.round(panY) - .5, Math.round(cols * pxPerTile) + 1, Math.round(rows * pxPerTile) + 1);
   drawDots(ctx, r.width, r.height, pxPerTile, panX, panY);
 
@@ -536,7 +540,7 @@ function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
   }
   ctx.textBaseline = "middle"; ctx.textAlign = "left";
   for (const {a, b} of shown) {
-    const color = b.out ? b.short === "none" ? "#ff8a80" : b.short || b.waste ? "#f0b866" : "#7fd19b" : "#6db0ff";
+    const color = b.out ? b.short === "none" ? skin("danger") : b.short || b.waste ? skin("warn") : "#7fd19b" : "#6db0ff";
     let x, y;
     if (b.side === "top") { x = panX + b.p - b.wide / 2; y = panY - 26; if (x + b.wide < 0 || x > width || y < -20) continue; }
     else {
@@ -556,7 +560,7 @@ function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
       }
       ctx.globalAlpha = a;
     }
-    ctx.fillStyle = "#1e2733"; box(x, y, b.wide, BADGE_H, 4); ctx.fill();
+    ctx.fillStyle = skin("panel"); box(x, y, b.wide, BADGE_H, 4); ctx.fill();
     ctx.globalAlpha = a * .22; ctx.fillStyle = color; box(x, y, b.sign, BADGE_H, [4, 0, 0, 4]); ctx.fill(); ctx.globalAlpha = a;
     ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.globalAlpha = a * .55; box(x + .5, y + .5, b.wide - 1, BADGE_H - 1, 4); ctx.stroke(); ctx.globalAlpha = a;
     ctx.fillStyle = color; ctx.font = PORT_FONT;
@@ -567,10 +571,10 @@ function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
     }
     (b.icons || [b.item]).forEach((item, k) => {
       const icon = getCachedIcon(item), ix = x + b.sign + (width < NARROW_PX ? 1 : 2) + k * 20;
-      ctx.globalAlpha = a * .16; ctx.fillStyle = "#e6ebf2"; box(ix, y + 1.5, 18, BADGE_H - 3, 3); ctx.fill(); ctx.globalAlpha = a;  // coal is as dark as the page
+      ctx.globalAlpha = a * .16; ctx.fillStyle = skin("text"); box(ix, y + 1.5, 18, BADGE_H - 3, 3); ctx.fill(); ctx.globalAlpha = a;  // coal is as dark as the page
       if (icon) ctx.drawImage(icon, ix + 1, y + 2, 16, 16);
     });
-    if (b.text) { ctx.fillStyle = b.out ? color : "#e6ebf2"; ctx.fillText(b.text, x + b.sign + (width < NARROW_PX ? 3 : 7) + 18 + 20 * ((b.icons || [1]).length - 1), y + 10.5); }
+    if (b.text) { ctx.fillStyle = b.out ? color : skin("text"); ctx.fillText(b.text, x + b.sign + (width < NARROW_PX ? 3 : 7) + 18 + 20 * ((b.icons || [1]).length - 1), y + 10.5); }
   }
   ctx.globalAlpha = 1;
   if (busy) scheduleCanvasDraw();
@@ -618,7 +622,7 @@ function drawBeltTop(ctx, e, belts, col, arrows) {
     ctx.translate(cx, cy);
     ctx.rotate(e.direction * Math.PI / 8);
   }
-  ctx.strokeStyle = col; ctx.fillStyle = "#0d1117"; ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.strokeStyle = col; ctx.fillStyle = skin("d-ink"); ctx.lineWidth = 2.2; ctx.lineCap = "round"; ctx.lineJoin = "round";
   if (splitter) {
     const w = Math.max(e.width * cell, e.height * cell) - 6;
     ctx.fillRect(-w / 2, -6, w, 12); ctx.strokeRect(-w / 2, -6, w, 12);
@@ -635,7 +639,7 @@ function drawBeltTop(ctx, e, belts, col, arrows) {
 // The belt the reader has clicked, bright from its first tile to the last one, while everything else steps back
 function drawPicked(ctx, minTx, maxTx, minTy, maxTy) {
   const { picked, tunnels, belts } = bpState, cell = BP_CELL, thin = px => Math.max(px, px / 6 / scale);
-  ctx.fillStyle = "rgba(13,18,25,.78)";
+  ctx.fillStyle = "rgba(18,16,14,.78)";
   ctx.fillRect(minTx * cell, minTy * cell, (maxTx - minTx) * cell, (maxTy - minTy) * cell);
   // Alone in the light, so back in the middle of its mouths: the room made for a neighbour in the same row is not needed
   const below = tunnels.filter(l => l.net === picked).map(l => ({...l, shift: 0, half: l.pipe ? 4.5 : 7}));
@@ -646,11 +650,11 @@ function drawPicked(ctx, minTx, maxTx, minTy, maxTy) {
   }
   drawTunnels(ctx, below, minTx, maxTx, minTy, maxTy);
   ctx.lineCap = "butt"; ctx.lineJoin = "round";
-  for (const [width, color] of [[27, "#e6ebf2"], [23, "#0d1117"], [20, picked.color]]) { ctx.lineWidth = thin(width); ctx.strokeStyle = color; ctx.stroke(picked.path); }
+  for (const [width, color] of [[27, skin("text")], [23, skin("d-ink")], [20, picked.color]]) { ctx.lineWidth = thin(width); ctx.strokeStyle = color; ctx.stroke(picked.path); }
   if (cell * scale < FAR_PX) return;
   for (const e of picked.parts) {
     if (e.x + e.width < minTx || e.x > maxTx || e.y + e.height < minTy || e.y > maxTy) continue;
-    drawBeltTop(ctx, e, belts, e.name.includes("transport-belt") ? "#0d1117" : "#e6ebf2", true);
+    drawBeltTop(ctx, e, belts, e.name.includes("transport-belt") ? skin("d-ink") : skin("text"), true);
   }
 }
 function beltAt(tx, ty) {
@@ -699,7 +703,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
 
   // Belts: dark edge first, then the body, so connected tiles merge into one ribbon without seams
   ctx.lineCap = "butt"; ctx.lineJoin = "round";
-  for (const [width, color] of [[24, "#05080c"], [20, "#1d2430"], [20, null]]) {
+  for (const [width, color] of [[24, skin("d-edge")], [20, skin("d-belt")], [20, null]]) {
     ctx.lineWidth = width;
     ctx.globalAlpha = color ? 1 : 0.42;
     for (const n of belts.list) { ctx.strokeStyle = color || n.color; ctx.stroke(n.path); }
@@ -794,7 +798,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     } else if (e.name === "pump") {
       // The pump lies along its flow: the picture on the first tile, an arrow on the last one
       const [dx, dy] = DIR_VEC[e.direction] || [1, 0], long = Math.max(rw, rh), side = Math.min(rw, rh);
-      ctx.fillStyle = "#1d2a3a"; ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = Math.max(1.2, 1.4 / Math.sqrt(scale));
+      ctx.fillStyle = "#262e36"; ctx.strokeStyle = "#60a5fa"; ctx.lineWidth = Math.max(1.2, 1.4 / Math.sqrt(scale));
       ctx.fillRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3); ctx.strokeRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3);
       const img = getCachedIcon("pump"), at = long > side * 1.2 ? long / 4 : 0;
       if (img) ctx.drawImage(img, cx - dx * at - side / 2 + 3, cy - dy * at - side / 2 + 3, side - 6, side - 6);
@@ -806,15 +810,15 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
       }
     } else {
       const colors = {
-        primary: ["#17253d", "#7aa2f7"],
-        beacon: ["#291d42", "#bb9af7"],
-        pole: ["#361a2e", "#f7768e"],
-        signpost: ["#142e2c", "#73daca"],
+        primary: ["#262a30", "#8aa9d6"],
+        beacon: ["#2b2338", "#bb9af7"],
+        pole: ["#36232b", "#f7768e"],
+        signpost: ["#1f2f2b", "#73daca"],
         chest: ["#2b2216", "#c9a36b"],  // the chests of a mall
-        requester: ["#13263f", "#5aa9ff"],  // and those filled by robots
+        requester: ["#22303f", "#5aa9ff"],  // and those filled by robots
       };
       const role = e.role === "requester" && !el("lkRequesters").checked ? "chest" : e.role;
-      const [fill, stroke] = colors[role] || ["#1c2128", "#6e7681"];
+      const [fill, stroke] = colors[role] || ["#2a2724", "#8b8276"];
       ctx.fillStyle = fill;
       ctx.fillRect(rx + 1.5, ry + 1.5, rw - 3, rh - 3);
       ctx.strokeStyle = stroke;
@@ -829,7 +833,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
         if (e.role === "primary" && e.recipe) {
           const rImg = getCachedIcon(e.recipe);
           const bSz = Math.min(rw, rh) * 0.50;
-          ctx.fillStyle = "rgba(11,15,20,0.86)";
+          ctx.fillStyle = "rgba(18,16,14,.86)";
           ctx.beginPath(); ctx.arc(cx, cy, bSz * 0.62, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = "#e0af68";
           ctx.lineWidth = 1.4;
@@ -840,7 +844,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     }
   }
   drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy);
-  if (v.variant_id === "own" && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
+  if ((v.variant_id === "own" || v.variant_id.startsWith("power-")) && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
 
   // 5. Power wire overlay
   if (el("ovPower").checked) {

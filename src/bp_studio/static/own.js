@@ -283,7 +283,7 @@ function drawOwn(ctx, v, px) {
   const b = v.box;
   if (b && (b[2] - b[0] < v.tile_width || b[3] - b[1] < v.tile_height)) {
     ctx.save();
-    ctx.strokeStyle = "#7aa2f7"; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
+    ctx.strokeStyle = skin("d-in"); ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
     ctx.strokeRect(b[0] * px, b[1] * px, (b[2] - b[0]) * px, (b[3] - b[1]) * px);
     ctx.restore();
   }
@@ -300,7 +300,7 @@ function drawOwn(ctx, v, px) {
     if (!e.port || !e.icon_name) continue;
     const names = [...new Set(e.icon_name.split("|").filter(Boolean))], r = px * .46;
     const x = (e.x + e.width / 2) * px, y = (e.y + e.height / 2) * px, wide = r * 2 * names.length;
-    ctx.fillStyle = "rgba(11,15,20,.92)"; ctx.strokeStyle = e.port === "in" ? "#7aa2f7" : "#9ece6a"; ctx.lineWidth = 2.5;
+    ctx.fillStyle = "rgba(18,16,14,.92)"; ctx.strokeStyle = e.port === "in" ? skin("d-in") : skin("ok"); ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.roundRect(x - wide / 2, y - r, wide, r * 2, r); ctx.fill(); ctx.stroke();
     names.forEach((n, i) => { const img = getCachedIcon(n); if (img) ctx.drawImage(img, x - wide / 2 + i * r * 2 + r * .25, y - r * .75, r * 1.5, r * 1.5); });
   }
@@ -326,8 +326,3 @@ function ownWords() {
   ownFace(); ownRender();
 }
 ownWords();
-
-// The first opening of the page starts with the choice of mode; later the page opens in the mode it was left in
-el("btnModeName").textContent = t("md_line");
-if (PREFS.mall && ["mall", "line", "own"].includes(PREFS.mall.mode)) pickMode(PREFS.mall.mode);
-else showModePick();

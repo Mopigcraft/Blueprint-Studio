@@ -93,6 +93,35 @@ def test_more_machines_are_not_tried_again_when_they_did_not_help(monkeypatch: p
     assert sim.variants[0].variant_id == "a 2 modules"
 
 
+def test_a_round_that_added_no_machine_does_not_end_the_tries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ammonia from its solution, 26.8/s of 30: 1.2 times three machines were still three, and the search gave up."""
+    from bp_studio.models import BlueprintVariant
+    from bp_studio.search_state import ContinuousSimJob, SimRequest
+    from bp_studio.sessions import StudioSessionManager
+
+    def made(rate: float) -> BlueprintVariant:
+        return BlueprintVariant(
+            variant_id="a", path_name="", path_tagline="", strategy_tag="", entities=[], tile_width=1, tile_height=1, occupied_tiles=1,
+            items_per_sec=30.0, power_mw=0.0, beacons_avg=0.0, max_belt_load_pct=0.0, redundant_poles_pruned=0, stages=[],
+            raw_inputs_per_sec={}, byproducts_per_sec={}, belt_loads=[], real_items_per_sec=rate,
+        )
+
+    cfg = StudioConfig(target_recipe="ammoniacal-solution-separation", target_items_per_sec=30.0, module_preset="midgame_tier2")
+    sim = ContinuousSimJob("t", SimRequest(config=cfg))
+    sim.variants = [made(26.79)]
+    counts: list[int] = []
+
+    def search(child: ContinuousSimJob) -> None:
+        counts.append(sum(s.machine_count for s in solve_production_dag(child.req.config).stages))
+        child.variants = [made(26.79 if counts[-1] == 3 else 35.0)]
+
+    manager = StudioSessionManager()
+    monkeypatch.setattr(manager, "_run_continuous_sim", search)
+    monkeypatch.setattr("bp_studio.judge.alone", lambda: False)
+    manager._more_machines(sim, cfg)
+    assert counts == [3, 4] and sim.variants[0].real_items_per_sec == 35.0
+
+
 def test_a_belt_filled_by_many_machines_is_planned_only_three_quarters_full() -> None:
     def modules(recipe: str, rate: float) -> int:
         return uncrowded(StudioConfig(target_recipe=recipe, target_items_per_sec=rate, module_preset="midgame_tier2"))

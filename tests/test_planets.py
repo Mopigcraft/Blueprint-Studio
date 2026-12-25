@@ -11,7 +11,7 @@ from bp_studio.catalog import RECIPES, get_fluidbox_ports, get_recipe, port_flui
 from bp_studio.flow import check_fluids
 from bp_studio.graph import drawing_extras, production_graph
 from bp_studio.models import BeaconStrategy, BlueprintVariant, Direction21, PlacedEntity, StudioConfig, SupplyChoices
-from bp_studio.oracle import game_notes, oracle_available, surface_for, verify_variants_in_factorio
+from bp_studio.oracle import game_notes, oracle_available, reaches_rate, surface_for, verify_variants_in_factorio
 from bp_studio.planner import (
     HOME_OF, ONLY_FROM, PLANETS, inspect_recipe_supply, on_one_planet, planet_conflict, planet_note, planets_for, settled,
     solve_production_dag,
@@ -90,7 +90,7 @@ def test_molten_bus_differs_from_the_raw_planet_only_by_the_lava(recipe: str) ->
     assert molten_made == {r for r in raw_made if "from-lava" not in r}
 
 
-@pytest.mark.parametrize("preset", ["vulcanus_raw_planet", "vulcanus_molten_bus", "nauvis_main_bus"])
+@pytest.mark.parametrize("preset", ["vulcanus_raw_planet", "vulcanus_molten_bus", "nauvis_molten_bus", "nauvis_main_bus"])
 def test_every_factory_can_stand_on_one_planet(preset: str) -> None:
     """A fusion reactor (Aquilo) made its water from acid (Vulcanus): the game refused the recipe and it made 0/s."""
     from draftsman.data import recipes
@@ -200,7 +200,7 @@ def test_every_language_has_the_words_of_the_warning(path: Path) -> None:
     assert all(f"{planet}: " in line for planet in PLANETS)
 
 
-SOURCES = ["nauvis_main_bus", "vulcanus_raw_planet", "vulcanus_molten_bus", "nauvis_raw_ores", "exact", "direct_only"]
+SOURCES = ["nauvis_main_bus", "nauvis_molten_bus", "vulcanus_raw_planet", "vulcanus_molten_bus", "nauvis_raw_ores", "exact", "direct_only"]
 
 
 def _bound_recipes() -> list[str]:
@@ -253,3 +253,70 @@ def test_water_of_chosen_inputs_only_comes_from_outside() -> None:
     # nor from acid that would be made of the product just to get the water
     sulfur = inspect_recipe_supply("sulfur", SupplyChoices(planet_preset="exact"))
     assert "water" in sulfur["preview_external_inputs"] and "acid-neutralisation" not in sulfur["preview_stages"]
+
+
+# -- molten metal away from Vulcanus (1.4.2) --
+MELT = {"iron_source": "melt_ore", "copper_source": "melt_ore"}
+
+
+@pytest.mark.parametrize("more", [{}, MELT], ids=["pipes", "ore"])
+@pytest.mark.parametrize("recipe", ["electronic-circuit", "low-density-structure", "chemical-science-pack", "processing-unit", "steel-plate", "artillery-shell"])
+def test_the_molten_bus_of_nauvis_casts_without_vulcanus(recipe: str, more: dict[str, str]) -> None:
+    supply = SupplyChoices(planet_preset="nauvis_molten_bus", **more)
+    p = inspect_recipe_supply(recipe, supply)
+    made, brought = p["preview_stages"], set(p["preview_external_inputs"])
+    assert any(r.startswith("casting-") for r in made)
+    assert not {"acid-neutralisation", "steam-condensation", "simple-coal-liquefaction"} & set(made) and not any("from-lava" in r for r in made)
+    assert "lava" not in brought and "nauvis" in planets_for(made)
+    assert p["planet_conflict"] is None and (p["planet_note"] is None or p["planet_note"]["here"])
+    if more:
+        assert "calcite" in brought and brought & {"iron-ore", "copper-ore"} and not brought & {"molten-iron", "molten-copper"}
+        assert {"iron-ore-melting", "copper-ore-melting"} & set(made)
+    else:
+        assert brought & {"molten-iron", "molten-copper"} and not any("melting" in r for r in made)
+
+
+def test_water_and_oil_of_the_molten_bus_are_the_usual_ones() -> None:
+    p = inspect_recipe_supply("sulfur", SupplyChoices(planet_preset="nauvis_molten_bus"))
+    assert p["preview_stages"] == ["sulfur"] and set(p["preview_external_inputs"]) == {"water", "petroleum-gas"}
+
+
+def test_melting_ore_works_with_every_set_of_sources() -> None:
+    for preset in ("nauvis_main_bus", "nauvis_molten_bus", "nauvis_raw_ores"):
+        made = inspect_recipe_supply("iron-gear-wheel", SupplyChoices(planet_preset=preset, iron_source="melt_ore"))["preview_stages"]
+        assert made == ["iron-ore-melting", "casting-iron-gear-wheel"], preset
+    lava = inspect_recipe_supply("iron-gear-wheel", SupplyChoices(planet_preset="nauvis_main_bus", iron_source="lava"))["preview_stages"]
+    assert lava == ["molten-iron-from-lava", "casting-iron-gear-wheel"]
+
+
+def test_the_bus_of_vulcanus_offers_the_one_that_works_elsewhere() -> None:
+    note = planet_note("processing-unit", SupplyChoices(planet_preset="vulcanus_molten_bus"))
+    assert note and note["here"] and note["preset"] == "nauvis_molten_bus"  # only its water and oil keep it on Vulcanus
+    tied = planet_note("metallurgic-science-pack", SupplyChoices(planet_preset="vulcanus_molten_bus"))
+    assert tied and tied["here"] and tied["preset"] is None  # the product itself is of Vulcanus
+
+
+@pytest.mark.game
+@pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
+@pytest.mark.parametrize("recipe,rate,more", [("iron-gear-wheel", 10.0, {}), ("iron-gear-wheel", 10.0, MELT), ("electronic-circuit", 5.0, {})],
+                         ids=["pipes", "ore", "circuits"])
+def test_casting_on_nauvis_in_factorio(recipe: str, rate: float, more: dict[str, str], tmp_path: Path) -> None:
+    import time
+
+    from bp_studio.search_state import SimRequest
+    from bp_studio.sessions import StudioSessionManager
+
+    cfg = StudioConfig(target_recipe=recipe, target_items_per_sec=rate, supply=SupplyChoices(planet_preset="nauvis_molten_bus", **more))
+    manager = StudioSessionManager()
+    sim = manager.get_sim(manager.start_simulation(SimRequest(config=cfg, max_time_sec=20, save_result=False, warm_start=False, cells_dir=str(tmp_path))))
+    assert sim is not None
+    end = time.monotonic() + 240
+    while sim.status in ("running", "verifying") and time.monotonic() < end:
+        time.sleep(0.5)
+    assert sim.status == "converged", (sim.status, sim.error)
+    best = sim.variants[0]
+    print(f"  [molten bus, Nauvis] {recipe}: planned {best.items_per_sec:.2f}/s, measured {best.real_items_per_sec}/s, {best.tile_width}x{best.tile_height}, "
+          f"{sorted({e.recipe for e in best.entities if e.recipe})}")
+    assert any((e.recipe or "").startswith("casting-") for e in best.entities)
+    assert surface_for(best) == [] or all(PLANETS["nauvis"].get(c["property"]) == c["value"] for c in surface_for(best))
+    assert reaches_rate(best.real_items_per_sec or 0.0, rate)

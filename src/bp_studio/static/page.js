@@ -78,6 +78,7 @@ systemCalm.addEventListener("change", showMotion);
 function openDlg(id) {
   const d = el(id), from = document.activeElement && document.activeElement.getBoundingClientRect();
   d.showModal();
+  for (const part of d.querySelectorAll(".dlg-body")) part.scrollTop = 0;  // every window starts with its heading
   if (from && from.width) {
     // Layout size, not the scaled one that the opening animation shows
     const left = (innerWidth - d.offsetWidth) / 2, top = (innerHeight - d.offsetHeight) / 2;

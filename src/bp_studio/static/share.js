@@ -11,7 +11,7 @@ const LINK_PICKS = {
   tile: "selTile", layout: "selModules", planet: "selPlanetPreset", iron: "selIron", copper: "selCopper", water: "selWater",
   oil: "selOil", plastic: "selPlastic", limit: "selLimit", patience: "selPatience",
 };
-const LINK_TICKS = {weaving: "chkWeaving", panels: "chkSignposts", long: "chkLong", book: "chkBook"};
+const LINK_TICKS = {weaving: "chkWeaving", panels: "chkSignposts", lamps: "chkLamps", roboports: "chkRoboports", long: "chkLong", book: "chkBook"};
 const LINK_LISTS = {speed: "products", outside: "items"};  // name -> which known names it may hold
 
 // The text after "#": the version first and "end" last, so that a cut off address is seen as one

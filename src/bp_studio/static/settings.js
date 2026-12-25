@@ -3,7 +3,7 @@
 const SOURCES = ["selIron", "selCopper", "selWater", "selOil", "selPlastic"];
 // name in the file -> field of the page
 const FIELDS = {
-  modules: "selModules", panels: "chkSignposts", lamps: "chkLamps", weaving: "chkWeaving", long_shapes: "chkLong", auto_test: "chkAutoOracle", auto_save: "chkAutoSave", patience: "selPatience", limit: "selLimit", book: "chkBook",
+  modules: "selModules", panels: "chkSignposts", lamps: "chkLamps", roboports: "chkRoboports", weaving: "chkWeaving", long_shapes: "chkLong", auto_test: "chkAutoOracle", auto_save: "chkAutoSave", patience: "selPatience", limit: "selLimit", book: "chkBook",
   sound: "chkSound", notify: "chkNotify", tab_title: "chkTitle", ask_leave: "chkLeave", motion: "selMotion", wheel: "rngWheel", wheel_flip: "chkWheelFlip", auto_fit: "chkAutoFit", saves_sort: "selSaveSort", only_unlocked: "chkUnlocked", remember: "chkRemember",
 };
 const valueOf = id => el(id).type === "checkbox" ? el(id).checked : el(id).value;
@@ -56,6 +56,7 @@ const prefsNow = () => ({
   look: Object.fromEntries(LOOK.map(id => [id, valueOf(id)])),
   mall: typeof mallPrefs === "function" ? mallPrefs() : PREFS.mall,
   own: typeof ownPrefs === "function" ? ownPrefs() : PREFS.own,
+  power: typeof powerPrefs === "function" ? powerPrefs() : PREFS.power,
   save_blocks: savedBlocks,
   welcome: PREFS.welcome || undefined, ask: PREFS.welcome ? undefined : PREFS.ask,
   have: PREFS.have, have_rate: PREFS.have_rate, panels_taken: panelsTaken || undefined,

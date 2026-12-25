@@ -46,7 +46,7 @@ function drawGeekChart(sim) {
   if (waiting) {  // hairlines of an empty chart; with results they follow the scale below
     for (let i = 0; i <= 3; i++) {
       const gy = padT + (ch * i) / 3;
-      svg.appendChild(svgEl("line", {x1: padL, y1: gy, x2: W - padR, y2: gy, stroke: i === 3 ? "#344255" : "#283342", "stroke-width": 1}));
+      svg.appendChild(svgEl("line", {x1: padL, y1: gy, x2: W - padR, y2: gy, stroke: i === 3 ? skin("line-strong") : skin("line"), "stroke-width": 1}));
     }
   }
 
@@ -57,13 +57,13 @@ function drawGeekChart(sim) {
 
   el("chartScan").classList.toggle("hidden", !waiting || !isRunning);
   if (waiting) {
-    const t0Lbl = svgEl("text", {x: padL, y: H - 5, fill: "#a3b0c2", "font-size": 12, "text-anchor": "start"});
+    const t0Lbl = svgEl("text", {x: padL, y: H - 5, fill: skin("muted"), "font-size": 12, "text-anchor": "start"});
     t0Lbl.textContent = "0.0s";
     svg.appendChild(t0Lbl);
-    const t1Lbl = svgEl("text", {x: W - padR, y: H - 5, fill: "#a3b0c2", "font-size": 12, "text-anchor": "end"});
+    const t1Lbl = svgEl("text", {x: W - padR, y: H - 5, fill: skin("muted"), "font-size": 12, "text-anchor": "end"});
     t1Lbl.textContent = `${liveNowT.toFixed(1)}s`;
     svg.appendChild(t1Lbl);
-    const txt = svgEl("text", {x: W / 2, y: H / 2 + 4, fill: "#a3b0c2", "font-size": 14, "text-anchor": "middle"});
+    const txt = svgEl("text", {x: W / 2, y: H / 2 + 4, fill: skin("muted"), "font-size": 14, "text-anchor": "middle"});
     txt.textContent = isRunning ? `${t("scanning")}, ${liveNowT.toFixed(0)} s` : "";
     svg.appendChild(txt);
     el("chartTip").style.display = "none";
@@ -116,15 +116,15 @@ function drawGeekChart(sim) {
   // 1. Hairlines of the scale
   for (let a = minA; a <= maxA + step / 2; a += step) {
     const gy = py(a);
-    svg.append(svgEl("line", {x1: padL, y1: gy, x2: W - padR, y2: gy, stroke: a === minA ? "#344255" : "#283342", "stroke-width": 1}));
+    svg.append(svgEl("line", {x1: padL, y1: gy, x2: W - padR, y2: gy, stroke: a === minA ? skin("line-strong") : skin("line"), "stroke-width": 1}));
   }
   const marks = svgEl("g", {});  // points are not cut by the edge of the chart
   svg.append(defs, plot);
 
   // 2. The scale: tiles on the left, time below
-  for (let a = minA; a <= maxA + step / 2; a += step) addTxt(padL - 8, py(a) + 4, fmtNum(a), "#a3b0c2", "end");
-  addTxt(padL, H - 6, `${fmtNum(tStart, 0)} s`, "#a3b0c2");
-  addTxt(padL + cw, H - 6, `${fmtNum(tEnd, 0)} s`, "#a3b0c2", "end");
+  for (let a = minA; a <= maxA + step / 2; a += step) addTxt(padL - 8, py(a) + 4, fmtNum(a), skin("muted"), "end");
+  addTxt(padL, H - 6, `${fmtNum(tStart, 0)} s`, skin("muted"));
+  addTxt(padL + cw, H - 6, `${fmtNum(tEnd, 0)} s`, skin("muted"), "end");
 
   // 3. Area of the smallest sketch: blue until a test in the game says more
   let d = "";
@@ -132,41 +132,41 @@ function drawGeekChart(sim) {
   // the line runs on to now, or after the search to its last test in the game
   const last = vis[vis.length - 1], tipX = px(isRunning && chartPanEnd === null ? Math.max(last.t, liveNowT) : Math.min(tEnd, Math.max(last.t, lastHistT))), tipY = py(last.area);
   d += ` H ${tipX.toFixed(1)}`;
-  plot.append(svgEl("path", {d: `${d} V ${padT + ch} H ${px(vis[0].t).toFixed(1)} Z`, fill: "#6db0ff", opacity: 0.08}));
-  plot.append(svgEl("path", {d, fill: "none", stroke: "#6db0ff", "stroke-width": 2.2, "stroke-linejoin": "round"}));
+  plot.append(svgEl("path", {d: `${d} V ${padT + ch} H ${px(vis[0].t).toFixed(1)} Z`, fill: skin("chart"), opacity: 0.08}));
+  plot.append(svgEl("path", {d, fill: "none", stroke: skin("chart"), "stroke-width": 2.2, "stroke-linejoin": "round"}));
 
   // 4. Every jump is a dot; what made it is told under the pointer
   const jumps = vis.slice(1).map((p, i) => ({p, from: vis[i].area, diff: p.area - vis[i].area})).filter(j => j.diff && j.p.t >= tStart);
-  for (const j of jumps) marks.append(svgEl("circle", {cx: px(j.p.t), cy: py(j.p.area), r: 3.6, fill: j.diff < 0 ? "#6db0ff" : "#f0b866", stroke: "#0d1117", "stroke-width": 1.4}));
+  for (const j of jumps) marks.append(svgEl("circle", {cx: px(j.p.t), cy: py(j.p.area), r: 3.6, fill: j.diff < 0 ? skin("chart") : skin("warn"), stroke: skin("d-ink"), "stroke-width": 1.4}));
   // Every layout measured in Factorio: a tick when it made its rate, a cross when it made too little
   for (const x of tests) {
     const g = svgEl("g", {transform: `translate(${px(x.t).toFixed(1)} ${py(x.area).toFixed(1)})`});
-    g.append(svgEl("circle", {r: 7.5, fill: x.ok ? "#7fd19b" : "#f0b866", stroke: "#0d1117", "stroke-width": 1.6}),
-      svgEl("path", {d: x.ok ? "M-3.4 0.2l2.3 2.4 4.5-5" : "M-2.8-2.8l5.6 5.6M2.8-2.8l-5.6 5.6", fill: "none", stroke: "#0c1a2b", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round"}));
+    g.append(svgEl("circle", {r: 7.5, fill: x.ok ? skin("ok") : skin("warn"), stroke: skin("d-ink"), "stroke-width": 1.6}),
+      svgEl("path", {d: x.ok ? "M-3.4 0.2l2.3 2.4 4.5-5" : "M-2.8-2.8l5.6 5.6M2.8-2.8l-5.6 5.6", fill: "none", stroke: skin("d-ink"), "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round"}));
     marks.append(g);
   }
   // A jump up says why: the smallest sketch made too little in the game, so a bigger layout that works took its place
   const up = jumps.filter(j => j.diff > 0).pop();
   if (up) {
     const ux = px(up.p.t), uy = py(up.p.area), fy = py(up.from);
-    marks.append(svgEl("line", {x1: ux, y1: fy, x2: ux, y2: uy, stroke: "#f0b866", "stroke-width": 1.4, "stroke-dasharray": "3 3"}));
+    marks.append(svgEl("line", {x1: ux, y1: fy, x2: ux, y2: uy, stroke: skin("warn"), "stroke-width": 1.4, "stroke-dasharray": "3 3"}));
     const txt = t(up.p.step === "test" ? simKey("c_up_test") : "c_up");
     const right = ux + txt.length * 6.4 + 16 < W - padR;
-    const lbl = svgEl("text", {x: right ? ux + 9 : ux - 9, y: Math.max(padT + 12, uy - 8), fill: "#f0b866", "font-size": 12, "text-anchor": right ? "start" : "end"});
+    const lbl = svgEl("text", {x: right ? ux + 9 : ux - 9, y: Math.max(padT + 12, uy - 8), fill: skin("warn"), "font-size": 12, "text-anchor": right ? "start" : "end"});
     lbl.textContent = `${txt} (+${fmtNum(up.diff)})`;
     marks.append(lbl);
   }
-  if (isRunning) marks.append(svgEl("circle", {cx: tipX, cy: tipY, r: 5 + 2 * Math.sin(performance.now() / 220), fill: "#6db0ff", opacity: 0.25}));
-  marks.append(svgEl("circle", {cx: tipX, cy: tipY, r: 4, fill: "#e6ebf2", stroke: "#0d1117", "stroke-width": 1.4}));
+  if (isRunning) marks.append(svgEl("circle", {cx: tipX, cy: tipY, r: 5 + 2 * Math.sin(performance.now() / 220), fill: skin("chart"), opacity: 0.25}));
+  marks.append(svgEl("circle", {cx: tipX, cy: tipY, r: 4, fill: skin("text"), stroke: skin("d-ink"), "stroke-width": 1.4}));
   // The end of the search: what won, and whether the game has confirmed it
   const top = !isRunning && sim.status !== "verifying" && sim.variants && sim.variants[0];
   if (top && chartPanEnd === null) {
     const short = shortOf(sim, top), sim_rate = simRate(top), bySimulator = sim_rate != null && !short;
     const proven = !!measured(sim, top)?.game && !short;
     const below = tipY + 22 < padT + ch - 2;  // under the end of the line, where the jumps above it do not reach
-    const lbl = svgEl("text", {x: tipX - 10, y: below ? tipY + 22 : Math.max(padT + 12, tipY - 12), fill: proven ? "#7fd19b" : "#e6ebf2", "font-size": 12.5, "font-weight": 600, "text-anchor": "end"});
-    if (bySimulator) lbl.setAttribute("fill", "#9fd0ff");
-    if (short) lbl.setAttribute("fill", short === "none" ? "#ff8a80" : "#f0b866");
+    const lbl = svgEl("text", {x: tipX - 10, y: below ? tipY + 22 : Math.max(padT + 12, tipY - 12), fill: proven ? skin("ok") : skin("text"), "font-size": 12.5, "font-weight": 600, "text-anchor": "end"});
+    if (bySimulator) lbl.setAttribute("fill", skin("info"));
+    if (short) lbl.setAttribute("fill", short === "none" ? skin("danger") : skin("warn"));
     lbl.textContent = fill(t(short ? `c_result_${short}` : proven ? "c_result_ok" : bySimulator ? "c_result_sim" : "c_result"), {a: fieldsOf(top.area)});
     marks.append(lbl);
   }
@@ -175,8 +175,8 @@ function drawGeekChart(sim) {
   // 5. The pointer: a line through the whole chart and what was true at that moment
   const tip = el("chartTip"), mark = (t, color) => plot.append(svgEl("line", {x1: px(t), y1: padT, x2: px(t), y2: padT + ch, stroke: color, "stroke-width": 1.2}));
   if (activeSnap && activeSnap.t >= tStart) {
-    mark(activeSnap.t, "#f0b866");
-    plot.append(svgEl("circle", {cx: px(activeSnap.t), cy: py(activeSnap.layout.area), r: 5, fill: "#f0b866", stroke: "#0d1117", "stroke-width": 1.5}));
+    mark(activeSnap.t, skin("warn"));
+    plot.append(svgEl("circle", {cx: px(activeSnap.t), cy: py(activeSnap.layout.area), r: 5, fill: skin("warn"), stroke: skin("d-ink"), "stroke-width": 1.5}));
   }
   const at = chartHoverT === null ? -1 : allHist.findLastIndex(p => p.t <= chartHoverT && p.area > 0);
   if (at >= 0 && chartHoverT >= tStart && chartHoverT <= tEnd) {
@@ -184,8 +184,8 @@ function drawGeekChart(sim) {
     // Speed over the last few seconds before the pointer
     const from = allHist.findLast(q => q.t <= p.t - 2) || allHist[0], speed = p.t > from.t ? (p.evals - from.evals) / (p.t - from.t) : 0;
     const by = allHist.slice(first + 1, at + 1).find(q => q.by), who = by ? t(`t_${by.by}`) : p.step ? t(p.step === "test" ? simKey("r_test") : `r_${p.step}`) : "";
-    mark(chartHoverT, "#a3b0c2");
-    plot.append(svgEl("circle", {cx: px(chartHoverT), cy: py(p.area), r: 4.5, fill: "#e6ebf2", stroke: "#0d1117", "stroke-width": 1.5}));
+    mark(chartHoverT, skin("muted"));
+    plot.append(svgEl("circle", {cx: px(chartHoverT), cy: py(p.area), r: 4.5, fill: skin("text"), stroke: skin("d-ink"), "stroke-width": 1.5}));
     const tries = p.evals ? `\n${fmtCount(p.evals)} ${t("c_tries")}${speed > 0 ? `, ${fmtCount(speed)} ${t("c_tries")}/s` : ""}` : "";
     const near = (sim.tests || []).filter(x => Math.abs(x.t - chartHoverT) <= tSpan * 0.015);
     const tested = near.map(x => `\n${fill(t(simKey(x.ok ? "c_test_ok" : "c_test_bad")), {a: fieldsOf(x.area), r: fmtNum(x.real, 2), g: fmtNum(x.goal, 2)})}`).join("");

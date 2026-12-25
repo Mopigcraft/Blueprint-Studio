@@ -18,7 +18,7 @@ function renderTips() {
       b.type = "button"; b.role = "tab"; b.textContent = t(`tip_${id}_t`);
       b.setAttribute("aria-selected", String(id === tipShown));
       b.tabIndex = id === tipShown ? 0 : -1;
-      b.onclick = () => { tipShown = id; renderTips(); };
+      b.onclick = () => { tipShown = id; renderTips(); toTip(); };
       return b;
     })];
   }));
@@ -27,6 +27,12 @@ function renderTips() {
   const h = document.createElement("h3"); h.textContent = title;
   art.replaceChildren(h, ...body.map(line => { const p = document.createElement("p"); p.textContent = line; return p; }));
   art.style.animation = "none"; void art.offsetWidth; art.style.animation = "";  // the new tip slides in
+}
+
+// On a phone the text lies below the whole list: go down to it, or a click seems to do nothing
+function toTip() {
+  const art = el("tipsShown"), room = art.closest(".dlg-body").getBoundingClientRect();
+  if (art.getBoundingClientRect().top > room.bottom - 80) art.scrollIntoView({behavior: calmMotion.matches ? "auto" : "smooth", block: "start"});
 }
 
 function openTips(id) {

@@ -23,6 +23,7 @@ from bp_studio.balance import summary
 from bp_studio.modules import choose_copies, module_config, on_side_walls, pull, stack, tidied
 from bp_studio import judge, smelting
 from bp_studio.lamps import add_lamps
+from bp_studio.roboports import has_roboports, with_extras
 from bp_studio.loops import is_loop
 from bp_studio.refinery import is_refinery_recipe
 from bp_studio.oracle import oracle_available, reaches_rate, game_notes, ticks_for_rate, verify_variants_in_factorio
@@ -457,6 +458,9 @@ class StudioSessionManager(ModuleSearch, Joining):
                     self._best_before[fp] = winner
                     _keep_last(self._best_before)
 
+            if (whole.add_roboports or whole.add_lamps) and not sim.stop_requested:
+                self._add_extras(sim, whole, walls)
+
             # Without the game the simulator checks every finished layout, also the ones that fell off the short list
             if judge.alone() and sim.variants and not sim.stop_requested:
                 self._check_in_simulator(sim, whole, walls)
@@ -583,13 +587,43 @@ class StudioSessionManager(ModuleSearch, Joining):
     @staticmethod
     def _described(sim: ContinuousSimJob, v: BlueprintVariant, whole: StudioConfig) -> BlueprintVariant:
         """Scored and audited as it is: pulling it together would break the shape that lets rows stand under each other."""
-        if whole.add_lamps:
-            v = add_lamps(v)
+        v = with_extras(v, whole)
         v = remember(sim, v, v, v)
         score_variant(v, sim.req.objective, whole.target_items_per_sec)
         v.audit = audit_variant(v, whole)
         v.ai_diagnosis = _diagnose_variant(v)
         return v
+
+    @staticmethod
+    def _add_extras(sim: ContinuousSimJob, whole: StudioConfig, walls: dict[str, BlueprintVariant]) -> None:
+        """Roboports and lamps for the layouts that are left, before the last test: what got roboports is measured again."""
+        done: dict[str, BlueprintVariant] = {}
+
+        def extra(v: BlueprintVariant) -> BlueprintVariant:
+            if v.variant_id not in done:
+                new = with_extras(v, whole)
+                if new is not v:
+                    score_variant(new, sim.req.objective, whole.target_items_per_sec)
+                    new.audit, new.ai_diagnosis = audit_variant(new, whole), _diagnose_variant(new)
+                done[v.variant_id] = new
+            return done[v.variant_id]
+
+        with sim.lock:
+            shown = list(sim.variants)
+        # The game tests four at a time; without the game the simulator checks all of them
+        new = [extra(v) for v in (shown if judge.alone() or not whole.add_roboports else shown[:4])]
+        for k in walls:
+            walls[k] = extra(walls[k])
+        if whole.add_roboports and new:
+            got = [v for v in new if has_roboports(v)]
+            if sim.req.modules == "repeat":
+                sim.log("Roboports: the piece to be repeated is made without them.")
+            sim.log(f"Roboports: {sum(e.name == 'roboport' for e in new[0].entities)} in the best layout, {new[0].tile_width}x{new[0].tile_height}."
+                    if got else "Roboports: no place for them was found that a pole can power.")
+            new.sort(key=lambda v: (not has_roboports(v), v.score))
+        with sim.lock:
+            sim.variants = new
+            sim.version += 1
 
     def _run_refinery(self, sim: ContinuousSimJob, whole: StudioConfig, walls: dict[str, BlueprintVariant], finished: Callable[..., BlueprintVariant]) -> None:
         """3-product oil refinery (`refinery.py`): dedicated row generator with 2 fluid inputs and 3 fluid outputs."""

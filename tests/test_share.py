@@ -56,7 +56,7 @@ console.log(JSON.stringify({
 def test_every_setting_of_a_search_has_its_place_in_a_link() -> None:
     page, share = _read("index.html"), _part("share.js", "a link to the settings")
     for field in ("selModulePreset", "selBelt", "selInserter", "selPole", "selQuality", "selTile", "selModules", "selLimit",
-                  "selPatience", "chkWeaving", "chkSignposts", "chkLong", "chkBook"):
+                  "selPatience", "chkWeaving", "chkSignposts", "chkLong", "chkBook", "chkLamps", "chkRoboports"):
         assert f'"{field}"' in share and f'id="{field}"' in page, field
 
 

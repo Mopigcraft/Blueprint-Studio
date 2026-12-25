@@ -20,7 +20,7 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import chunking, mall, own, own_job, own_more, simulator, smelting, tech_filter
+from bp_studio import chunking, mall, own, own_job, own_more, power_plants, simulator, smelting, tech_filter
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.exporter import export_blueprint_string
@@ -70,7 +70,7 @@ FACTORY_ARGS: dict[str, Any] = {
     "rate_per_sec": _s("number", "Wanted output of the whole factory, items (or fluid units) per second. A yellow belt carries 15/s.",
                        minimum=0.0001, maximum=240),
     "supply": _s("string", "What comes into the factory ready-made. nauvis_main_bus (default): plates, plastic and fluids; "
-                 "nauvis_raw_ores: ores; direct_only: only the direct ingredients of the recipe; exact: only external_items; "
+                 "nauvis_molten_bus: molten iron and copper in pipes, cast in foundries, on any planet; nauvis_raw_ores: ores; direct_only: only the direct ingredients of the recipe; exact: only external_items; "
                  "the vulcanus_* values: Vulcanus sources.", enum=_choices(SupplyChoices, "planet_preset")),
     "external_items": _s("array", "Items or fluids that arrive from outside and are not crafted on site (with supply=exact: the full list).",
                          items={"type": "string", "maxLength": 80}, maxItems=30),
@@ -96,6 +96,11 @@ FACTORY_ARGS: dict[str, Any] = {
                           enum=[b.value for b in BeaconStrategy]),
     "allow_belt_weaving": _s("boolean", "Default true: underground belts of two speeds may share one row (saves space, needs both kinds)."),
     "allow_long_inserters": _s("boolean", "Default true: long-handed inserters may be used. Without them some compact shapes are not possible."),
+    "iron_source": _s("string", "Where iron comes from, when not as `supply` says. molten: molten iron in a pipe, cast in foundries (any planet); "
+                      "melt_ore: ore and calcite melted on site (any planet); lava: Vulcanus only; ores: smelted on site.", enum=_choices(SupplyChoices, "iron_source")),
+    "copper_source": _s("string", "The same for copper.", enum=_choices(SupplyChoices, "copper_source")),
+    "add_roboports": _s("boolean", "Default false. true: roboports with power, joined into one network over the whole layout; it may grow by a strip of 4 tiles."),
+    "add_lamps": _s("boolean", "Default false. true: small lamps on free tiles that have power."),
 }
 MAX_ENTITIES = _s("integer", "The most entities your way of building places at once (bridges to the game often allow 300). A bigger layout also comes "
                   "as `chunks`: pieces with their offset, to be built one after another.", minimum=50, maximum=5000)
@@ -209,10 +214,12 @@ def _config(args: dict[str, Any], threads: int) -> tuple[StudioConfig, tech_filt
     machines = {**gear.pop("machines", {}), **args.get("machines", {})}
     if {"belt", "inserter"} & set(args) and known is not None and known.stage:
         gear.pop("research", None)  # better gear than usual for the stage: its own bonuses (`catalog.research_of`)
-    supply = SupplyChoices(external_items=args.get("external_items", []), **({"planet_preset": args["supply"]} if "supply" in args else {}))
+    supply = SupplyChoices(external_items=args.get("external_items", []), **({"planet_preset": args["supply"]} if "supply" in args else {}),
+                           **{k: args[k] for k in ("iron_source", "copper_source") if k in args})
     asked = {field: args[name] for name, field in (
         ("modules", "module_preset"), ("belt", "belt_tier"), ("inserter", "inserter_tier"), ("pole", "pole_type"), ("quality", "quality"),
         ("beacon_strategy", "beacon_strategy"), ("allow_belt_weaving", "allow_belt_weaving"), ("allow_long_inserters", "allow_long_inserters"),
+        ("add_roboports", "add_roboports"), ("add_lamps", "add_lamps"),
     ) if name in args}
     cfg = StudioConfig(target_recipe=args["recipe"], target_items_per_sec=args["rate_per_sec"], supply=supply,
                        machines=MachinePreferences(**machines), cpu_workers=threads, **{**gear, **asked})
@@ -497,6 +504,36 @@ class Studio:
             **({} if game else {"checked_by": "simulator only"}),
             **({"gear": _gear(cfg)} if known is not None or "tech_stage" in args else {}),
         }
+
+    def design_power_plant(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+        kind = args["kind"]
+        try:
+            p = power_plants.build_plant(kind, args["megawatts"], args.get("fuel", "coal"), args.get("roboports", False))
+        except power_plants.PlantError as exc:
+            raise ToolError(str(exc)) from exc
+        out = {
+            "kind": kind, "planned_mw": p.planned_mw, "width": p.variant.tile_width, "height": p.variant.tile_height,
+            "entities_total": len(p.variant.entities), "materials": dict(sorted(p.counts.items(), key=lambda c: -c[1])),
+            "inputs_per_sec": p.supplies(),
+            "ports": [{"item": q["name"], "way": q["way"], "x": q["x"], "y": q["y"], **({"per_sec": q["per_sec"]} if q["per_sec"] else {})} for q in p.ports[:60]],
+            "first_start": [power_plants.start_text(n, a) for n, a in p.first_start.items()],
+            "blueprint": power_plants.blueprint_of(p), "rate_source": "calculation",
+        }
+        if kind == "solar":
+            out["note"] = "Average over day and night on Nauvis; other planets have other sunlight."
+        if args.get("verify_in_game", False):
+            if not oracle_available():
+                raise ToolError("verify_in_game: Factorio is not installed here.")
+            from bp_studio.power_test import measure_plants
+
+            report = measure_plants([p], stop=cancelled.is_set)
+            if not report["ok"]:
+                raise ToolError(f"The game could not measure it: {report['error'][-300:]}")
+            r = report["results"][0]
+            out |= {"rate_source": "game", "measured_mw": r["real_mw"], "passed": r["passed"]}
+        if most := args.get("max_entities"):
+            out |= _chunks(out["blueprint"], most)
+        return out
 
     def design_mall(self, args: dict[str, Any], _: threading.Event) -> dict[str, Any]:
         wanted = list(args.get("products", []))
@@ -951,6 +988,17 @@ TOOLS = [
                    "fill_minutes": _s("number", "How fast an empty mall should fill its chests, minutes (default 10). Shorter needs more belts.", minimum=1, maximum=120),
                    "search_sec": _s("integer", "How long to look for a narrower layout (default 15).", minimum=0, maximum=60),
                    "max_entities": MAX_ENTITIES}), False),
+    _tool("design_power_plant", "Design a power plant",
+          "A whole power plant that gives at least the wanted megawatts, at once: steam (boilers and steam engines), solar (panels and "
+          "accumulators), nuclear or fusion (Space Age). The answer has the blueprint string, the materials, what has to come in and where, and "
+          "what the first start needs. planned_mw is what is left for the factory. With verify_in_game the real Factorio runs it under full load (about 15 s).",
+          _object({"kind": _s("string", "steam: early game; solar; nuclear: from 40 MW up sensible; fusion: Space Age.", enum=list(power_plants.KINDS)),
+                   "megawatts": _s("number", "Power the factory needs. " + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in power_plants.LIMITS.items()) + ".",
+                                   minimum=1, maximum=5000),
+                   "fuel": _s("string", "steam only (default coal).", enum=list(power_plants.FUEL_MJ)),
+                   "roboports": _BOOL("solar only: roboports among the panels."),
+                   "verify_in_game": _BOOL("Default false: also measure it in the real Factorio."),
+                   "max_entities": MAX_ENTITIES}, ("kind", "megawatts")), True),
     _tool("design_status", "Status of a job",
           "Progress and result of a job of design_blueprint, design_mall, improve_blueprint or check_blueprint. rate_source says whether a rate "
           "was measured in the real game ('game') or only by the built-in simulator ('simulator'): tell the player which one. "

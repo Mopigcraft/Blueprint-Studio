@@ -116,7 +116,7 @@ def powered(v: BlueprintVariant) -> bool:
     if not poles:
         return False
     for e in v.entities:
-        if e.name in BURNERS or not (e.recipe or e.name.endswith("inserter") or e.name == "beacon" or e.condition):
+        if e.name in BURNERS or not (e.recipe or e.name.endswith("inserter") or e.name in ("beacon", "roboport") or e.condition):
             continue
         x, y = e.x + e.width / 2, e.y + e.height / 2
         if not any(abs(x - px) < (p.supply_area_size + e.width) / 2 and abs(y - py) < (p.supply_area_size + e.height) / 2 for px, py, p in poles):

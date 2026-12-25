@@ -202,7 +202,7 @@ def api_read_game_save(req: GameSaveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": exc.code, "text": str(exc)}) from exc
 
 
-PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
+PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
 
 
 @app.get("/static/{name}")
@@ -301,6 +301,7 @@ def api_catalog() -> dict[str, Any]:
         ],
         "planet_presets": [
             {"id": "nauvis_main_bus", "label": "Nauvis Main Bus (Plates & Fluids)"},
+            {"id": "nauvis_molten_bus", "label": "Nauvis Molten Bus (Molten Iron & Copper, Usual Water & Oil)"},
             {"id": "vulcanus_raw_planet", "label": "Vulcanus 100% Raw Planet (Lava, Calcite, Coal, Tungsten, Acid)"},
             {"id": "vulcanus_molten_bus", "label": "Vulcanus Molten Bus (Molten Iron & Copper Pipes)"},
             {"id": "direct_only", "label": "Direct Recipe Only (Single Stage, Supply Exact Ingredients)"},
@@ -548,6 +549,62 @@ def api_own_job(job_id: str, have: int = -1) -> dict[str, Any]:
 @app.post("/api/own/job/{job_id}/stop")
 def api_own_job_stop(job_id: str) -> dict[str, Any]:
     _own_job(job_id).ask_stop()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- power plants
+
+
+def _plant(payload: dict[str, Any]) -> Any:
+    from bp_studio.power_plants import PlantError, PlantRequest
+
+    try:
+        return PlantRequest.model_validate(payload).build()
+    except (PlantError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/power/build")
+def api_power_build(payload: dict[str, Any]) -> dict[str, Any]:
+    from bp_studio.power_plants import blueprint_of
+
+    p = _plant(payload)
+    view = _serialize_variant(p.variant, p.config)
+    ends = {(q["x"], q["y"]): q["way"] for q in p.ports}
+    for e in view["entities"]:
+        if e["icon_name"]:
+            e["port"] = ends.get((e["x"], e["y"]))
+            if not e["flow_per_sec"]:
+                e["text"] = None  # filled once, then nothing flows in
+    return {**p.summary(), "supplies": [{"name": n, "per_sec": a} for n, a in p.supplies().items()], "blueprint": blueprint_of(p), "view": view}
+
+
+_POWER_CHECK: dict[str, bool] = {"stop": False}
+_POWER_LOCK = threading.Lock()
+
+
+@app.post("/api/power/verify")
+def api_power_verify(payload: dict[str, Any]) -> dict[str, Any]:
+    """The plant in the real game under a load of its planned power."""
+    global _POWER_CHECK
+    from bp_studio.power_test import measure_plants
+
+    p = _plant(payload)
+    if not oracle_available():
+        return {"ok": False, "error": "Factorio.exe not found on this machine."}
+    with _POWER_LOCK:
+        _POWER_CHECK["stop"] = True  # only one test at a time
+        check = _POWER_CHECK = {"stop": False}
+    report = measure_plants([p], stop=lambda: check["stop"])
+    if not report["ok"]:
+        return {"ok": False, "error": report["error"]}
+    return {"ok": True, "elapsed_sec": report["elapsed_sec"], **report["results"][0]}
+
+
+@app.post("/api/power/verify/stop")
+def api_power_verify_stop() -> dict[str, Any]:
+    with _POWER_LOCK:
+        _POWER_CHECK["stop"] = True
     return {"ok": True}
 
 

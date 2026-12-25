@@ -20,6 +20,7 @@ from bp_studio.judge import too_slow, worth_testing
 from bp_studio.oracle import oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.planner import _short, careful, solve_production_dag
 from bp_studio.repeat import TESTED, repeatable, side_by_side
+from bp_studio.roboports import has_roboports, with_extras
 from bp_studio.scoring import score_variant
 from bp_studio.search_state import LONG_WARMUP_TICKS, PROOF_TICKS, PULL_SEC, WARMUP_TICKS, ContinuousSimJob, SearchBase, _diagnose_variant
 from bp_studio.sections import FULLNESS, Joiner, Section, plan_sections
@@ -55,6 +56,8 @@ class Joining(SearchBase):
         """Every layout makes too little: belts or inserters cannot feed the machines fast enough. Try with more machines."""
         goal, headroom = whole.target_items_per_sec, whole.headroom
         apart = 1 if careful(solve_production_dag(whole).stages) else uncrowded(whole)
+        machines = lambda room: sum(s.machine_count for s in solve_production_dag(whole.model_copy(update={"headroom": round(room, 2)})).stages)  # noqa: E731
+        planned, grew = machines(headroom), True
         for _ in range(2):
             real = max((judge.rate_of(v) or 0.0 for v in sim.variants), default=0.0)
             if sim.stop_requested or judge.reaches(real, goal, whole.target_recipe) or not sim.variants:
@@ -73,6 +76,8 @@ class Joining(SearchBase):
                 sim.log(f"Only {real}/s in {judge.place()}. A belt inside is too full: trying again with {apart} modules.")
             else:
                 headroom = min(8.0, headroom * more_for(real, goal))
+                while not grew and headroom < 8.0 and machines(headroom) <= planned:
+                    headroom = min(8.0, headroom * 1.05)  # the last round was too small a step to add a machine
                 sim.log(f"Only {real}/s in {judge.place()}. Trying again with {headroom:.1f} times the machines.")
             sim.engine_used = "More machines"
             own |= {"config": whole.model_copy(update={"headroom": round(headroom, 2)}), "save_result": False, "warm_start": False}
@@ -96,7 +101,10 @@ class Joining(SearchBase):
             best = max((judge.rate_of(v) or 0.0 for v in child.variants), default=0.0)
             if split:
                 apart = 1  # tried once
-            elif child.variants and best <= real * MORE_GAIN and not sim.stop_requested:
+                continue
+            # In a small factory a few percent more may still be the same number of machines: that says nothing about more of them
+            grew, planned = machines(headroom) > planned, machines(headroom)
+            if grew and child.variants and best <= real * MORE_GAIN and not sim.stop_requested:
                 sim.log(f"More machines do not help ({best}/s): something else holds this factory back, such as a full belt.")
                 return
 
@@ -172,6 +180,8 @@ class Joining(SearchBase):
         for p, size in zip(parts, sizes):
             p.config = p.config.model_copy(update={"cpu_workers": max(2, round(size * share))})
             # Its modules stay close together, one above the other: their inputs are joined outside, with those of the other parts
+            # Roboports and lamps come once, into the joined factory (or into each block of a book)
+            p.config = p.config.model_copy(update={"add_roboports": False, "add_lamps": False})
             own = {"config": p.config, "save_result": False, "max_time_sec": PART_SEC, "modules": "tower", "share_inputs": False, "book": False}
             if not check:
                 own["auto_verify_oracle"] = False
@@ -221,6 +231,11 @@ class Joining(SearchBase):
                 sim.variants = []
             sim.log("Blocks: not every block could be laid out, so there is no book.")
             return self._sections_over(sim)
+        for p in parts:
+            assert p.layout is not None
+            before, p.layout = p.layout, with_extras(p.layout, cfg)
+            if has_roboports(p.layout) and not has_roboports(before):
+                p.real = 0.0  # a changed block is tested again
         own = {p.layout.variant_id: module_config(p.config, p.copies) for p in parts if p.layout}
         test = [p for p in parts if not p.real and p.layout]
         if test and (judge.alone() or (sim.req.auto_verify_oracle and oracle_available())):

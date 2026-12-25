@@ -13,6 +13,8 @@ Blueprint Studio designs compact blueprints for **Factorio 2.1 with Space Age** 
 | Uranium: centrifuges, and Kovarex that feeds itself | Aquilo: layouts come without heat pipes, so they would freeze there | Cargo for rockets, silos in your own blueprint |
 | Rocket silo, from ready ingredients or from plates | Big rocket factories without beacons: the size varies a lot | |
 | Malls | | |
+| Power plants: steam, solar, nuclear, fusion | | |
+| Oil refineries with all three products | | |
 | The simulator, and the whole program in the browser | | |
 
 The way so far and ahead: **1.0** lines and malls, **1.1** the whole program in the browser, **1.3** your own blueprints, **1.4** what a new player needs first (furnaces, uranium, the rocket silo), **2.0** an AI (Claude) plays the game to the end with these tools. 2.0 is a goal, with no date.
@@ -41,6 +43,8 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 
 ![Kovarex enrichment that feeds itself: only uranium-238 comes in](screenshots/example-kovarex.jpg)
 
+![A nuclear power plant for 480 MW](screenshots/example-nuclear.jpg)
+
 ![Rocket parts from plates, 39×24 tiles](screenshots/example-rocket-from-plates.jpg)
 
 ![Chemical science from plates, 133×38 tiles](screenshots/example-big-factory.jpg)
@@ -58,6 +62,9 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 - **Checks every layout**: collisions, power, mixed fluids and the flow of each ingredient on both lanes of every belt. Then a simulator of the game works it through tick by tick and says what it makes per second. The desktop version (below) also runs the finished layouts in your own Factorio and measures them there.
 - **Your own blueprint**: reads more than half of the blueprints people share (2029 of 3367 tried), with roboports, chests, circuits, furnaces, recyclers, labs and several products. In a newly drawn sample its count was within 5% of the game for 35 of 51, so check the result in your game.
 - **Gleba**: 21 recipes with things that spoil, among them bioflux and carbon fiber. Spoilage leaves on its own belt, and the factory comes back to its rate after a standstill.
+- **Power plants**: say how many megawatts you need and get a whole steam, solar, nuclear or fusion plant. Every kind was measured in Factorio under full load.
+- **Oil and molten metal**: refineries with all three products, and foundries fed from pipes or from ore melted with calcite, on any planet.
+- **Lamps and roboports**: added to a finished layout when you switch them on; a layout with roboports is measured again.
 - **Knows the planets**: when a product cannot be made where your sources are, the page says so and offers sources that fit.
 - **Malls**: blocks that work on their own, one machine per product, chests with a slot limit, a bus of plates, and a time until every chest is full, measured in the game.
 - **Saved layouts** with notes, settings and the log of the search, kept on your computer.
