@@ -107,7 +107,10 @@ Path(sys.argv[3]).write_text(json.dumps(out, ensure_ascii=False, separators=(","
 """
     with tempfile.TemporaryDirectory() as home:
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONIOENCODING": "utf-8", "FACTORIO_EXE": str(Path(home) / "no-game")}
-        subprocess.run([sys.executable, "-c", code, str(WEB / "data"), home, str(path)], check=True, env=env, cwd=home)
+        got = subprocess.run([sys.executable, "-c", code, str(WEB / "data"), home, str(path)], env=env, cwd=home,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if got.returncode:
+            sys.exit(f"The first answers of the page could not be made: {got.stderr[-1500:]}")
 
 
 def clear(out: Path) -> None:
@@ -174,4 +177,10 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException as exc:
+        why = exc.code if isinstance(exc, SystemExit) else repr(exc)
+        if why and os.environ.get("GITHUB_ACTIONS"):  # the reason on the page of the run, which anyone can read without the log
+            print("::error::" + str(why).replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+        raise
