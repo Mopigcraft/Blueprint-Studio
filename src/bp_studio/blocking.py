@@ -74,7 +74,7 @@ class _Rules:
             if port == "in" or (port == "out" and (n.d not in (1, 3) or n.e.role in own.PIPED)):
                 edges += [(origin, v, n.x), (v, origin, -n.x)]
             elif port == "out":  # it may only move back along its line
-                edges.append((v, origin, -n.x))
+                edges.append((v, origin, -n.x) if n.d == 1 else (origin, v, n.x))
         edges += [(self.index[i], self.index[j], gap) for (i, j), gap in self.axis.low.items() if i in self.index and j in self.index]
         self.edges = edges
 

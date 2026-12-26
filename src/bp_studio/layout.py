@@ -533,6 +533,7 @@ def synthesize_stage_row(
         else POLES["medium-electric-pole" if config.pole_type == "auto_substation" else config.pole_type]
     )
 
+    one_lane = False
     entities: list[PlacedEntity] = []
     beacons: list[PlacedEntity] = []
     primaries: list[PlacedEntity] = []
@@ -1005,6 +1006,7 @@ def synthesize_stage_row(
             if item_outs:
                 out_ports.append(StagePort(item_outs[0], "item", dual_lane_y, "east"))
         else:
+            one_lane = dual_lane_y is not None  # poles in the row of the way out leave no room for the second lane
             o_ents, ok = _belt_row(out_belt_y, width, config.belt_tier, blk_out, "out_belt", Direction21.EAST, config.quality)
             if not ok:
                 return None
@@ -1114,6 +1116,9 @@ def synthesize_stage_row(
         b_spd, _ = compute_beacon_effects(bc, sp.beacon_module, config.quality)
         spd = base_spd * max(0.20, 1.0 + m_spd + b_spd)
         total_out += (spd / sp.recipe.energy_required) * prim_amt * eff_prod
+
+    if one_lane:  # a row gives no more than what its lane carries, whatever its machines make
+        total_out = min(total_out, BELTS[config.belt_tier].items_per_sec / 2 * sp.parallel_rows)
 
     pwr_mw = estimate_power_mw(entities, b_counts, config)
     return StageLayout(

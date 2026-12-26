@@ -258,3 +258,17 @@ def test_page_and_assistant_get_the_same_plant() -> None:
     told = Studio.design_power_plant(None, {"kind": "nuclear", "megawatts": 160, "max_entities": 100}, threading.Event())  # type: ignore[arg-type]
     assert told["blueprint"] == got["blueprint"]
     assert sum(c["entities_count"] for c in told["chunks"]) == told["entities_total"] == len(got["view"]["entities"])
+
+
+def test_the_tip_on_the_page_says_what_the_blocks_have() -> None:
+    import re
+    from pathlib import Path
+
+    from bp_studio.power_plants import solar_mw, solar_tiles
+
+    text = (Path(__file__).resolve().parents[1] / "src/bp_studio/static/power.js").read_text(encoding="utf-8")
+    said = {p: [float(x) for x in v.split(",")] for p, v in re.findall(r"(\w+): \[([\d., ]+)\]", re.search(r"const PW_SUN = \{(.+?)\};", text)[1])}
+    assert set(said) == set(solar_tiles())
+    for planet, (panels, stores, mw) in said.items():
+        block = solar_tiles()[planet]["block"]
+        assert (panels, stores) == (len(block["solar-panel"]), len(block["accumulator"])) and mw == pytest.approx(solar_mw(planet, "block"), rel=0.02)

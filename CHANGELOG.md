@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.5.2]
+A faster start in the browser, a better page on phones, and many fixes.
+
+**In the browser**
+- The page opens almost at once. You can choose what to build while the program loads in the background.
+- On a phone the first window scrolls, the drawing of a power plant is above the settings instead of below them, and the product list no longer opens the keyboard.
+
+**Steam power**
+- Choose the longest row of boilers. The limit is what the fuel belt can feed at full load.
+- New tips: why a long row of boilers fails only at full load, and how a power shortage feeds itself.
+- Solar power has a tip with proportions and where panels are worth it.
+
+**Fixes**
+- "No beacons" now really means no beacons.
+- Stop is quick while pieces of a factory are being laid out.
+- Pasted blueprints: switches that are off, filters of inserters and chests are read correctly in more cases.
+- More than 40 smaller mistakes found by a full review of the code, and more than 100 corrected words in six languages.
+
 ## [1.5.1]
 Your first base, solar fields for four planets, agricultural science, and heated layouts for Aquilo. (There is no 1.5.0: the page showed that number for a few hours before 1.4.2.)
 

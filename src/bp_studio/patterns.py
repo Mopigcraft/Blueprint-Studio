@@ -393,14 +393,14 @@ def _helpers(
         count = math.ceil(need[h.item_name] * HELPER_SPARE / out_each - 1e-9)
         made_each = need[h.item_name] / count
         raw_each = made_each * h.item_inputs_each[0][1] / out_each
-        arms_in = _Need([raw], LONG, math.ceil(raw_each / long_speed - 0.02), 1)
+        arms_in = _Need([raw], LONG, max(1, math.ceil(raw_each / long_speed - 0.02)), 1)
         if h.item_name == near_item:
             name, n, capacity = choose_inserter(made_each, cfg, h.machine.width)
             if capacity < made_each * 0.95:
                 raise _No
             arms_out = _Need([h.item_name], name, n, 0, out=True)
         else:
-            arms_out = _Need([h.item_name], LONG, math.ceil(made_each / long_speed - 0.02), 1, out=True)
+            arms_out = _Need([h.item_name], LONG, max(1, math.ceil(made_each / long_speed - 0.02)), 1, out=True)
         for _ in range(count):
             x -= h.machine.width
             if h.machine.height != m.height:
@@ -479,11 +479,21 @@ def _hand_over(
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = 0.5
     solver.parameters.num_workers = 1
-    if not used or solver.solve(m) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    if not used or not _solved(solver, m):
         raise _No
     for x, var in used.items():
         if solver.value(var):
             plan.entities.append(PlacedEntity(name=name, x=x, y=row, direction=away, quality=cfg.quality, role="inserter"))
+
+
+def _solved(solver: cp_model.CpSolver, m: cp_model.CpModel) -> bool:
+    """On a busy or slow computer the time can end before the first answer: then once more, with eight times as long.
+    Without that a layout that can be built would be left out."""
+    status = solver.solve(m)
+    if status == cp_model.UNKNOWN:
+        solver.parameters.max_time_in_seconds *= 8
+        status = solver.solve(m)
+    return status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
 
 
 def _lay_belt(
@@ -546,7 +556,7 @@ def _power(plan: _Plan, cfg: StudioConfig | None = None, beyond: int = 0) -> Non
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = 1.0
     solver.parameters.num_workers = 2
-    if solver.solve(m) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    if not _solved(solver, m):
         raise _No
     poles = [t for t, v in use.items() if solver.value(v)]
     # The grid must be one: join what is out of reach with more poles

@@ -310,7 +310,7 @@ async function labUse() {
   keepSoon();
 }
 
-el("labOpen").onclick = () => { el("dlgProduct").close(); openDlg("dlgLab"); labShow(); el("labText").focus(); };
+el("labOpen").onclick = () => { el("dlgProduct").close(); openDlg("dlgLab"); labShow(); if (!touchOnly()) el("labText").focus(); };
 el("labText").addEventListener("input", () => labTake(el("labText").value));
 el("labPickFile").onclick = () => el("labFile").click();
 el("labFile").addEventListener("change", async () => {

@@ -103,13 +103,14 @@ def plan_book(parts: list[Section]) -> list[dict[str, Any]]:
         for port in out:
             got = gives.setdefault(port["name"], {"name": port["name"], "kind": port["kind"], "tiles": []})
             got["tiles"].append([port["x"], port["y"]])
-        gives.setdefault(p.item, {"name": p.item, "kind": "item", "tiles": []})["per_copy"] = round(one.items_per_sec, 3)
+        gives.setdefault(p.item, {"name": p.item, "kind": "fluid" if p.item in fluids else "item", "tiles": []})["per_copy"] = round(one.items_per_sec, 3)
         for name, rate in one.byproducts_per_sec.items():
-            gives.setdefault(name, {"name": name, "kind": "item", "tiles": []})["per_copy"] = round(rate, 3)
+            gives.setdefault(name, {"name": name, "kind": "fluid" if name in fluids else "item", "tiles": []})["per_copy"] = round(rate, 3)
         blocks.append(
             {
                 "number": n,
                 "item": p.item,
+                "kind": gives[p.item]["kind"],
                 "variant_id": one.variant_id,
                 "copies": k,
                 "width": one.tile_width,
@@ -135,7 +136,7 @@ def _tile(x: dict[str, Any]) -> str:
 
 def block_label(b: dict[str, Any]) -> str:
     """The name of a block in the game, with the icon of its product."""
-    return f"{b['number']}. {_icon(b['item'], 'item')} ×{b['copies']} {b['width']}x{b['height']}"
+    return f"{b['number']}. {_icon(b['item'], b.get('kind', 'item'))} ×{b['copies']} {b['width']}x{b['height']}"
 
 
 def block_text(b: dict[str, Any], count: int, lang: str = "en") -> str:
@@ -144,7 +145,7 @@ def block_text(b: dict[str, Any], count: int, lang: str = "en") -> str:
     w, h = b["width"], b["height"]
     size = t["copies"].format(k=b["copies"], w=w, h=h) if b["copies"] > 1 else t["copy"].format(w=w, h=h)
     head = [
-        t["block"].format(n=b["number"], of=count, item=f"{_icon(b['item'], 'item')} {size}"),
+        t["block"].format(n=b["number"], of=count, item=f"{_icon(b['item'], b.get('kind', 'item'))} {size}"),
         t["makes"].format(total=_num(b["total"], lang)) + ", " + (t["measured"].format(real=_num(b["real"], lang)) if b["real"] else t["unmeasured"]),
     ]
     rows: list[tuple[str, str]] = [(t["needs"], "")]
@@ -164,7 +165,7 @@ def block_text(b: dict[str, Any], count: int, lang: str = "en") -> str:
 def book_text(blocks: list[dict[str, Any]], cfg: StudioConfig, lang: str = "en") -> str:
     """The description of the whole book: what it makes, the order, and everything that comes from outside."""
     t = TEXT.get(lang, TEXT["en"])
-    goal = f"{_icon(blocks[-1]['item'], 'item')} {_num(cfg.target_items_per_sec, lang)}/s" if blocks else ""
+    goal = f"{_icon(blocks[-1]['item'], blocks[-1].get('kind', 'item'))} {_num(cfg.target_items_per_sec, lang)}/s" if blocks else ""
     lines = [t["book"].format(n=len(blocks), goal=goal)]
     outside: dict[str, float] = {}
     for b in blocks:

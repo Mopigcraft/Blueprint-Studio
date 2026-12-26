@@ -668,22 +668,22 @@ def _cost(state: _State | None) -> float:
     return len(state.cols) + 100.0 * (len(state.left) + len(state.pending))
 
 
-def plan(req: MallRequest, tries: int = 80) -> tuple[Plan, _State | None]:
+def plan(req: MallRequest, tries: int = 80, near: bool = False) -> tuple[Plan, _State | None]:
     """Units, the bus and the best walk found. A made item whose head machines find no place comes on the bus
-    instead (an engine and the belts both want the only lane of gears)."""
+    instead (an engine and the belts both want the only lane of gears). `near`: gaps as for poles of a short reach."""
     src = sources(req)
     for _round in range(3):
-        p, best = _plan_with(req, src, tries, last=False)
+        p, best = _plan_with(req, src, tries, last=False, near=near)
         stuck = sorted({p.units[k].item for k in (best.left if best else ()) if p.units[k].kind == "head"})
         if not stuck:
             break
         src = dict(src)
         for m in stuck:
             src[m] = "belt"
-    return _plan_with(req, src, tries, last=True)
+    return _plan_with(req, src, tries, last=True, near=near)
 
 
-def _plan_with(req: MallRequest, src: dict[str, Source], tries: int, last: bool) -> tuple[Plan, _State | None]:
+def _plan_with(req: MallRequest, src: dict[str, Source], tries: int, last: bool, near: bool = False) -> tuple[Plan, _State | None]:
     """Units, the bus and the best walk found for these sources: lanes swapped between belts while the strip gets shorter."""
     import random
 
@@ -695,7 +695,7 @@ def _plan_with(req: MallRequest, src: dict[str, Source], tries: int, last: bool)
     notes: list[str] = []
 
     # Small poles do not reach the inserters of a gap with two belts: then a missing pair of belts costs a belt more
-    wide = POLES[req.pole].supply_area_size >= 7
+    wide = POLES[req.pole].supply_area_size >= 7 and not near
 
     def walk(bs: list[BusBelt]) -> _State | None:
         return _Walk(units, bs, req.rows, wide=wide).run()
@@ -1096,6 +1096,10 @@ def check_free(ents: list[Placed]) -> None:
             taken.add((x, y))
 
 
+class NoPoles(ValueError):
+    """Something that needs power stands where no pole reaches it."""
+
+
 def _poles(ents: list[Placed], pole: str, free: list[tuple[int, int]]) -> None:
     """As few poles as cover every machine and inserter, on the free tiles given."""
     reach = (POLES[pole].supply_area_size - 1) // 2
@@ -1111,7 +1115,7 @@ def _poles(ents: list[Placed], pole: str, free: list[tuple[int, int]]) -> None:
             if len(c) > len(cover):
                 best, cover = (px, py), c
         if best is None:
-            raise ValueError("no room for poles")
+            raise NoPoles("no room for poles")
         chosen.append(best)
         free.remove(best)
         left -= cover
@@ -1599,7 +1603,20 @@ def build(req: MallRequest, watch: Any = None) -> dict[str, Any]:
     p, state = plan(req)
     if state is None or not state.cols:
         return {"ok": False, "error": "no_products", "problems": problems(req)}
-    lay = lay_out(p, state, req)
+    try:
+        lay = lay_out(p, state, req)
+    except NoPoles:  # two inserters out of reach of every free tile: another strip, a little longer, has them elsewhere
+        lay = None
+        for tries, near in ((80, True), (0, True), (0, False), (20, False)):
+            p, state = plan(req, tries, near)
+            try:
+                lay = lay_out(p, state, req) if state is not None and state.cols else None
+            except NoPoles:
+                continue
+            if lay is not None:
+                break
+        if lay is None or state is None:
+            raise
     t = TEXT[words.norm(req.lang)]
     whole = lay["entities"]
     check_free(whole)

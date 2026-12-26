@@ -92,15 +92,18 @@ async function boot(cfg) {
   engineBytes = new Uint8Array(cfg.engine, 8);
 
   say("python", 0.05);
+  const zipped = fetch(cfg.bundle).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error(`bundle ${r.status}`)));  // while Python loads
+  zipped.catch(() => {});  // said below, where it is waited for
   // A module worker (Pyodide does not run in a classic one): both come as ES modules
   const [{ loadPyodide }, { default: loadHighs }] = await Promise.all([import(cfg.pyodide + "pyodide.mjs"), import(cfg.highs + "highs.mjs")]);
-  highs = await loadHighs({ locateFile: f => cfg.highs + f });
+  const solver = loadHighs({ locateFile: f => cfg.highs + f });
+  solver.catch(() => {});
   py = await loadPyodide({ indexURL: cfg.pyodide });
   say("packages", 0.35);
   await py.loadPackage(["numpy", "pydantic", "attrs", "pygments", "typing-extensions"], { messageCallback: () => {} });
+  highs = await solver;
   say("program", 0.6);
-  const zip = await (await fetch(cfg.bundle)).arrayBuffer();
-  py.unpackArchive(zip, "zip", { extractDir: "/bundle" });
+  py.unpackArchive(await zipped, "zip", { extractDir: "/bundle" });
   for (const [path, bytes] of cfg.files || []) {  // what this browser kept from earlier visits
     py.FS.mkdirTree(path.slice(0, path.lastIndexOf("/")));
     py.FS.writeFile(path, bytes);

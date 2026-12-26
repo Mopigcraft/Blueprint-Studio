@@ -3,6 +3,7 @@ page in the browser and stays in a small window; closing the window stops it. Bu
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import multiprocessing
@@ -20,8 +21,8 @@ def _ours() -> str | None:
     """The version of a Blueprint Studio already answering on the port, else None."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/boot", timeout=2) as r:
-            return str(json.load(r).get("version"))
-    except (OSError, ValueError):
+            return json.load(r).get("version") or None
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):  # something else answers there
         return None
 
 

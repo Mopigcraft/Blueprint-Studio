@@ -201,7 +201,14 @@ class CellSearch:
         self._stop = stop
         self.asked: Counter[str] = Counter()  # who measured the cells: "simulator" or "game"
         self._sim_only = judge.is_simulator_only()
-        self._measure = measure or ((lambda v, c: _measure(v, c, self._stop, self.asked)) if oracle_available() or judge.available() else None)
+        ask = measure or ((lambda v, c: _measure(v, c, self._stop, self.asked)) if oracle_available() or judge.available() else None)
+
+        def quiet(v: BlueprintVariant, c: StudioConfig) -> float | None:  # threads do not inherit "without the game"
+            assert ask
+            with judge.simulator_only(self._sim_only):
+                return ask(v, c)
+
+        self._measure = quiet if ask else None
         # Beacons save machines but take space themselves, so "auto" tries cells both with and without them
         self.beacon_options = (
             [BeaconStrategy.NONE, BeaconStrategy.COMPACT] if cfg.beacon_strategy == BeaconStrategy.AUTO else [cfg.beacon_strategy]
@@ -268,7 +275,12 @@ class CellSearch:
         arriving = self._arriving(item, shipped)
         best: CellPlan | None = None
         rate = stage.required_per_sec * (1.0 if item == self.target else INNER_SLACK)
-        options = [(b, stage.machine_count) for b in self.beacon_options]
+        # A fast machine can take more than a belt brings: then more copies than machines, each with belts of its own
+        belt = BELTS[self.cfg.belt_tier].items_per_sec
+        solid = [q * stage.exact_machines for _, q in stage.item_inputs_each]
+        solid += [stage.required_per_sec] if stage.recipe.results[0][2] == "item" else []
+        belts = math.ceil(max(solid, default=0.0) * rate / max(1e-9, stage.required_per_sec) / belt)
+        options = [(b, max(stage.machine_count, min(24, belts))) for b in self.beacon_options]
         if self.cfg.beacon_strategy == BeaconStrategy.AUTO:
             options.append((BeaconStrategy.SANDWICH, stage.machine_count // TWO_SIDED_FROM))
         for beacons, most in options:
@@ -570,8 +582,13 @@ class CellSearch:
             if len(less) < len(v.entities):
                 fewer = resized(v, less).model_copy(update={"variant_id": f"{v.variant_id} thin"})
                 good.insert(0, fewer.model_copy(update={"occupied_tiles": _space(make_piece(fewer, cfg))}))
-        strips = [v for v in (pulled(v, cfg, self.pull_sec) for v in strips) if has_ports(v, cfg, dag)]
+        if self._stop():  # nobody waits for these any more, and what was not finished is not kept
+            self._unlucky.add(key)
+            return [v for v in strips if works_with_one_lane(v, cfg)]
+        strips = [v for v in (pulled(v, cfg, self.pull_sec, self._stop) for v in strips) if has_ports(v, cfg, dag)]
         open_ones = [v for v in (pulled(v, cfg, self.pull_sec) for v in good[:MAX_LAYOUTS]) if _connectable(v, cfg, dag, workers)]
+        if self._stop():
+            self._unlucky.add(key)
         return sorted((v for v in strips + open_ones if works_with_one_lane(v, cfg) and enough_belts(v, cfg, dag)), key=lambda v: v.occupied_tiles)
 
 
@@ -604,7 +621,7 @@ def _connectable(v: BlueprintVariant, cfg: StudioConfig, dag: DagSolution, worke
         return True  # needs two belts of something: says nothing about the layout
 
 
-def pulled(v: BlueprintVariant, cfg: StudioConfig, seconds: float = PULL_SEC) -> BlueprintVariant:
+def pulled(v: BlueprintVariant, cfg: StudioConfig, seconds: float = PULL_SEC, stop: Callable[[], bool] = lambda: False) -> BlueprintVariant:
     """The same cell pulled together, when that makes it take less space in a puzzle."""
     def space(entities: list[PlacedEntity]) -> int:
         return _space(make_piece(resized(v, entities), cfg))
@@ -619,7 +636,7 @@ def pulled(v: BlueprintVariant, cfg: StudioConfig, seconds: float = PULL_SEC) ->
     def ports(entities: list[PlacedEntity]) -> list[tuple[tuple[int, int], str]]:
         return [((p["x"], p["y"]), p["name"]) for side in _detect_io_ports(resized(v, entities), cfg) for p in side]
 
-    entities = unfolded(compact(unfolded(v.entities, same, ports), seconds, 1, 4, same, space), same, ports)
+    entities = unfolded(compact(unfolded(v.entities, same, ports), seconds, 1, 4, same, space, stop), same, ports)
     if entities is v.entities:
         return v
     return resized(v, entities).model_copy(update={"variant_id": f"{v.variant_id} pulled", "occupied_tiles": space(entities)})
@@ -637,6 +654,8 @@ def _space(p: Piece) -> int:
 
 def _strip_layouts(cfg: StudioConfig, beacons: BeaconStrategy) -> list[BlueprintVariant]:
     """Cells in straight rows, with feed lines so they can be measured on their own."""
+    if beacons == BeaconStrategy.NONE:  # else "auto" put beacons in, and the cell was kept as one without them
+        cfg = cfg.model_copy(update={"beacon_strategy": beacons})
     dag = solve_production_dag(cfg, beacon_strategy_override=beacons)
     if is_silo(dag.stages):
         return [v for v in (_fed(piece, dag, cfg) for piece in silo_pieces(dag.stages, cfg, joined=True)) if v is not None]

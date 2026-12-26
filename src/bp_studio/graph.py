@@ -30,8 +30,18 @@ def production_graph(v: BlueprintVariant) -> dict[str, list[dict[str, Any]]]:
     coal = v.raw_inputs_per_sec.get("coal")
     if coal and not any(item == "coal" for _, item, _ in use):
         use += [(f"stage:{s.item_name}:{s.machine_name}", "coal", coal) for s in v.stages if s.machine_name in ("stone-furnace", "steel-furnace")]
+    # The same for what biochambers burn
+    food = v.raw_inputs_per_sec.get("nutrients")
+    if food and not any(item == "nutrients" for _, item, _ in use):
+        use += [(f"stage:{s.item_name}:{s.machine_name}", "nutrients", food * s.machine_count) for s in v.stages if s.machine_name == "biochamber"]
     edges = []
     for key, item, rate in use:
+        if made.get(item) == key:  # it needs its own product (fish, asteroids): what comes from outside, no way back to itself
+            if item not in v.raw_inputs_per_sec:
+                continue
+            nodes.setdefault(f"in:{item}", {"id": f"in:{item}", "kind": "input", "item": item, "rate": 0.0})["rate"] += rate
+            edges.append({"from": f"in:{item}", "to": key, "item": item, "rate": round(rate, 3)})
+            continue
         if item not in made:
             made[item] = f"in:{item}"
             nodes[made[item]] = {"id": made[item], "kind": "input", "item": item, "rate": 0.0}

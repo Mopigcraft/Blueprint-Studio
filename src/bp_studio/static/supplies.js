@@ -114,7 +114,7 @@ function namedWay(r, q, recipes) {
 }
 // ---- end of product search ----
 function renderRecipeGrid() {
-  if (!catalog) return;
+  if (!catalog || !el("dlgProduct").open) return;  // hundreds of cards: made when the window opens, a phone needs a second for them
   const q = el("txtRecipeSearch").value.trim().toLowerCase().replace(/-/g, " ");
   const grid = el("recipeGrid");
   const filtered = catalog.recipes.filter(r => {

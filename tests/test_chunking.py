@@ -76,7 +76,7 @@ def test_the_pieces_of_a_variant() -> None:
                        machines={"metallurgy": "assembling-machine-2", "assembling": "assembling-machine-2"}, beacon_strategy="none")
     v = whole_patterns(cfg)[0]
     pieces = chunking.split_variant(v, cfg, 50)
-    assert len(pieces) > 1 and sum(p["entities_count"] for p in pieces) == len(v.entities)
+    assert len(pieces) > 1 and sum(p["entities_count"] for p in pieces) == len(v.entities) and max(p["entities_count"] for p in pieces) <= 50
     put_together(export_blueprint_string(v, cfg), 50)
 
 

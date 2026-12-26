@@ -9,41 +9,41 @@
   const here = new URL(".", location.href);
   const realFetch = window.fetch.bind(window);
   const enc = new TextEncoder(), dec = new TextDecoder();
-  let readyOk, readyBad;
+  let readyOk, readyBad, isReady = false;
   const ready = new Promise((ok, bad) => { readyOk = ok; readyBad = bad; });
   ready.catch(() => {});
 
   // ---- words before the language files are there ------------------------------------------------------------------
   const WORDS = {
-    en: { title: "Blueprint Studio is starting in your browser", python: "Loading Python…", packages: "Loading libraries…",
+    en: { title: "Blueprint Studio is starting in your browser", behind: "You can choose already. The first layout comes when this is done.", python: "Loading Python…", packages: "Loading libraries…",
       program: "Loading the program…", start: "Starting…", note: "The first visit downloads about 30 MB. Later visits start from the browser's memory. Everything runs on this computer.",
       isolation: "This browser cannot run Blueprint Studio: it needs memory shared between threads. Use a current Chrome, Edge, Firefox or Safari, not in a private window.",
       failed: "Blueprint Studio could not start:" },
-    pl: { title: "Blueprint Studio uruchamia się w przeglądarce", python: "Wczytywanie Pythona…", packages: "Wczytywanie bibliotek…",
+    pl: { title: "Blueprint Studio uruchamia się w przeglądarce", behind: "Możesz już wybierać. Pierwszy układ pojawi się, gdy to się skończy.", python: "Wczytywanie Pythona…", packages: "Wczytywanie bibliotek…",
       program: "Wczytywanie programu…", start: "Uruchamianie…", note: "Pierwsza wizyta pobiera około 30 MB. Kolejne startują z pamięci przeglądarki. Wszystko liczy się na tym komputerze.",
       isolation: "Ta przeglądarka nie uruchomi Blueprint Studio: potrzebuje pamięci wspólnej dla wątków. Użyj aktualnego Chrome, Edge, Firefoksa lub Safari, nie w oknie prywatnym.",
       failed: "Blueprint Studio nie mogło się uruchomić:" },
-    de: { title: "Blueprint Studio startet in deinem Browser", python: "Python wird geladen…", packages: "Bibliotheken werden geladen…",
+    de: { title: "Blueprint Studio startet in deinem Browser", behind: "Du kannst schon auswählen. Der erste Entwurf kommt, wenn das fertig ist.", python: "Python wird geladen…", packages: "Bibliotheken werden geladen…",
       program: "Das Programm wird geladen…", start: "Start…", note: "Der erste Besuch lädt etwa 30 MB. Spätere Besuche starten aus dem Speicher des Browsers. Alles läuft auf diesem Computer.",
       isolation: "Dieser Browser kann Blueprint Studio nicht ausführen: Es braucht Speicher, den sich Threads teilen. Nutze ein aktuelles Chrome, Edge, Firefox oder Safari, nicht im privaten Fenster.",
       failed: "Blueprint Studio konnte nicht starten:" },
-    fr: { title: "Blueprint Studio démarre dans votre navigateur", python: "Chargement de Python…", packages: "Chargement des bibliothèques…",
+    fr: { title: "Blueprint Studio démarre dans votre navigateur", behind: "Vous pouvez déjà choisir. Le premier plan arrive dès que c’est prêt.", python: "Chargement de Python…", packages: "Chargement des bibliothèques…",
       program: "Chargement du programme…", start: "Démarrage…", note: "La première visite télécharge environ 30 Mo. Les suivantes démarrent depuis la mémoire du navigateur. Tout tourne sur cet ordinateur.",
       isolation: "Ce navigateur ne peut pas lancer Blueprint Studio : il faut une mémoire partagée entre les threads. Utilisez un Chrome, Edge, Firefox ou Safari à jour, hors navigation privée.",
       failed: "Blueprint Studio n'a pas pu démarrer :" },
-    es: { title: "Blueprint Studio se inicia en tu navegador", python: "Cargando Python…", packages: "Cargando bibliotecas…",
+    es: { title: "Blueprint Studio se inicia en tu navegador", behind: "Ya puedes elegir. El primer diseño aparece cuando esto termine.", python: "Cargando Python…", packages: "Cargando bibliotecas…",
       program: "Cargando el programa…", start: "Iniciando…", note: "La primera visita descarga unos 30 MB. Las siguientes arrancan desde la memoria del navegador. Todo se ejecuta en este ordenador.",
       isolation: "Este navegador no puede ejecutar Blueprint Studio: necesita memoria compartida entre hilos. Usa un Chrome, Edge, Firefox o Safari actual, fuera de la ventana privada.",
       failed: "Blueprint Studio no pudo iniciarse:" },
-    pt: { title: "O Blueprint Studio está iniciando no seu navegador", python: "Carregando o Python…", packages: "Carregando bibliotecas…",
+    pt: { title: "O Blueprint Studio está iniciando no seu navegador", behind: "Você já pode escolher. O primeiro layout aparece quando isto terminar.", python: "Carregando o Python…", packages: "Carregando bibliotecas…",
       program: "Carregando o programa…", start: "Iniciando…", note: "A primeira visita baixa cerca de 30 MB. As próximas iniciam pela memória do navegador. Tudo roda neste computador.",
       isolation: "Este navegador não consegue rodar o Blueprint Studio: ele precisa de memória compartilhada entre threads. Use um Chrome, Edge, Firefox ou Safari atual, fora da janela anônima.",
       failed: "O Blueprint Studio não conseguiu iniciar:" },
-    ja: { title: "Blueprint Studio をブラウザーで起動しています", python: "Python を読み込み中…", packages: "ライブラリを読み込み中…",
+    ja: { title: "Blueprint Studio をブラウザーで起動しています", behind: "もう選択できます。準備が終わると最初のレイアウトが表示されます。", python: "Python を読み込み中…", packages: "ライブラリを読み込み中…",
       program: "プログラムを読み込み中…", start: "起動中…", note: "初回は約 30 MB をダウンロードします。2 回目からはブラウザーのメモリーから起動します。すべてこのコンピューター上で動きます。",
       isolation: "このブラウザーでは Blueprint Studio を実行できません。スレッド間で共有するメモリーが必要です。最新の Chrome、Edge、Firefox、Safari を、プライベートウィンドウ以外で使ってください。",
       failed: "Blueprint Studio を起動できませんでした:" },
-    zh: { title: "Blueprint Studio 正在浏览器中启动", python: "正在加载 Python…", packages: "正在加载库…",
+    zh: { title: "Blueprint Studio 正在浏览器中启动", behind: "现在就可以开始选择。加载完成后会显示第一个布局。", python: "正在加载 Python…", packages: "正在加载库…",
       program: "正在加载程序…", start: "正在启动…", note: "首次访问约下载 30 MB，之后从浏览器缓存启动。所有计算都在这台电脑上进行。",
       isolation: "此浏览器无法运行 Blueprint Studio：需要线程间共享内存。请使用最新版 Chrome、Edge、Firefox 或 Safari，且不要在隐私窗口中。",
       failed: "Blueprint Studio 无法启动：" },
@@ -76,8 +76,18 @@
     box.classList.remove("open");
     setTimeout(() => box && box.remove(), 350);
   }
+  // The page is there before Python: the box becomes a strip at the bottom, the page can be used
+  let slim = false;
+  window.addEventListener("bp-page", () => {
+    if (!box || isReady) return;
+    slim = true;
+    box.classList.remove("open");
+    setTimeout(() => { if (!slim) return; box.classList.add("slim"); box.querySelector(".ws-note").textContent = w("behind"); box.classList.add("open"); }, 300);
+  });
   function fail(text) {
     showBox();
+    slim = false;
+    box.classList.remove("slim"); box.classList.add("open");
     box.querySelector("b").textContent = w("failed");
     step.textContent = text;
     box.querySelector(".ws-bar").hidden = true;
@@ -222,7 +232,35 @@
     Atomics.store(inbox, 0, 1);
     Atomics.notify(inbox, 0);
   }
+  // ---- answers before Python ----
+  // What the page asks first never changes within a version (web/first.json, made with the page) or is a file kept here
+  // (the settings): the page shows itself at once, and only a real piece of work waits for Python
+  let startedOk;
+  const started = new Promise(ok => { startedOk = ok; });
+  const json = body => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  const file = name => realFetch(new URL(`web/${name}?v=${encodeURIComponent(CFG.version)}`, here)).then(r => r.ok ? r.json() : Promise.reject(new Error(name)));
+  let first = null;
+  async function early(path, query) {
+    const kept = await started;  // the files this browser kept
+    if (path === "/api/boot") {
+      const own = kept.find(([p]) => p.endsWith("/settings.json"));
+      const values = own ? JSON.parse(dec.decode(own[1])) : {};
+      if (!values || typeof values !== "object" || Array.isArray(values)) return null;
+      return json({ version: CFG.version, prefs: { file: own ? own[0] : "", values } });
+    }
+    if (path === "/api/names") return json(await file(`names/${new URLSearchParams(query).get("lang") || "en"}.json`));
+    if (path === "/api/catalog" || path === "/api/mall/options") {
+      const all = await (first ||= file("first.json"));
+      return json(path === "/api/catalog" ? { ...all[path], cpu_count: cores } : all[path]);
+    }
+    return null;
+  }
+  // ---- end of answers before Python ----
   async function ask(path, query, opts) {
+    if (!isReady && (opts.method || "GET").toUpperCase() === "GET") {
+      const got = await early(path, query).catch(() => null);  // anything odd: Python answers it
+      if (got) return got;
+    }
     await ready;
     stopFor(path);
     const headers = {};
@@ -249,7 +287,7 @@
   function onWorker(e) {
     const m = e.data;
     if (m.type === "progress") progress(m.text, m.part);
-    else if (m.type === "ready") { progress("start", 1); closeBox(); readyOk(); }
+    else if (m.type === "ready") { progress("start", 1); isReady = true; slim = false; closeBox(); readyOk(); }
     else if (m.type === "failed") fail(m.error);
     else if (m.type === "took") pump();
     else if (m.type === "files") {
@@ -296,7 +334,8 @@
     inbox = new Int32Array(inboxBuf, 0, 2); inboxBytes = new Uint8Array(inboxBuf, 8);
     engineCtl = new Int32Array(engineBuf, 0, 2); engineBytes = new Uint8Array(engineBuf, 8);
     const compiled = name => WebAssembly.compileStreaming(realFetch(new URL(`web/${name}?v=${CFG.version}`, here)));
-    const [module, sim, files] = await Promise.all([compiled("engine.wasm"), compiled("simulator.wasm"), keptFiles()]);
+    const keptNow = keptFiles().then(files => { startedOk(files); return files; });
+    const [module, sim, files] = await Promise.all([compiled("engine.wasm"), compiled("simulator.wasm"), keptNow]);
     engineModule = module;
     simModule = sim;
     merger = await WebAssembly.instantiate(module, { env: { now_ms: () => performance.now() } });

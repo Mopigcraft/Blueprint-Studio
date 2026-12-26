@@ -19,6 +19,7 @@ from collections.abc import Callable
 
 from bp_studio import blocking, compact, own, reroute, signals
 from bp_studio.flow import UNDERGROUND_SPAN
+from bp_studio.models import Direction21
 from bp_studio.own import STEP, OwnEntity, Port, Tile
 from bp_studio.pieces import tiles_of
 
@@ -191,7 +192,8 @@ def _move(o: own.Own, s: _State, rng: random.Random, homes: dict[int, int]) -> l
             e = es[i]
             if e.port == "in" and (dx or dy):
                 chosen.discard(g)
-            elif e.port == "out" and (dy or e.direction.value // 4 not in (1, 3) or e.role == "pipe" or e.x + dx > homes[e.source]):
+            elif e.port == "out" and (dy or e.direction.value // 4 not in (1, 3) or e.role == "pipe"
+                                      or (e.x + dx - homes[e.source]) * (1 if e.direction == Direction21.EAST else -1) > 0):
                 chosen.discard(g)
     moving = {i for g in chosen for i in s.members[g]}
     # A stretch with both ends on the way moves with them

@@ -144,11 +144,12 @@ def _plans(cfg: StudioConfig) -> tuple[list[_Plan], StudioConfig, DagSolution]:
     head = 5 if two else 2
     per_row = (MOST_TILES - head - 1) // (width + 2)
     rows = math.ceil(count / per_row)
-    for item, rate in items:  # one thing on each lane
-        lane = belt if len(items) == 1 else belt / 2
-        rows = max(rows, math.ceil(rate * count / (lane * 0.98)))
-    if made:  # the arms fill one lane of the belt that takes the product away
-        rows = max(rows, math.ceil(each * count / (belt / 2 * BUSY)))
+    # What one row may have, counted in whole machines: one thing on each lane, and the arms fill one lane of the way out
+    limits = [math.floor((belt if len(items) == 1 else belt / 2) * 0.98 / rate + 1e-9) for _, rate in items if rate > 0]
+    limits += [math.floor(belt / 2 * BUSY / each + 1e-9)] if made else []
+    if min(limits, default=1) < 1:
+        raise _No  # one machine alone needs more than its lane carries
+    rows = max(rows, *(math.ceil(count / most) for most in limits)) if limits else rows
     if rows > MOST_ROWS:
         raise _No
     plans = []
@@ -330,7 +331,12 @@ def _check_power(entities: list[PlacedEntity], pole) -> None:
 
 def _variant(plan: _Plan, cfg: StudioConfig, one: StudioConfig, dag: DagSolution) -> BlueprintVariant:
     s, per_row = plan.stage, plan.count // plan.rows
-    capacity = plan.count * plan.out_per_sec
+    belt = BELTS[cfg.belt_tier].items_per_sec
+    # Full rows may hold more machines than the order needs, and then a lane, not the machines, says how much comes out
+    lane = belt if len(plan.items_in) == 1 else belt / 2
+    lanes = [(rate, lane) for _, rate in plan.items_in] + ([(plan.out_per_sec, belt / 2)] if plan.item_out else [])
+    fed = min([1.0, *(most / (rate * per_row) for rate, most in lanes)])
+    capacity = plan.count * plan.out_per_sec * fed
     scale = capacity / one.target_items_per_sec
     raw = {i: round(r * scale, 4) for i, r in dag.raw_inputs_per_sec.items()}
     spare = {i: round(r * scale, 4) for i, r in dag.byproducts_per_sec.items()}
@@ -348,8 +354,7 @@ def _variant(plan: _Plan, cfg: StudioConfig, one: StudioConfig, dag: DagSolution
         raise _No
     machines = [e for e in entities if e.role == "primary"]
     power = estimate_power_mw(entities, [0] * len(machines), cfg)
-    belt = BELTS[cfg.belt_tier].items_per_sec
-    load = max(sum(r for _, r in plan.items_in) * per_row, plan.out_per_sec * per_row if plan.item_out else 0.0) / belt * 100.0
+    load = max(sum(r for _, r in plan.items_in) * per_row, plan.out_per_sec * per_row if plan.item_out else 0.0) * fed / belt * 100.0
     report = StageReport(
         stage_index=1, item_name=s.item_name, recipe_name=s.recipe.name, machine_name=s.machine.name,
         required_per_sec=round(cfg.target_items_per_sec, 3), actual_per_sec=round(capacity, 3),

@@ -1,3 +1,3 @@
 """Blueprint Studio — Clean-slate Factorio 2.1 + Space Age staged blueprint optimizer."""
 
-__version__ = "1.5.1"  # shown in the app; the same number is in pyproject.toml
+__version__ = "1.5.2"  # shown in the app; the same number is in pyproject.toml

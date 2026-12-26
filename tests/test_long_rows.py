@@ -42,7 +42,13 @@ def test_slow_rows_are_not_used() -> None:
 
 
 def test_stop_ends_it_at_once() -> None:
-    assert not LongRows(CFG, 2, _works, stop=lambda: True).choose()
+    asked = []
+
+    def counted(*args, **more):
+        asked.append(1)
+        return _works(*args, **more)
+
+    assert not LongRows(CFG, 2, counted, stop=lambda: True).choose() and not asked
 
 
 def test_combinations_come_smallest_first_and_one_at_a_time() -> None:

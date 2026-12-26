@@ -86,6 +86,7 @@ def test_a_test_copy_feeds_every_input_and_empties_every_output() -> None:
         warnings.simplefilter("error")  # draftsman warns when two things stand on one tile
         bp = get_blueprintable_from_string(test_copy(v, cfg))
     names = [e.name for e in bp.entities]
+    assert out and sum(bool(getattr(e, "remove_unfiltered_items", False)) for e in bp.entities if e.name == "infinity-chest") == len(out)
     assert names.count("infinity-chest") == len(into) + len(out) and names.count("turbo-loader") == len(into) + len(out)
     assert len(bp.entities) == len(v.entities) + 2 * (len(into) + len(out)) and bp.label.endswith("(test)")
 

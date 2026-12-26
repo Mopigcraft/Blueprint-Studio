@@ -8,8 +8,8 @@ from functools import lru_cache
 from pathlib import Path
 import re
 
-SECTIONS = ("item-name", "entity-name", "recipe-name", "fluid-name")
-MODS = ("base", "space-age", "quality", "elevated-rails")
+SECTIONS = ("item-name", "entity-name", "recipe-name", "fluid-name", "equipment-name")
+MODS = ("base", "space-age", "quality", "elevated-rails", "recycler")
 _REF = re.compile(r"__(?:ITEM|ENTITY|FLUID|RECIPE)__([a-z0-9-]+)__")
 
 

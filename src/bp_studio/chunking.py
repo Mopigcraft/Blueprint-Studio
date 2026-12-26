@@ -78,7 +78,11 @@ def count_things(entities: list[dict[str, Any]]) -> tuple[dict[str, int], dict[s
     for e in entities:
         item, n = _item_of(e["name"])
         things[item] += n
-        for plan in e.get("items") or []:
+        plans = e.get("items") or []
+        if isinstance(plans, dict):  # 1.1 writes only the numbers
+            inside.update({str(k): int(n) for k, n in plans.items()})
+            continue
+        for plan in plans:
             spots = plan.get("items") or {}
             inside[plan["id"]["name"]] += sum(int(s.get("count", 1)) for s in spots.get("in_inventory") or []) + int(spots.get("grid_count") or 0)
     return dict(things.most_common()), dict(inside.most_common())

@@ -968,11 +968,18 @@ def power_at(own: Own, entities: list[OwnEntity]) -> list[Tile]:
     return _power(own, entities)[1]
 
 
+def _is_on(own: Own, entities: list[OwnEntity], switch: OwnEntity) -> bool:
+    """A power switch lets power through, or signals decide about it. A wire is written at one of its ends only, and
+    copper wires are no signals."""
+    return bool(own.bp["entities"][switch.source].get("switch_state", True)) or any(
+        c not in signals.COPPER and switch.source in (e.source, other) for e in entities for c, other, _ in e.links)
+
+
 def _power(own: Own, entities: list[OwnEntity]) -> tuple[set[int], list[Tile]]:
     poles = [i for i, e in enumerate(entities) if e.name in POLES]
     wires = pole_wires(list(entities))
     if any(e.name == signals.SWITCH for e in entities):  # the copper wires are the player's: through the switch too, unless it is off
-        on = {i for i, e in enumerate(entities) if e.name == signals.SWITCH and (own.bp["entities"][e.source].get("switch_state", True) or e.links)}
+        on = {i for i, e in enumerate(entities) if e.name == signals.SWITCH and _is_on(own, entities, e)}
         poles += sorted(on)
         by = {e.source: i for i, e in enumerate(entities) if e.kept}
         wires = [(i, by[other]) for i, e in enumerate(entities) for c, other, _ in e.links if c in signals.COPPER and i in poles and by[other] in poles]
@@ -995,7 +1002,7 @@ def _power(own: Own, entities: list[OwnEntity]) -> tuple[set[int], list[Tile]]:
     if not size:
         own.free = {e.source for e in entities if e.source >= 0} if entities is own.entities else own.free
         return {id(e) for e in entities}, []
-    off = any(e.name == signals.SWITCH and not (own.bp["entities"][e.source].get("switch_state", True) or e.links) for e in entities)
+    off = any(e.name == signals.SWITCH and not _is_on(own, entities, e) for e in entities)
     if off:  # what lies behind a switch that is off stays dark
         main = {size.most_common(1)[0][0]}
     elif entities is own.entities or not own.nets:
@@ -1506,7 +1513,7 @@ def smaller(own: Own, rate: float, seconds: float = 20.0, workers: int = 8, stop
     end = time.perf_counter() + seconds
     lines = compact.belt_lines(own.entities)
     had = powered(own, own.entities)
-    lit = {e.source for e in own.entities if e.needs_power and id(e) in had}
+    lit = {e.source for e in own.entities if (e.needs_power or e.role == "pump") and id(e) in had}
     wide = any(e.role in ("tank", "pump") for e in own.entities)
     joined = _joined(own, own.entities) if wide else None
 

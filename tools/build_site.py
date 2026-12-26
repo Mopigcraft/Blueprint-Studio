@@ -20,6 +20,7 @@ Python (Pyodide) and HiGHS come from jsDelivr.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -36,26 +37,77 @@ WEB = ROOT / "web"
 WASM = ROOT / "rust_vlsi" / "target" / "wasm32-unknown-unknown" / "release" / "factorio-vlsi.wasm"
 SIM_WASM = ROOT / "rust_sim" / "target" / "wasm32-unknown-unknown" / "release" / "factorio-sim.wasm"
 PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"
+PY_VERSION = (3, 14)  # of that Pyodide
 HIGHS = "https://cdn.jsdelivr.net/npm/highs@1.16.1/build/"
 sys.path.insert(0, str(ROOT / "src"))
+
+
+def python_for_bytecode() -> list[str] | None:
+    """A Python of the same version as the page's (Pyodide): only its bytecode is of use there. None when there is none here."""
+    ask = "import sys, importlib.util as u; print(*sys.version_info[:2], u.MAGIC_NUMBER.hex())"
+    for cmd in ([sys.executable], [f"python{PY_VERSION[0]}.{PY_VERSION[1]}"], ["py", f"-{PY_VERSION[0]}.{PY_VERSION[1]}"],
+                ["uv", "run", "--no-project", "--python", f"{PY_VERSION[0]}.{PY_VERSION[1]}", "python"]):
+        try:
+            got = subprocess.run([*cmd, "-c", ask], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if got.returncode == 0 and got.stdout.split()[:2] == [str(n) for n in PY_VERSION]:
+            return cmd
+    return None
 
 
 def bundle(path: Path) -> None:
     """The program (src), its pure-Python libraries (lib) and the game's names (data) in one zip."""
     with tempfile.TemporaryDirectory() as tmp:
-        lib = Path(tmp) / "lib"
+        lib, src = Path(tmp) / "lib", Path(tmp) / "src"
         subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--no-deps", "--no-compile", "--target", str(lib),
                         "-r", str(WEB / "requirements.txt")], check=True)
+        shutil.copytree(ROOT / "src" / "bp_studio", src / "bp_studio",
+                        ignore=lambda d, names: [n for n in names if n in ("__pycache__", "static")])
+        # Compiled ahead: without it the browser compiles every file anew at every opening of the page
+        cmd = python_for_bytecode()
+        if cmd is None:
+            if "--no-bytecode" not in sys.argv:
+                sys.exit("Python %d.%d is needed to compile the program for the browser (or --no-bytecode: a slow start)" % PY_VERSION)
+        else:
+            for root, inside in ((src, "/bundle/src"), (lib, "/bundle/lib")):
+                # unchecked: the browser unpacks the files with new times and would throw bytecode with a time away
+                subprocess.run([*cmd, "-m", "compileall", "-q", "-j", "4", "--invalidation-mode", "unchecked-hash",
+                                "-s", str(root), "-p", inside, str(root)], check=False)
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            pkg = ROOT / "src" / "bp_studio"
-            for f in pkg.rglob("*"):
-                if f.is_file() and "__pycache__" not in f.parts and "static" not in f.relative_to(pkg).parts:
-                    z.write(f, "src/" + f.relative_to(ROOT / "src").as_posix())
-            for f in lib.rglob("*"):
-                if f.is_file() and "__pycache__" not in f.parts and ".dist-info" not in str(f.parent) and "/bin/" not in f.as_posix():
+            for f in sorted(src.rglob("*")):
+                if f.is_file():
+                    z.write(f, "src/" + f.relative_to(src).as_posix())
+            for f in sorted(lib.rglob("*")):
+                # factorio-data: what draftsman's own tables were made from, only its updater reads it
+                if f.is_file() and ".dist-info" not in str(f.parent) and "/bin/" not in f.as_posix() and "factorio-data" not in f.parts:
                     z.write(f, "lib/" + f.relative_to(lib).as_posix())
             for f in (WEB / "data" / "names").glob("*.json"):
                 z.write(f, "data/names/" + f.name)
+
+
+def first_answers(path: Path) -> None:
+    """What the page asks at its start, answered here by the program set up as in the browser: the page need not wait for Python."""
+    code = """
+import json, sys
+from pathlib import Path
+from bp_studio import web
+web.DATA = Path(sys.argv[1])
+web.install(lambda task: "", sys.argv[2], 4, lambda text, options: "{}", lambda task: "[]")
+import bp_studio.server as server
+server.oracle_available = lambda: False  # there is a game on this computer, not in the browser
+out = {}
+for p in ("/api/catalog", "/api/mall/options"):
+    r = web.request("GET", p)
+    if r["status"] != 200:
+        sys.exit(f"{p}: {r['status']}")
+    out[p] = json.loads(r["body"])
+out["/api/catalog"]["gpu_name"] = "No dedicated NVIDIA GPU detected"  # what the program says in the browser; not the card of this computer
+Path(sys.argv[3]).write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+"""
+    with tempfile.TemporaryDirectory() as home:
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONIOENCODING": "utf-8", "FACTORIO_EXE": str(Path(home) / "no-game")}
+        subprocess.run([sys.executable, "-c", code, str(WEB / "data"), home, str(path)], check=True, env=env, cwd=home)
 
 
 def clear(out: Path) -> None:
@@ -91,6 +143,8 @@ def build(out: Path) -> Path:
     shutil.copy2(WASM, out / "web" / "engine.wasm")
     shutil.copy2(SIM_WASM, out / "web" / "simulator.wasm")
     shutil.copytree(WEB / "data" / "icons", out / "web" / "data" / "icons")
+    shutil.copytree(WEB / "data" / "names", out / "web" / "names")
+    first_answers(out / "web" / "first.json")
     bundle(out / "web" / "bundle.zip")
 
     page = (STATIC / "index.html").read_text(encoding="utf-8")

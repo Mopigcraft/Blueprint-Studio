@@ -87,7 +87,7 @@ def test_the_chest_holds_the_science_back_in_the_string():
     held = {n for n, e in by_id.items() if e.get("control_behavior", {}).get("circuit_enabled")}
     assert len(held) == 2 * _count(v, SCIENCE)
     for n in held:
-        assert by_id[n]["override_stack_size"] == 1 and by_id[n]["control_behavior"]["circuit_condition"]["constant"] == FULL
+        assert by_id[n]["override_stack_size"] == 1 and by_id[n]["control_behavior"]["circuit_condition"]["constant"] == FULL == 20
     # One red net: the chest and every arm that brings eggs to the science
     net = {next(n for n, e in by_id.items() if e["name"] == "steel-chest")}
     red = [(a, b) for a, k, b, _ in bp["wires"] if k == 1]

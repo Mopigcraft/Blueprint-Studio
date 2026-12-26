@@ -154,7 +154,7 @@ class Joining(SearchBase):
         for p, c in zip(parts, children):
             whole = next((v for v in c.variants if reaches_rate(v.real_items_per_sec or 0.0, p.config.target_items_per_sec, p.config.target_recipe)), None)
             if whole is None:
-                sim.log(f"Part {p.item}: not found ({c.error or c.event_log[-1]})")
+                sim.log(f"Part {p.item}: not found ({c.error or (c.event_log[-1] if c.event_log else 'stopped')})")
                 continue
             # Its modules are placed one by one: small pieces fit together better than one long one
             p.real = whole.real_items_per_sec or 0.0

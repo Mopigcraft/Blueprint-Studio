@@ -31,7 +31,7 @@ local state = {}
 local function build(s, p, left)
   local surf, force = s.surf, s.force
   local w, h = p.width, p.height
-  surf.request_to_generate_chunks({left + w / 2, 0}, math.ceil(math.max(w, h) / 64) + 1)
+  surf.request_to_generate_chunks({left + w / 2, h / 2}, math.ceil(math.max(w, h) / 64) + 1)
   surf.force_generate_chunk_requests()
   local tiles = {}
   for x = left - 6, left + w + 6 do for y = -6, h + 6 do tiles[#tiles + 1] = {name = "refined-concrete", position = {x, y}} end end

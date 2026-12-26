@@ -18,9 +18,9 @@ row above and below every row of plants, each plant has six beacons, where a row
 from __future__ import annotations
 
 from bp_studio.balance import flows
-from bp_studio.beacons import _output, machine_config, reaches, share
+from bp_studio.beacons import stage_output, machine_config, reaches, share
 from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports
-from bp_studio.models import Direction21, PlacedEntity, StudioConfig
+from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import _fewer
 from bp_studio.pieces import Piece, Port
 from bp_studio.planner import StagePlan, choose_inserter
@@ -39,7 +39,7 @@ class _No(Exception):
 
 def fluid_row_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
     """The smallest stacks of plant rows that make what is needed, or none when the recipe or the settings do not fit."""
-    if len(stages) != 1:
+    if len(stages) != 1 or cfg.beacon_strategy == BeaconStrategy.NONE:
         return []
     s = stages[0]
     if not s.beacon_module or len(s.fluid_inputs_each) != 1 or not 1 <= len(s.item_inputs_each) <= 2 or len(s.recipe.results) != 1:
@@ -112,7 +112,7 @@ def _build(s: StagePlan, cfg: StudioConfig, halves: int, n: int, ends: str) -> P
     outputs: list[Port] = []
 
     def fast(m: PlacedEntity) -> float:
-        return _output(product, s.recipe.name, config, sum(reaches(b, m) for b in beacons)) / max(1e-9, each)
+        return stage_output(s, config, sum(reaches(b, m) for b in beacons)) / max(1e-9, plan.output_per_sec_each)
 
     # Substations sit across the T and I rows, between two plants; one every six plants keeps everything in reach
     users_x0 = min(e.x for e in entities if e.role in ("primary", "beacon"))

@@ -19,6 +19,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # The Python of the page (Pyodide): only to compile the program for it, build_site.py finds it as python3.14
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

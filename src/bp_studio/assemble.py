@@ -18,7 +18,7 @@ import time
 from typing import Any
 
 from bp_studio.beacons import reaches
-from bp_studio.catalog import STAYS, BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, PoleSpec, fuel_per_sec, get_fluidbox_ports, get_recipe, scaled_module_effects
+from bp_studio.catalog import STAYS, BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, QUALITY_MULT, PoleSpec, fuel_per_sec, get_fluidbox_ports, get_recipe, left_per_craft, scaled_module_effects
 from bp_studio.flow import check_flow, check_fluids, one_lane_entries
 from bp_studio.oracle import LANES
 from bp_studio.layout import _count_beacons_per_machine, poles_for
@@ -150,17 +150,25 @@ def share_lanes(cells: list[CellLayout], cfg: StudioConfig) -> list[CellLayout] 
     """
     lane = BELTS[cfg.belt_tier].items_per_sec / 2
     made = [_paired(c.piece) for c in cells]
-    flow: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0])
-    users: Counter[tuple[str, str]] = Counter()
-    for c, (_, pairs) in zip(cells, made):
-        for pair in pairs:
-            users[pair] += c.copies
-            for k in (0, 1):
-                ways = pairs.count(pair) + sum(q.item == pair[k] for q in c.piece.inputs) - sum(pair[k] in other for other in pairs)
-                flow[pair][k] += c.needs[pair[k]] / ways * c.copies
-    good = {p for p, n in users.items() if n > 1}
+    # A cell takes part with all its pairs or not at all, so a pair may lose users when another one has too few
+    good = {p for _, pairs in made for p in pairs}
+    while True:
+        users: Counter[tuple[str, str]] = Counter()
+        for c, (_, pairs) in zip(cells, made):
+            if set(pairs) <= good:
+                users.update({p: c.copies * pairs.count(p) for p in set(pairs)})
+        left = {p for p in good if users[p] > 1}
+        if left == good:
+            break
+        good = left
     if not good:
         return None
+    flow: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0])
+
+    def room(x: float, y: float) -> float:
+        """What a belt with `x` on one lane and `y` on the other counts as: a lane that is nearly full takes a belt of its own."""
+        return max(x + y, 2 * max(x, y) * LANE_SAFE / 0.95)
+
     out = []
     for c, (piece, pairs) in zip(cells, made):
         if not pairs or not set(pairs) <= good:
@@ -168,30 +176,30 @@ def share_lanes(cells: list[CellLayout], cfg: StudioConfig) -> list[CellLayout] 
             continue
         needs = dict(c.needs)
         for a, b in set(pairs):
-            n = pairs.count((a, b))
-            for item in (a, b):
+            n, parts = pairs.count((a, b)), []
+            for k, item in enumerate((a, b)):
                 rest = sum(q.item == item for q in piece.inputs)
-                part = c.needs[item] * n / (n + rest)
-                needs[f"{a}|{b}"] = needs.get(f"{a}|{b}", 0.0) + part
-                needs[item] -= part
+                parts.append(c.needs[item] * n / (rest + sum(item in p for p in pairs)))
+                flow[a, b][k] += parts[k] * c.copies
+                needs[item] -= parts[k]
                 if not rest:
-                    del needs[item]
+                    needs[item] = 0.0
+            needs[f"{a}|{b}"] = room(*parts)
+        needs = {i: r for i, r in needs.items() if r > 0 or any(q.item == i for q in piece.inputs)}
         out.append(replace(c, piece=piece, needs=needs, others=[]))
     belt = BELTS[cfg.belt_tier].belt_name
     for pair in sorted(good):
         a, b = pair
-        whole = sum(c.needs.get(f"{a}|{b}", 0.0) * c.copies for c in out)
-        if not whole:
-            continue
+        whole = sum(flow[pair])
         copies = max(1, math.ceil(max(flow[pair]) / lane - 0.005), math.ceil(whole / (2 * lane) - 0.005))
         junction = Piece(
             [PlacedEntity(name=belt, x=0, y=y, direction=d, role="in_belt") for y, d in ((0, Direction21.SOUTH), (1, Direction21.EAST), (2, Direction21.NORTH))], 1, 3,
             [Port(a, "item", (0, 0), Direction21.SOUTH.value, False), Port(b, "item", (0, 2), Direction21.NORTH.value, False)],
             [Port(f"{a}|{b}", "item", (0, 1), Direction21.EAST.value, False)],
         )
-        share = whole / (flow[pair][0] + flow[pair][1]) / copies
-        rate = whole / copies
-        out.insert(0, CellLayout(f"{a}|{b}", copies, junction, rate, {a: flow[pair][0] * share, b: flow[pair][1] * share}, rate))
+        # as much as its users count, so that the two sides of the belt agree
+        rate = sum(c.needs.get(f"{a}|{b}", 0.0) * c.copies for c in out) / copies
+        out.insert(0, CellLayout(f"{a}|{b}", copies, junction, rate, {a: flow[pair][0] / copies, b: flow[pair][1] / copies}, rate))
     return out
 
 
@@ -370,9 +378,12 @@ class Assembler:
     def _mixed(self, item: str, outs: list[tuple[float, tuple[int, int]]], ins: list[tuple[float, tuple[int, int]]], rate: float, capacity: float) -> list[_Net]:
         """Producers and consumers on as few belts as possible, with a mixer between them."""
         full = capacity * self.full
+        if not ins:
+            raise Unbuildable(f"{item} leaves on more than one belt and cannot be dealt to several")
         # A belt that joins another one from the side fills one lane only, so every producer keeps its own
         brought = [([p], []) for _, p in outs] if outs else [([], [])] * math.ceil(rate / full)
         taken = _share_out([], ins, math.ceil(rate / full), max(full, max(r for r, _ in ins)))
+        taken = [t for t in taken if t[1]]  # a belt without users would lead out of the factory
         # The fullest belts leave in the middle, where they can be fed from both sides
         loads = dict((p, r) for r, p in ins)
         taken.sort(key=lambda t: sum(loads[p] for p in t[1]))
@@ -567,11 +578,12 @@ class Assembler:
         return True
 
 
-def _fuel_needed(entities: list[PlacedEntity], rate: float) -> float:
-    """Nutrients a second that the chambers of this layout burn while it makes `rate`. It depends on their modules and on the
+def _fuel_needed(entities: list[PlacedEntity], rates: dict[str, float]) -> float:
+    """Nutrients a second that the chambers of this layout burn while each recipe makes its part of `rates`. It depends on their modules and on the
     beacons that really reach them, not on the plan: a row without beacons needs more machines and burns more for the same."""
     beacons = [e for e in entities if e.role == "beacon"]
-    burnt, made = 0.0, 0.0
+    burnt: dict[str, float] = defaultdict(float)
+    made: dict[str, float] = defaultdict(float)
     for m in (e for e in entities if e.role == "primary"):
         spec = MACHINES[m.name]
         if not fuel_per_sec(m.name, spec.power_kw):
@@ -587,9 +599,10 @@ def _fuel_needed(entities: list[PlacedEntity], rate: float) -> float:
                 speed += s * n * BEACON_EFF[b.quality] / math.sqrt(len(near))
                 power += c * n * BEACON_EFF[b.quality] / math.sqrt(len(near))
         rec = get_recipe(m.recipe or "")
-        burnt += fuel_per_sec(m.name, spec.power_kw * max(0.2, 1.0 + power))
-        made += spec.crafting_speed * max(0.2, 1.0 + speed) / rec.energy_required * rec.results[0][1] * (1.0 + prod)
-    return burnt * min(1.0, rate / made) if made else 0.0
+        burnt[rec.name] += fuel_per_sec(m.name, spec.power_kw * max(0.2, 1.0 + power))
+        crafts = spec.crafting_speed * QUALITY_MULT[m.quality] * max(0.2, 1.0 + speed) / rec.energy_required
+        made[rec.name] += crafts * left_per_craft(rec, rec.results[0][0], 1.0 + prod)
+    return sum(b * min(1.0, rates.get(r, 0.0) / made[r]) for r, b in burnt.items() if made[r] > 0)
 
 
 def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution], cfg: StudioConfig, name: str) -> BlueprintVariant:
@@ -637,18 +650,25 @@ def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution]
         for item, rate in c.needs.items():
             if item not in made or item == FUEL_ITEM:
                 raw[item] += rate * c.copies
-    made_per_sec = cells[-1].rate * cells[-1].copies * share
     left = {i: feeds for i, (_, feeds) in leftovers(cells, cfg).items()}
     used = {i for c in cells for i in c.needs}
     leaves = {i: 0.0 if i in made and i in used else r - (raw.get(i, 0.0) if left.get(i, True) and i not in (FUEL_ITEM, WASTE) else 0.0) for i, r in spare.items()}
     entities = f.entities
-    fuel = _fuel_needed(entities, made_per_sec)
+    rates: dict[str, float] = defaultdict(float)
+    planned = 0.0  # what the plan expected the chambers to burn; the rest of the nutrients is an ingredient, as of eggs
+    for c, dag in zip(cells, dags):
+        for s in dag.stages:
+            rates[s.recipe.name] += s.required_per_sec * c.copies * share
+            planned += fuel_per_sec(s.machine.name, s.power_kw_per_machine) * s.exact_machines * c.copies
+    fuel = _fuel_needed(entities, rates)
     if fuel and FUEL_ITEM in raw:
         # the panels at the entries said what the plan expected
         said = raw[FUEL_ITEM]
+        fuel += max(0.0, said - planned) if said > planned * 1.001 else 0.0
         raw[FUEL_ITEM] = round(fuel, 3)
+        lines = max(1, sum(bool(e.flow_per_sec and e.icon_name and LANES in e.icon_name and FUEL_ITEM in e.icon_name.split(LANES)) and e.role != "out_belt" for e in entities))
         entities = [
-            e.model_copy(update={"flow_per_sec": round(e.flow_per_sec * (fuel / said if e.icon_name == FUEL_ITEM else 1.0) + (fuel - said if LANES in e.icon_name else 0.0), 4)})
+            e.model_copy(update={"flow_per_sec": round(e.flow_per_sec * (fuel / said if e.icon_name == FUEL_ITEM else 1.0) + ((fuel - said) / lines if LANES in e.icon_name else 0.0), 4)})
             if e.flow_per_sec and e.icon_name and FUEL_ITEM in e.icon_name.split(LANES) and e.role != "out_belt" else e
             for e in entities
         ]

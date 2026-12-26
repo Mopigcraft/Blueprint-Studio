@@ -19,9 +19,9 @@ import math
 from dataclasses import replace
 
 from bp_studio.balance import flows
-from bp_studio.beacons import _output, machine_config, reaches, share
+from bp_studio.beacons import stage_output, machine_config, reaches, share
 from bp_studio.catalog import BELTS
-from bp_studio.models import Direction21, PlacedEntity, StudioConfig
+from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import _fewer, _No, _Plan, _power
 from bp_studio.pieces import Piece, Port
 from bp_studio.planner import StagePlan, choose_inserter
@@ -38,7 +38,7 @@ def sandwich_pieces(stages: list[StagePlan], cfg: StudioConfig, joined: bool = F
     `joined`: the things that share the top belt come in from the sides of an extra first tile, each onto its own lane, as
     feed lines of a puzzle can bring them; otherwise they are put on the lanes at the belt's first tile.
     """
-    if not stages or not all(s.beacon_module for s in stages) or len(stages) > 2:
+    if cfg.beacon_strategy == BeaconStrategy.NONE or not stages or not all(s.beacon_module for s in stages) or len(stages) > 2:
         return []
     if any(s.machine.width != 3 or s.machine.height != 3 or s.fluid_inputs_each or len(s.recipe.results) != 1 for s in stages):
         return []
@@ -164,7 +164,7 @@ def _build(kind: str, stages: list[StagePlan], cfg: StudioConfig, n_h: int, n_c:
         s = first if first is not None and m.recipe == first.recipe.name else last
         assert s is not None
         plan_each = (h_plan if s is first else c_plan).item_out_per_sec_each
-        return _output(s.item_name, s.recipe.name, config, sum(reaches(b, m) for b in beacons)) / max(1e-9, plan_each)
+        return stage_output(s, config, sum(reaches(b, m) for b in beacons)) / max(1e-9, plan_each)
 
     c_plan = _fewer(last, n_c)
     h_plan = _fewer(first, n_h) if first else None

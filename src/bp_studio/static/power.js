@@ -5,13 +5,16 @@ const PW_KINDS = ["steam", "solar", "nuclear", "fusion"];
 const PW_SIZES = {steam: [20, 40, 100], solar: [5, 10, 40], nuclear: [480, 1120, 5000], fusion: [450, 1200, 5000]};
 const PW_PLANETS = {nauvis: [150, [5, 10, 40]], vulcanus: [600, [20, 100, 400]], gleba: [75, [5, 20, 50]], fulgora: [40, [2, 10, 30]]};  // most megawatts of the sun, ready sizes
 const PW_BLOCKS = [0, 1, 4, 9];  // roboports of a block of 50 x 50 each; 0: a plant for the wanted power
+// One block of 50 x 50 with a roboport: panels, accumulators, megawatts day and night (solar_tiles.json, solar_mw)
+const PW_SUN = {nauvis: [196, 166, 8.2], vulcanus: [203, 148, 34], gleba: [214, 129, 4.4], fulgora: [245, 18, 2]};
 const PW_LIMITS = {steam: [1, 500], solar: [1, 600], nuclear: [10, 20000], fusion: [25, 20000]};
 const PW_BELTS = {"transport-belt": 15, "fast-transport-belt": 30, "express-transport-belt": 45};  // things per second
 const PW_PUMP = 1200;  // water per second from one offshore pump
 // The same sum as steam_block_mw in power_plants.py: what one belt of fuel feeds, at most 100 boilers in a row
-const pwBlockMw = (fuel, belt) => 3.6 * Math.min(100, Math.floor(PW_BELTS[belt] * .9 * (fuel === "coal" ? 4 : 12) / 3.6 + 1e-9));
+const pwRowMost = (fuel, belt) => Math.min(100, Math.floor(PW_BELTS[belt] * .9 * (fuel === "coal" ? 4 : 12) / 3.6 + 1e-9));
+const pwBlockMw = (fuel, belt) => 3.6 * pwRowMost(fuel, belt);
 const POWER = {built: null, check: null, busy: false, ask: 0, error: "",
-  gear: {kind: "steam", mw: {steam: 40, solar: 10, nuclear: 480, fusion: 1000}, fuel: "coal", belt: "transport-belt", roboports: false, planet: "nauvis", block: 0}};
+  gear: {kind: "steam", mw: {steam: 40, solar: 10, nuclear: 480, fusion: 1000}, fuel: "coal", belt: "transport-belt", roboports: false, planet: "nauvis", block: 0, row: 0}};  // row: boilers side by side at most, 0 as many as the belt feeds
 (() => {
   const kept = PREFS.power;
   if (!kept || typeof kept !== "object") return;
@@ -20,6 +23,7 @@ const POWER = {built: null, check: null, busy: false, ask: 0, error: "",
   if (Object.hasOwn(PW_BELTS, kept.belt)) POWER.gear.belt = kept.belt;
   if (Object.hasOwn(PW_PLANETS, kept.planet)) POWER.gear.planet = kept.planet;
   if (PW_BLOCKS.includes(kept.block)) POWER.gear.block = kept.block;
+  if (Number.isInteger(kept.row) && kept.row >= 2 && kept.row <= 100) POWER.gear.row = kept.row;
   if (typeof kept.roboports === "boolean") POWER.gear.roboports = kept.roboports;
   for (const k of PW_KINDS) if (kept.mw && kept.mw[k] >= PW_LIMITS[k][0] && kept.mw[k] <= PW_LIMITS[k][1]) POWER.gear.mw[k] = Number(kept.mw[k]);
 })();
@@ -69,9 +73,22 @@ function powerFace() {
   }));
   el("pwFuelBox").classList.toggle("folded", g.kind !== "steam");
   el("pwBeltBox").classList.toggle("folded", g.kind !== "steam");
+  el("pwRowBox").classList.toggle("folded", g.kind !== "steam");
+  powerRow();
   el("pwRoboBox").classList.toggle("folded", !sun || block);
   el("pwPlanetBox").classList.toggle("folded", !sun);
   el("pwBlockBox").classList.toggle("folded", !sun);
+  el("pwSunTip").classList.toggle("folded", !sun);
+  if (sun) {
+    el("pwSunRows").replaceChildren(...Object.entries(PW_SUN).map(([planet, [panels, stores, mw]]) => {
+      const row = document.createElement("tr"), name = document.createElement("th");
+      name.scope = "row"; name.textContent = pwName(planet);
+      row.append(name, ...[`100 : ${Math.round(100 * stores / panels)}`, pwMw(mw)].map(x => { const td = document.createElement("td"); td.textContent = x; return td; }));
+      if (planet === g.planet) { row.className = "on"; row.setAttribute("aria-current", "true"); }
+      return row;
+    }));
+    el("pwSunWorth").textContent = t(`pw_worth_${g.planet}`);
+  }
   el("pwMwBox").classList.toggle("folded", block);
   el("pwSizes").classList.toggle("folded", block);
   for (const o of el("pwPlanet").options) o.textContent = pwName(o.value) + (o.disabled ? ` (${t("pw_dark")})` : "");
@@ -96,6 +113,15 @@ function powerFace() {
   el("pwVerify").disabled = POWER.busy || !POWER.built;
   el("pwCopy").disabled = !POWER.built;
   el("pwStop").classList.toggle("hidden", !POWER.busy);
+}
+
+// The longest row of boilers: what it burns at full load must fit on the belt
+function powerRow() {
+  const g = POWER.gear, most = pwRowMost(g.fuel, g.belt), n = g.row ? Math.min(g.row, most) : most, mj = g.fuel === "coal" ? 4 : 12;
+  el("pwRow").max = most;
+  if (document.activeElement !== el("pwRow") || Number(el("pwRow").value) > most) el("pwRow").value = n;
+  el("pwRowWhat").textContent = fill(t(n === most ? "pw_row_most" : "pw_row_what"),
+    {n: fmtNum(n), mw: pwMw(3.6 * n), burn: fmtNum(3.6 * n / mj, 1), fuel: pwName(g.fuel), belt: fmtNum(PW_BELTS[g.belt])});
 }
 
 function pwRow(icon, label, value) {
@@ -127,7 +153,7 @@ function powerRender() {
   el("pwSaid").classList.toggle("warn", !!c && !c.passed);
 }
 
-const pwAsk = () => { const g = POWER.gear; return {kind: g.kind, mw: g.mw[g.kind], fuel: g.fuel, belt: g.belt, roboports: g.roboports, planet: g.planet, block: g.block}; };
+const pwAsk = () => { const g = POWER.gear; return {kind: g.kind, mw: g.mw[g.kind], fuel: g.fuel, belt: g.belt, roboports: g.roboports, planet: g.planet, block: g.block, row: g.row}; };
 function pwSay(text, bad = false) { el("pwStatus").textContent = text; el("pwStatus").classList.toggle("bad", bad); }
 
 async function powerBuild() {
@@ -184,7 +210,13 @@ for (const b of document.querySelectorAll("#pwKind .pw-kind")) b.onclick = () =>
 el("pwMw").oninput = () => powerWant(el("pwMw").value);
 el("pwMw").onblur = () => { el("pwRange").classList.remove("bad"); el("pwMw").value = POWER.gear.mw[POWER.gear.kind]; };
 el("pwFuel").onchange = () => { POWER.gear.fuel = el("pwFuel").value; powerFace(); powerSoon(); };
-el("pwBelt").onchange = () => { POWER.gear.belt = el("pwBelt").value; powerSoon(); };
+el("pwBelt").onchange = () => { POWER.gear.belt = el("pwBelt").value; powerFace(); powerSoon(); };
+el("pwRow").oninput = () => {
+  const g = POWER.gear, n = Number(el("pwRow").value);
+  g.row = n >= pwRowMost(g.fuel, g.belt) ? 0 : n;  // all the way: as long as the belt allows, also after a change of belt
+  powerRow(); powerSoon();
+};
+el("pwRowTip").onclick = () => openTips("steam_row");
 el("pwPlanet").onchange = () => { POWER.gear.planet = el("pwPlanet").value; pwFit(); el("pwRange").classList.remove("bad"); powerFace(); powerSoon(); };
 el("pwRobo").onchange = () => { POWER.gear.roboports = el("pwRobo").checked; powerSoon(); };
 el("pwVerify").onclick = powerVerify;

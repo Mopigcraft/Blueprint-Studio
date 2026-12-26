@@ -26,7 +26,7 @@ import math
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from bp_studio.catalog import BELTS, pole_reach
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
@@ -87,10 +87,11 @@ class PlantRequest(BaseModel):
     belt: FuelBelt = "transport-belt"
     roboports: bool = False
     planet: Planet = "nauvis"
+    row: int = Field(default=0, ge=0, le=1000)  # steam only: boilers side by side at most; 0: as many as the belt feeds
     block: SolarBlock = 0  # solar only: so many roboports, each in a block of 50 x 50; `mw` is then not used
 
     def build(self) -> PowerPlant:
-        return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt, self.planet, self.block)
+        return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt, self.planet, self.block, self.row)
 
 
 class PlantError(ValueError):
@@ -304,15 +305,15 @@ def _steam_block(boilers: int, fuel: str, belt: str) -> _Ground:
     return g
 
 
-def steam_block_mw(fuel: str, belt: str) -> float:
-    """The most one block gives: two rows of boilers, fed by one belt that is 90% full."""
+def steam_block_mw(fuel: str, belt: str, row: int = 0) -> float:
+    """The most one block gives: two rows of boilers (`row` side by side at most), fed by one belt that is 90% full."""
     columns = int(BELTS[belt].items_per_sec * 0.9 * FUEL_MJ[fuel] / BOILER_MW / 2 + 1e-9)
-    return 2 * min(COLUMNS, columns) * BOILER_MW
+    return 2 * min(COLUMNS, columns, row or COLUMNS) * BOILER_MW
 
 
-def _steam(mw: float, fuel: str, belt: str) -> tuple[_Ground, float, dict[str, float], int]:
+def _steam(mw: float, fuel: str, belt: str, row: int = 0) -> tuple[_Ground, float, dict[str, float], int]:
     boilers = math.ceil(mw / BOILER_MW - 1e-9)
-    blocks = math.ceil(boilers * BOILER_MW / steam_block_mw(fuel, belt) - 1e-9)
+    blocks = math.ceil(boilers * BOILER_MW / steam_block_mw(fuel, belt, row) - 1e-9)
     g, left, y = _Ground(), boilers, 0
     for b in range(blocks):
         n = math.ceil(left / (blocks - b))
@@ -377,7 +378,9 @@ def _solar(mw: float, roboports: bool, planet: Planet, block: int) -> tuple[_Gro
 # --- nuclear ----------------------------------------------------------------------------------------------------------
 
 def nuclear_mw(columns: int, rows: int = 2) -> float:
-    """Heat of reactors in a block: every touching neighbour adds the whole power of one reactor."""
+    """Heat of reactors in a block: every touching neighbour adds the whole power of one reactor. Only in straight rows: a
+    nuclear reactor joins its neighbour in the middle of a side, so one tile of shift takes the bonus away (measured in 2.1).
+    Bricks work for fusion reactors only, which join at two places of every side."""
     touching = rows * (columns - 1) + columns * (rows - 1)
     return REACTOR_MW * (rows * columns + 2 * touching)
 
@@ -590,8 +593,9 @@ def _fusion(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
 # ----------------------------------------------------------------------------------------------------------------------
 
 def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool = False, belt: FuelBelt = "transport-belt",
-                planet: Planet = "nauvis", block: SolarBlock = 0) -> PowerPlant:
-    """A whole plant that gives at least `mw` megawatts. `fuel` and `belt` are for steam only; `roboports`, `planet` and `block` for solar
+                planet: Planet = "nauvis", block: SolarBlock = 0, row: int = 0) -> PowerPlant:
+    """A whole plant that gives at least `mw` megawatts. `fuel`, `belt` and `row` (boilers side by
+    side at most, 0: as many as the belt feeds at full load) are for steam only; `roboports`, `planet` and `block` for solar
     only. With `block` (1, 4 or 9 roboports) the size is fixed and `mw` is not used."""
     if kind not in KINDS:
         raise PlantError(f"unknown kind of power plant: {kind}; one of {', '.join(KINDS)}")
@@ -612,7 +616,9 @@ def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool
             raise PlantError(f"unknown fuel: {fuel}; one of {', '.join(FUEL_MJ)}")
         if belt not in get_args(FuelBelt):
             raise PlantError(f"unknown belt: {belt}; one of {', '.join(get_args(FuelBelt))}")
-        g, made, first, copies = _steam(mw, fuel, belt)
+        if row and row < 2:
+            raise PlantError("a row has at least 2 boilers side by side")
+        g, made, first, copies = _steam(mw, fuel, belt, row)
     elif kind == "solar":
         g, made, first, copies = _solar(mw, roboports, planet, block)
     elif kind == "nuclear":

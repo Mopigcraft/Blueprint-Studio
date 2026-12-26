@@ -51,7 +51,7 @@ def test_the_heated_furnace_has_heat_next_to_everything() -> None:
     assert heat.cold(v.entities) == []
     assert heat.unfed(v) == []
     assert heat.heat_mw(v.entities) == pytest.approx(0.1 + 6 * 0.01 + 0.05 + 0.03)  # furnace, six belts, two arms
-    assert heat.towers(heat.heat_mw(v.entities)) == 1
+    assert heat.towers(heat.heat_mw(v.entities)) == 1 and (heat.towers(40.0), heat.towers(40.1)) == (1, 2)
 
 
 def test_without_heat_pipes_everything_that_takes_heat_is_cold() -> None:
@@ -161,3 +161,10 @@ def test_heated_rows_work_on_aquilo(recipe: str, rate: float) -> None:
     (r,) = report["results"]
     assert (r["failed_placements"], r["frozen"], r["passed"]) == (0, 0, True), r["frozen_names"]
     assert reaches_rate(r["real_items_per_sec"], rate, recipe), r["real_items_per_sec"]
+
+
+def test_a_full_row_says_what_its_lane_carries_not_what_its_machines_could() -> None:
+    from bp_studio.models import QualityTier
+
+    v = aquilo.rows_for(StudioConfig(target_recipe="ammonia-rocket-fuel", target_items_per_sec=5.0, belt_tier="transport-belt", quality=QualityTier.LEGENDARY))
+    assert v is not None and 5.0 <= v.items_per_sec and v.max_belt_load_pct <= 100.0  # was 100.8

@@ -1,5 +1,6 @@
 // The start of the page, the last of its own scripts to load: init(), the mouse and fingers on the chart and the drawing.
 async function init() {
+  if (window.BP_LOADED) await window.BP_LOADED;  // in the browser the first answers may come before the last script
   catalog = await (await fetch("/api/catalog")).json();
   // The player's game, said once at the start: what will not work without Factorio 2.1 with Space Age
   renderGameWarn();
@@ -35,6 +36,7 @@ async function init() {
   setRate(rateNow);
 
   if (el("chkRemember").checked) pick("selPlanetPreset", PREFS.planet);
+  if (window.BP_WEB) await setLang(currentLang);  // the program may still be loading: the page has its words already
   await refreshSupplyPreview(true);
   if (el("chkRemember").checked && PREFS.product === selectedRecipe) {
     for (const id of SOURCES) pick(id, (PREFS.sources || {})[id]);

@@ -1216,7 +1216,8 @@ def _outer_parts(req: MallRequest, src: dict[str, str]) -> list[str]:
         if u.kind == "helper":
             item = RECIPES[u.recipe].results[0][0]
             # only parts made from plates: a head of it needs nothing that is made itself
-            if all(src.get(n) == "belt" for n, _a, _k in RECIPES[u.recipe].ingredients):
+            # and not what the player asked to come another way
+            if item not in req.sources and all(src.get(n) == "belt" for n, _a, _k in RECIPES[u.recipe].ingredients):
                 count[item] = count.get(item, 0) + 1
     many = sorted((i for i, c in count.items() if c >= OUTER_MIN_HELPERS), key=lambda i: (-count[i], i))
     return many[:OUTER_PARTS]

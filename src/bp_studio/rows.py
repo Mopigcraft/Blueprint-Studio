@@ -26,7 +26,7 @@ from itertools import product
 import math
 
 from bp_studio.balance import flows
-from bp_studio.beacons import REACH, _output, machine_config, reaches, share, thinned
+from bp_studio.beacons import REACH, stage_output, machine_config, reaches, share, thinned
 from bp_studio.catalog import BELTS, FUEL_ITEM, PIPE_TUNNEL_REACH, RECIPES, get_fluidbox_ports, inserter_speed, port_fluids, research_of, spoil_ticks
 from bp_studio.flow import check_flow, check_fluids
 from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
@@ -133,7 +133,7 @@ def _peaks(plan: _Plan, rows: list[_Row], sizer: _Sizer) -> list[list[float]]:
     speeds: list[list[list[float]]] = []
     for row in rows:
         speeds.append([
-            [_output(s.item_name, s.recipe.name, sizer.config, sum(reaches(b, m) for b in beacons)) for m in plan.entities if m.role == "primary" and m.y == row.machines[k]]
+            [stage_output(s, sizer.config, sum(reaches(b, m) for b in beacons)) for m in plan.entities if m.role == "primary" and m.y == row.machines[k]]
             for k, s in enumerate(sizer.stages)
         ])  # fmt: skip
     busy = [min(1.0, s.required_per_sec * 1.02 / sum(sum(row[k]) for row in speeds)) for k, s in enumerate(sizer.stages)]
@@ -467,7 +467,7 @@ class _Sizer:
                 beacon_rows * sum(left + 3 * b - REACH < x + w and left + 3 * b + 3 + REACH > x for b in range(many)) if beacon_rows else 0
                 for x in (j * (w + gap) for j in range(n))
             ]
-            self._speed[key] = [_output(s.item_name, s.recipe.name, self.config, r) for r in reached]
+            self._speed[key] = [stage_output(s, self.config, r) for r in reached]
         return self._speed[key]
 
     def least(self, k: int, rows: int, gap: int, beacon_rows: int, wide: bool) -> int | None:
@@ -884,7 +884,7 @@ def _hand(plan: _Plan, sizer: _Sizer, row: _Row, xs: list[list[int]], cfg: Studi
     first, last = sizer.stages
     beacons = [e for e in plan.entities if e.role == "beacon"]
     makers = [m for m in plan.entities if m.role == "primary" and m.y == row.machines[0]]
-    makes = min(_output(first.item_name, first.recipe.name, sizer.config, sum(reaches(b, m) for b in beacons)) for m in makers)
+    makes = min(stage_output(first, sizer.config, sum(reaches(b, m) for b in beacons)) for m in makers)
     needs = sizer._per[1][first.item_name] * peak[1]
     if makes * len(makers) < needs * len(xs[1]) * 0.97:
         raise _No

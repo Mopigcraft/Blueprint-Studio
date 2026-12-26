@@ -165,8 +165,8 @@ def lane_choices(feeds: list[dict[str, Any]], limit: int = 40) -> list[dict[str,
         ]
         options.append(opts or [(tuple(f["lanes"]), 0)])
     ways = []
-    for pick in product(*options):
-        if len(ways) > 5_000:
+    for seen, pick in enumerate(product(*options)):
+        if len(ways) > 5_000 or seen > 200_000:  # with many belts and no way that fits, all of them would take hours
             break
         if needed <= {n for lanes, _ in pick for n in lanes if n}:
             ways.append((sum(s for _, s in pick), pick))

@@ -85,3 +85,27 @@ def test_two_cells_share_a_belt_with_two_ingredients() -> None:
     junction, users = cells
     assert (junction.item, junction.copies, junction.needs) == ("a|b", 1, {"a": 6.0, "b": 9.0}) and users.needs == {"a|b": 5.0}
     assert len(Assembler(cells, cfg).nets) == 4  # a, b, both together, x
+
+
+def _pair_piece(items: tuple[str, str], product: str) -> Piece:
+    def belt(x: int, y: int, way: Direction21) -> PlacedEntity:
+        return PlacedEntity(name=TURBO, x=x, y=y, direction=way, role="in_belt")
+
+    body = [belt(0, 0, Direction21.SOUTH), belt(0, 1, Direction21.EAST), belt(0, 2, Direction21.NORTH), belt(1, 1, Direction21.EAST)]
+    return Piece(body, 2, 3, [Port(items[0], "item", (0, 0), 8, False), Port(items[1], "item", (0, 2), 0, False)], [Port(product, "item", (1, 1), 4, False)])
+
+
+def test_a_shared_belt_is_as_full_as_its_fuller_lane() -> None:
+    """40/s and 4/s: together less than a turbo belt, but one lane carries 30. All users hung on one belt and got 3/4."""
+    cfg = StudioConfig(belt_tier=TURBO)
+    cells = share_lanes([CellLayout("x", 4, _pair_piece(("a", "b"), "x"), 1.0, {"a": 10.0, "b": 1.0}, 1.0)], cfg)
+    assert cells is not None and cells[0].copies == 2 and cells[0].needs == {"a": 20.0, "b": 2.0}
+    assert sum(len(n["sinks"]) == 2 and len(n["sources"]) == 1 for n in Assembler(cells, cfg).spec["nets"]) == 2
+
+
+def test_a_cell_that_stays_out_does_not_count_for_the_shared_belt() -> None:
+    cfg = StudioConfig(belt_tier=TURBO)
+    one, other = CellLayout("x", 1, _pair_piece(("a", "b"), "x"), 1.0, {"a": 2.0, "b": 3.0}, 1.0), CellLayout("y", 1, _pair_piece(("a", "c"), "y"), 1.0, {"a": 2.0, "c": 3.0}, 1.0)
+    assert share_lanes([one, other], cfg) is None
+    cells = share_lanes([one, one, other], cfg)
+    assert cells is not None and cells[0].needs == {"a": 4.0, "b": 6.0} and [c.item for c in cells] == ["a|b", "x", "x", "y"]

@@ -1148,7 +1148,7 @@ def verify_variants_in_factorio(
         by_id[r["variant_id"]] for r in rep["results"]
         if r["variant_id"] in by_id and r.get("warm_ticks") is not None and r["real_items_per_sec"] < by_id[r["variant_id"]].items_per_sec * 0.97
         and not r.get("frozen")  # a frozen building does not thaw by waiting longer
-        and r["warm_ticks"] < (warmup or 14_400) and _window(by_id[r["variant_id"]].items_per_sec) < 10**9
+        and r["warm_ticks"] < _whole_warmup([by_id[r["variant_id"]]], warmup) and _window(by_id[r["variant_id"]].items_per_sec) < 10**9
     ]  # fmt: skip
     if again and rep["ok"] and not (stop and stop()):
         second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own, standstill, pasted)
@@ -1162,6 +1162,13 @@ def verify_variants_in_factorio(
         elif r["variant_id"] in by_id:
             _count_standstill(r, by_id[r["variant_id"]].items_per_sec)
     return rep
+
+
+def _whole_warmup(variants: list[BlueprintVariant], warmup: int | None) -> int:
+    """Belts, machine buffers and inserter hands must fill up first; a shorter run understates the output.
+    4 in-game minutes settle a small factory, one with dozens of machines needs about 20."""
+    ticks = warmup or (14_400 if max((sum(1 for e in v.entities if e.recipe) for v in variants), default=0) <= 18 else 72_000)
+    return max(ticks, HEATED_WARMUP) if any(v.planet for v in variants) else ticks
 
 
 def spoils(v: BlueprintVariant) -> bool:
@@ -1227,11 +1234,7 @@ def _verify_once(
     if any(e.name == SILO for v in variants for e in v.entities):
         # rockets start in turns: ten of them, so that the moment the count begins does not decide the result
         measure_ticks = max(measure_ticks, 10 * max(SILO_CYCLE.values()))
-    # Belts, machine buffers and inserter hands must fill up first; a shorter run understates the output.
-    # 4 in-game minutes settle a small factory, one with dozens of machines needs about 20.
-    warmup_ticks = warmup or (14_400 if max((sum(1 for e in v.entities if e.recipe) for v in variants), default=0) <= 18 else 72_000)
-    if any(v.planet for v in variants):
-        warmup_ticks = max(warmup_ticks, HEATED_WARMUP)
+    warmup_ticks = _whole_warmup(variants, warmup)
     warmup_ticks, measure_ticks = loop_times(variants, warmup_ticks, measure_ticks)
     from bp_studio.exporter import export_blueprint_string  # it builds on this module
 

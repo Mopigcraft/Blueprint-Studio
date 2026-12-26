@@ -129,3 +129,17 @@ def test_the_browser_version_knows_every_core(tmp_path: Path) -> None:
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     done = subprocess.run([sys.executable, "-c", code, str(tmp_path / "home")], capture_output=True, text=True, env=env, timeout=120)
     assert "CORES 7 7" in done.stdout, done.stderr[-2000:]
+
+
+def test_the_page_starts_without_waiting_for_python(tmp_path: Path) -> None:
+    """The first answers are made with the page, from the same program: the bridge gives them before Python runs."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import build_site
+
+    build_site.first_answers(tmp_path / "first.json")
+    first = json.loads((tmp_path / "first.json").read_text(encoding="utf-8"))
+    bridge = (ROOT / "web" / "bridge.js").read_text(encoding="utf-8")
+    assert set(first) == {"/api/catalog", "/api/mall/options"} and all(f'"{p}"' in bridge for p in first)
+    assert first["/api/catalog"]["game_check"] == {"problem": "browser"} and first["/api/mall/options"]["game"] is False
+    assert len(first["/api/catalog"]["recipes"]) > 200 and "cpu_count" in first["/api/catalog"]
+    assert str(tmp_path) not in json.dumps(first) and str(Path.home().name) not in json.dumps(first)

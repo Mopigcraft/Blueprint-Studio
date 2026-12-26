@@ -5,7 +5,7 @@ Every message also carries a `Say` (a code with its numbers and names): the page
 from __future__ import annotations
 
 import math
-from bp_studio.catalog import BELTS, BURNERS, MACHINES, SILO, get_recipe, made_per_craft
+from bp_studio.catalog import BELTS, BURNERS, MACHINES, SILO, get_recipe, made_per_craft, silo_rate
 from bp_studio.egg_farm import is_egg_farm
 from bp_studio.layout import validate_fluid_isolation
 from bp_studio.models import AuditFinding, AuditReport, BlueprintVariant, ModulePreset, Say, StageReport, StudioConfig
@@ -16,7 +16,7 @@ from bp_studio.simulator import machine_effects
 TO_DO = {"take_away", "launch"}
 
 
-def _spare_machines(variant: BlueprintVariant) -> list[tuple[StageReport, float, int]]:
+def _spare_machines(variant: BlueprintVariant, config: StudioConfig) -> list[tuple[StageReport, float, int]]:
     """Stages under 60% busy that could do with fewer machines: (stage, how busy, machines too many).
 
     Counted with the modules and beacons the machines of the layout really have: the plan counts beacons that may not fit,
@@ -31,7 +31,10 @@ def _spare_machines(variant: BlueprintVariant) -> list[tuple[StageReport, float,
         count, busy = s.machine_count, s.utilization_pct / 100.0
         if mine:
             recipe = get_recipe(s.recipe_name)
-            can = sum(speed / recipe.energy_required * made_per_craft(recipe, recipe.results[0][0], 1.0 + prod) for speed, prod in mine)
+            each = [speed / recipe.energy_required * made_per_craft(recipe, recipe.results[0][0], 1.0 + prod) for speed, prod in mine]
+            if s.machine_name == SILO:  # its launches take time, however fast it crafts
+                each = [silo_rate(e, config.quality) for e in each]
+            can = sum(each)
             count, busy = len(mine), min(1.0, s.required_per_sec / max(1e-9, can))
         spare = count - math.ceil(count * busy - 1e-9)
         if count >= 2 and busy < 0.6 and spare >= 1:
@@ -98,7 +101,7 @@ def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditRepor
         ok(f"Inserter Capacity: All machine inputs & outputs meet flow rates{extra}.", "inserter_ok", dual=dual_cnt)
 
     # 3. Balance (90-120%) & Machine Utilization (>=60%)
-    if under := _spare_machines(variant):
+    if under := _spare_machines(variant, config):
         st, busy, spare = under[0]
         find(
             "warning", "Machine Utilization (>=60%)",
@@ -134,7 +137,7 @@ def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditRepor
 
     # 5. Space Age Machine Upgrade Tip
     if config.machines.electronics != "electromagnetic-plant" and any(
-        "electronics" in get_recipe(s.recipe_name).categories for s in variant.stages
+        "electromagnetics" in get_recipe(s.recipe_name).categories for s in variant.stages
     ):
         find(
             "tip", "Space Age Machine",

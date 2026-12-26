@@ -82,7 +82,8 @@ def _build(a: StagePlan, b: StagePlan, prod: StagePlan, cons: StagePlan, steel: 
             plan.entities.append(PlacedEntity(name=name, x=x, y=y, direction=d, quality=cfg.quality, role=role))
 
         def machine(st: StagePlan, x: int, y: int) -> None:
-            plan.entities.append(PlacedEntity(name=st.machine.name, x=x, y=y, width=3, height=3, quality=cfg.quality, recipe=st.recipe.name, role="primary"))
+            modules = {st.machine_module: st.machine.module_slots} if st.machine_module and st.machine.module_slots else {}
+            plan.entities.append(PlacedEntity(name=st.machine.name, x=x, y=y, width=3, height=3, quality=cfg.quality, recipe=st.recipe.name, modules=modules, role="primary"))
 
         def arm_for(rate: float, long: bool) -> str:
             if long:

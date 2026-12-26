@@ -531,10 +531,14 @@
         <p id="pwKindWhat" class="ml-muted"></p>
         <label id="pwPlanetBox" class="ow-field ow-fold folded"><span data-i18n="pw_planet"></span><select id="pwPlanet"><option value="nauvis"></option><option value="vulcanus"></option><option value="gleba"></option><option value="fulgora"></option><option value="aquilo" disabled></option></select></label>
         <div id="pwBlockBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_shape"></span><div id="pwBlock" class="pw-kinds" role="group" data-i18n-label="pw_shape"></div><small id="pwBlockWhat"></small></div>
+        <details id="pwSunTip" class="ow-ways pw-sun-tip ow-fold ow-tall folded"><summary data-i18n="pw_tip"></summary><div class="ow-ways-in">
+          <table><thead><tr><th scope="col" data-i18n="pw_planet"></th><th scope="col" data-i18n="pw_tip_mix"></th><th scope="col" data-i18n="pw_tip_gives"></th></tr></thead><tbody id="pwSunRows"></tbody></table>
+          <p id="pwSunWorth"></p><p class="ml-muted" data-i18n="pw_tip_all"></p></div></details>
         <label id="pwMwBox" class="ow-field ow-fold ow-tall"><span data-i18n="pw_mw"></span><input id="pwMw" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="pwRange"/><small id="pwRange" class="pw-range"></small></label>
         <div id="pwSizes" class="chips ow-fold" role="group" data-i18n-label="pw_mw"></div>
         <label id="pwFuelBox" class="ow-field ow-fold"><span data-i18n="pw_fuel"></span><select id="pwFuel"><option value="coal"></option><option value="solid-fuel"></option></select></label>
         <label id="pwBeltBox" class="ow-field ow-fold"><span data-i18n="pw_belt"></span><select id="pwBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option></select></label>
+        <div id="pwRowBox" class="ow-field ow-fold ow-tall"><span class="pw-label"><label for="pwRow" data-i18n="pw_row"></label><button id="pwRowTip" class="btn icon" type="button" data-i18n-title="tip_steam_row_t" data-i18n-label="tip_steam_row_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><input id="pwRow" class="pw-row-in" type="range" min="2" step="1" aria-describedby="pwRowWhat"/><small id="pwRowWhat"></small></div>
         <label id="pwRoboBox" class="ow-check ow-fold folded"><input id="pwRobo" type="checkbox"/><span data-i18n="pw_robo"></span></label>
         <div id="pwResult" class="ow-result hidden">
           <div id="pwKpis" class="ml-kpis"></div>
@@ -658,13 +662,13 @@ if (API) {
   box.classList.toggle("web", !!API);
   let down = false, fails = 0, worded = false;
   const show = () => { if (down) return; down = true; box.hidden = false; requestAnimationFrame(() => box.classList.add("open")); };
-  // Scripts one after another, in order (a script added by a script runs as soon as it arrives unless async is off);
+  // Scripts fetched together, run in order (a script added by a script runs as soon as it arrives unless async is off);
   // one that fails is passed over, as a script element in the page would be (a language file not made yet)
-  const load = list => list.reduce((p, src) => p.then(() => new Promise(ok => {
+  const load = list => Promise.all(list.map(src => new Promise(ok => {
     const s = document.createElement("script"); s.src = src; s.async = false; s.onload = ok;
     s.onerror = () => { console.warn("Blueprint Studio: could not load", src); ok(); };
     document.body.append(s);
-  })), Promise.resolve());
+  })));
   // On GitHub Pages without the helper: the box in the reader's language (the words come from this site, not the helper)
   async function words() {
     if (worded || !window.BP_SCRIPTS) return;
@@ -688,7 +692,9 @@ if (API) {
       await new Promise(ok => { go.onclick = ok; });
       box.classList.remove("open"); setTimeout(() => { box.hidden = true; }, 300);
     }
-    await load(window.BP_SCRIPTS);
+    window.BP_LOADED = load(window.BP_SCRIPTS);
+    await window.BP_LOADED;
+    window.dispatchEvent(new Event("bp-page"));  // bridge.js: the page can be used, the rest loads behind it
   }
   async function check() {
     try {

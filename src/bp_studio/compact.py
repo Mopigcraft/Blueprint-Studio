@@ -268,7 +268,8 @@ class _Axis:
                 self.rigid(i, j)
                 self._keep_out(i, j, {"pipe-to-ground"})
         for i, n in enumerate(self.nodes):
-            if n.e.name == "pipe" and set(joined[i]) == {E, W} and not (self.walls and n.x in (0, self.width - 1)):
+            marked = getattr(n.e, "kept", False) or getattr(n.e, "port", "") or n.e.icon_name  # an entry, or wired: it stays
+            if n.e.name == "pipe" and set(joined[i]) == {E, W} and not marked and not (self.walls and n.x in (0, self.width - 1)):
                 self.plain.add(i)
         for i, j, d, (_, y) in links:
             if d == S:
@@ -347,7 +348,7 @@ class _Axis:
 
     def _power_and_beacons(self) -> None:
         poles = [i for i, n in enumerate(self.nodes) if n.e.role == "pole" and n.e.name in POLES]
-        powered = [i for i, n in enumerate(self.nodes) if n.e.role in ("primary", "sub_craft", "inserter", "beacon", "roboport") or getattr(n.e, "needs_power", False)]
+        powered = [i for i, n in enumerate(self.nodes) if n.e.role in ("primary", "sub_craft", "inserter", "beacon", "roboport", "pump") or getattr(n.e, "needs_power", False)]
         for i in powered:
             n = self.nodes[i]
             best = None
@@ -530,11 +531,11 @@ def size_of(entities: list[PlacedEntity]) -> tuple[int, int]:
 
 def compact(
     entities: list[PlacedEntity], seconds: float = 10.0, workers: int = 8, patience: int = 4, ok: Callable[[list[PlacedEntity]], bool] = lambda _: True,
-    cost: Callable[[list[PlacedEntity]], Any] = size_of,
+    cost: Callable[[list[PlacedEntity]], Any] = size_of, stop: Callable[[], bool] = lambda: False,
 ) -> list[PlacedEntity]:
     """The same factory, pulled together as far as its connections allow. Entries stay on the left wall, exits on the right.
 
-    `cost`: what counts as better; `ok`: a last check before a better one is taken.
+    `cost`: what counts as better; `ok`: a last check before a better one is taken; `stop`: the best so far will do.
     """
     start = time.perf_counter()
 
@@ -542,6 +543,8 @@ def compact(
         return seconds - (time.perf_counter() - start)
 
     def pull(now: list[PlacedEntity], across: bool, seed: int, shake: bool = False) -> list[PlacedEntity] | None:
+        if stop():
+            return None
         nodes = _nodes(now)
         found = _Axis(nodes if across else _turned(nodes), across).solve(max(0.3, min(left(), seconds / 4)), workers, seed, shake)
         new = _entities(found if across else _turned(found)) if found else []
@@ -551,7 +554,7 @@ def compact(
     lines = belt_lines(entities)
     least = cost(entities)
     idle = turn = 0
-    while idle < patience and left() > 0:
+    while idle < patience and left() > 0 and not stop():
         turn += 1
         if turn > 1:  # the first round goes without shaking
             for across in (turn % 2 == 0, turn % 2 == 1):

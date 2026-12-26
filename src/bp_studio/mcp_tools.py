@@ -517,7 +517,7 @@ class Studio:
             raise ToolError("megawatts: how much power is needed? Only a solar block goes without it.")
         try:
             p = power_plants.build_plant(kind, args.get("megawatts", 0.0), args.get("fuel", "coal"), args.get("roboports", False), args.get("belt", "transport-belt"),
-                                         args.get("planet", "nauvis"), args.get("block", 0))
+                                         args.get("planet", "nauvis"), args.get("block", 0), args.get("boilers_in_row", 0))
         except power_plants.PlantError as exc:
             raise ToolError(str(exc)) from exc
         out = {
@@ -1049,6 +1049,7 @@ TOOLS = [
                    "fuel": _s("string", "steam only (default coal).", enum=list(power_plants.FUEL_MJ)),
                    "belt": _s("string", "steam only: the belt that brings the fuel (default transport-belt). A faster one makes longer and fewer blocks.",
                               enum=list(get_args(power_plants.FuelBelt))),
+                   "boilers_in_row": _s("integer", "steam only: boilers side by side at most. Default: as many as the belt feeds at full load.", minimum=2, maximum=100),
                    "roboports": _BOOL("solar only: roboports among the panels."),
                    "planet": _s("string", "solar only (default nauvis): light and day of this planet. Not on Aquilo, it is too dark.", enum=list(power_plants.PLANET_SUN)),
                    "block": _s("integer", "solar only, instead of megawatts: a square of 50x50 blocks with one roboport each, to be tiled. How many roboports.", enum=[1, 4, 9]),

@@ -31,7 +31,7 @@ def fluid_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
     results = s.recipe.results
     if len(results) != 1 or results[0][2] != "fluid" or len(s.fluid_inputs_each) > 1 or not 1 <= len(s.item_inputs_each) <= 2:
         return []
-    if s.machine.width != 3 or s.machine.height != 3 or s.machine_count not in (1, 2) or s.beacon_module:
+    if s.machine.width != 3 or s.machine.height != 3 or s.machine_count not in (1, 2) or (s.beacon_module and s.beacons_per_machine_est > 0):
         return []
     belt = BELTS[cfg.belt_tier]
     share = min(1.0, 1.03 * s.exact_machines / s.machine_count)
@@ -43,6 +43,7 @@ def fluid_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
         return []
     fluid_in = s.fluid_inputs_each[0][0] if s.fluid_inputs_each else None
     fluid_out = results[0][0]
+    modules = {s.machine_module: s.machine.module_slots} if s.machine_module and s.machine.module_slots else {}
     entities: list[PlacedEntity] = []
     inputs: list[Port] = []
     outputs: list[Port] = []
@@ -53,7 +54,7 @@ def fluid_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
             return []
         if fluid_in and get_fluidbox_ports(s.machine.name, x, 1, facing.value, "input")[0][:2] != wet:
             return []
-        entities.append(PlacedEntity(name=s.machine.name, x=x, y=1, width=3, height=3, direction=facing, quality=cfg.quality, recipe=s.recipe.name, role="primary"))
+        entities.append(PlacedEntity(name=s.machine.name, x=x, y=1, width=3, height=3, direction=facing, quality=cfg.quality, recipe=s.recipe.name, modules=modules, role="primary"))
         if fluid_in:
             entities.append(PlacedEntity(name="pipe", x=wet[0], y=wet[1], role="pipe", fluid_name=fluid_in))
             inputs.append(Port(fluid_in, "fluid", wet, (EAST if wet[0] == 0 else WEST).value, False))

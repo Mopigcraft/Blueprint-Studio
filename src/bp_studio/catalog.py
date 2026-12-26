@@ -791,7 +791,7 @@ def get_fluidbox_ports(
                 break
     except Exception:
         pass
-    if not results:
+    if not results and spec.supports_fluid:  # a furnace has no pipes: a made-up opening kept pipes away from it
         results.append((mx + w // 2, my - 1, 0))
     if prod_type == "input" and len(results) == 3:
         results = [results[0], results[2], results[1]]

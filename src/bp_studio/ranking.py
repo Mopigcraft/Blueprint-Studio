@@ -238,7 +238,7 @@ def nominal(person: dict[str, Any]) -> float | None:
     recipe = get_recipe(person["product"])
     made = next((amount for name, amount, _ in recipe.results if name == person["product"]), 0.0)
     speed = sum(
-        MACHINES[e["name"]].crafting_speed
+        MACHINES[e["name"]].crafting_speed * (1 + MACHINES[e["name"]].base_productivity)
         for _, bp in blueprints(decode(person["bp"]))
         for e in bp.get("entities", [])
         if e.get("recipe") == recipe.name and e["name"] in MACHINES

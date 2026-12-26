@@ -13,6 +13,7 @@ from bp_studio.models import BeaconStrategy, PlacedEntity, StudioConfig
 from bp_studio.planner import StagePlan, compute_stage_plan
 
 REACH = 3  # tiles beyond the edge of a beacon
+NO_LIMIT = 1e9  # a goal no machine can meet: the planner leaves beacons out when one machine has little to do
 SPARE = 1.03  # what is left must still make this much more than needed
 
 
@@ -25,11 +26,15 @@ def machine_config(cfg: StudioConfig) -> str:
 
 
 @lru_cache(maxsize=4096)
-def _output(item: str, recipe: str, config: str, beacons: int) -> float:
+def _output(item: str, recipe: str, config: str, beacons: int, inner: bool = False) -> float:
     cfg = StudioConfig.model_validate_json(config)
-    # A goal of 1000/s: the planner leaves beacons out when one machine has little to do
-    plan = compute_stage_plan(1, item, recipe, 1000.0, cfg, BeaconStrategy.COMPACT if beacons else BeaconStrategy.NONE, reached_beacons=beacons)
+    plan = compute_stage_plan(1, item, recipe, NO_LIMIT, cfg, BeaconStrategy.COMPACT if beacons else BeaconStrategy.NONE, reached_beacons=beacons, inner=inner)
     return plan.output_per_sec_each
+
+
+def stage_output(s: StagePlan, config: str, beacons: int) -> float:
+    """One machine of this stage. A stage planned with speed modules keeps them: in a quality factory only the last one differs."""
+    return _output(s.item_name, s.recipe.name, config, beacons, s.machine_module.startswith("speed"))
 
 
 def reaches(b: PlacedEntity, m: PlacedEntity) -> bool:
@@ -41,10 +46,10 @@ def share(entities: list[PlacedEntity], stages: list[StagePlan], cfg: StudioConf
     config = machine_config(cfg)
     beacons = [e for e in entities if e.role == "beacon"]
     made: dict[str, float] = defaultdict(float)
-    items = {s.recipe.name: s.item_name for s in stages}
+    of = {s.recipe.name: s for s in stages}
     for m in entities:
-        if m.role == "primary" and m.recipe in items:
-            made[m.recipe] += _output(items[m.recipe], m.recipe, config, sum(reaches(b, m) for b in beacons))
+        if m.role == "primary" and m.recipe in of:
+            made[m.recipe] += stage_output(of[m.recipe], config, sum(reaches(b, m) for b in beacons))
     return min((made[s.recipe.name] / max(1e-9, s.required_per_sec) for s in stages), default=1.0)
 
 

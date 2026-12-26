@@ -24,8 +24,9 @@ def _strip(recipe: str, rate: float, **supply: object) -> tuple[StudioConfig, Da
 
 def test_four_turns_give_the_same_piece() -> None:
     _, _, p = _strip("flying-robot-frame", 0.2, planet_preset="direct_only")
-    q = p
-    for _ in range(4):
+    q = rotate(p)
+    assert (q.width, q.height) == (p.height, p.width) and [(o.direction - i.direction) % 16 for i, o in zip(p.inputs, q.inputs)] == [4] * len(p.inputs)
+    for _ in range(3):
         q = rotate(q)
     assert q.rows == p.rows and q.inputs == p.inputs and q.outputs == p.outputs
     assert sorted(t for e in q.entities for t in tiles_of(e)) == sorted(t for e in p.entities for t in tiles_of(e))
@@ -74,3 +75,27 @@ def test_busy_item_is_dealt_to_several_belts() -> None:
     assert len(groups) == 2 and all(len(sinks) == 2 for _, sinks in groups)
     with pytest.raises(Unbuildable):
         _share_out([], [(100.0, (0, 0))], 3, 45.0)
+
+
+def test_a_product_that_leaves_on_too_many_belts_is_refused_in_words() -> None:
+    from bp_studio.models import Direction21, PlacedEntity
+    from bp_studio.pieces import Port
+
+    east = Direction21.EAST
+    piece = Piece([PlacedEntity(name="turbo-transport-belt", x=0, y=0, direction=east, role="out_belt")], 1, 1, [], [Port("iron-gear-wheel", "item", (0, 0), east.value, False)])
+    with pytest.raises(Unbuildable):  # was a ValueError, which ended the whole search
+        Assembler([CellLayout("iron-gear-wheel", 1, piece, 70.0, {}, 70.0)], StudioConfig(target_recipe="iron-gear-wheel", target_items_per_sec=70.0), mixers=True)
+
+
+def test_every_chamber_burns_for_its_own_recipe() -> None:
+    from bp_studio.assemble import _fuel_needed
+    from bp_studio.models import PlacedEntity, QualityTier
+
+    def chamber(recipe: str, x: int, **more: object) -> PlacedEntity:
+        return PlacedEntity(name="biochamber", x=x, y=0, width=3, height=3, role="primary", recipe=recipe, **more)
+
+    flux = chamber("bioflux", 0)
+    alone = _fuel_needed([flux], {"bioflux": 1.0})
+    both = _fuel_needed([flux, chamber("yumako-processing", 5)], {"bioflux": 1.0, "yumako-processing": 1.0})
+    assert both > alone > 0  # mash made next to it lowered the need
+    assert _fuel_needed([chamber("bioflux", 0, quality=QualityTier.LEGENDARY)], {"bioflux": 0.5}) == pytest.approx(_fuel_needed([flux], {"bioflux": 0.5}) / 2.5)

@@ -78,13 +78,14 @@ systemCalm.addEventListener("change", showMotion);
 function openDlg(id) {
   const d = el(id), from = document.activeElement && document.activeElement.getBoundingClientRect();
   d.showModal();
+  if (id === "dlgProduct") renderRecipeGrid();
   for (const part of d.querySelectorAll(".dlg-body")) part.scrollTop = 0;  // every window starts with its heading
   if (from && from.width) {
     // Layout size, not the scaled one that the opening animation shows
     const left = (innerWidth - d.offsetWidth) / 2, top = (innerHeight - d.offsetHeight) / 2;
     d.style.setProperty("--from", `${from.left + from.width / 2 - left}px ${from.top + from.height / 2 - top}px`);
   }
-  if (id === "dlgProduct") el("txtRecipeSearch").select();
+  if (id === "dlgProduct" && !touchOnly()) el("txtRecipeSearch").select();  // on a phone the keyboard would cover the list
   if (id === "dlgAlgo") renderAlgorithms();
   if (id === "dlgSaves") loadSaves();
   if (id === "dlgInputs") listGameSaves();
@@ -446,8 +447,8 @@ function openTab(tabId, btn) {
 }
 function makeIcon(name, cls = "ico-sm") {
   const img = document.createElement("img");
+  img.alt = ""; img.className = cls; img.loading = "lazy";  // before src: set after it, every icon of a closed window loads at once
   img.src = API + `/api/icon/${encodeURIComponent(name)}`;
-  img.alt = ""; img.className = cls; img.loading = "lazy";
   img.onerror = () => { img.style.display = "none"; };
   return img;
 }

@@ -17,9 +17,9 @@ Nothing is left to chance: the same settings give the same piece every time.
 from __future__ import annotations
 
 from bp_studio.balance import flows
-from bp_studio.beacons import _output, machine_config, reaches, share
+from bp_studio.beacons import stage_output, machine_config, reaches, share
 from bp_studio.catalog import BELTS
-from bp_studio.models import Direction21, PlacedEntity, StudioConfig
+from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import LONG, _fewer, _No, _Plan, _power
 from bp_studio.pieces import Piece, Port
 from bp_studio.planner import StagePlan, choose_inserter, inserter_speed
@@ -32,7 +32,7 @@ TRIES = 12  # the smallest rows that make enough, until one can be built
 
 
 def beacon_pair_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
-    if len(stages) != 2 or not cfg.allow_long_inserters:
+    if len(stages) != 2 or not cfg.allow_long_inserters or cfg.beacon_strategy == BeaconStrategy.NONE:
         return []
     first, last = stages
     if any(not s.beacon_module or s.machine.width != 3 or s.machine.height != 3 or s.fluid_inputs_each
@@ -91,7 +91,7 @@ def _build(stages: list[StagePlan], cfg: StudioConfig, n_h: int, n_c: int, start
     plans = {s.recipe.name: _fewer(s, n) for s, n in ((first, n_h), (last, n_c))}
     of = {s.recipe.name: s for s in stages}
     fast = [
-        _output(of[m.recipe].item_name, m.recipe, config, sum(reaches(b, m) for b in beacons)) / max(1e-9, plans[m.recipe].item_out_per_sec_each)
+        stage_output(of[m.recipe], config, sum(reaches(b, m) for b in beacons)) / max(1e-9, plans[m.recipe].output_per_sec_each)
         for m in machines
     ]
     h, c = plans[first.recipe.name], plans[last.recipe.name]

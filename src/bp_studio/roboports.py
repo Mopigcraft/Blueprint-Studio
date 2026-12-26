@@ -16,7 +16,7 @@ import math
 import numpy as np
 
 from bp_studio.catalog import ALL_POLES, POLES, pole_reach
-from bp_studio.lamps import LAMP_NAME, _protected_io_tiles, add_lamps
+from bp_studio.lamps import LAMP_NAME, LAMP_POWER_KW, _protected_io_tiles, add_lamps
 from bp_studio.layout import poles_for
 from bp_studio.models import BlueprintVariant, PlacedEntity, StudioConfig
 from bp_studio.oracle import _detect_io_ports, _way
@@ -201,7 +201,11 @@ def add_roboports(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant:
         return v
     plain = v
     # Lamps can stand anywhere: they come after the roboports (`with_extras`)
-    v = v.model_copy(update={"entities": [e for e in v.entities if e.name != LAMP_NAME]})
+    lamps = sum(e.name == LAMP_NAME for e in v.entities)
+    v = v.model_copy(update={
+        "entities": [e for e in v.entities if e.name != LAMP_NAME],
+        "occupied_tiles": v.occupied_tiles - lamps, "power_mw": round(v.power_mw - lamps * LAMP_POWER_KW / 1000.0, 3),
+    })
     allowed = poles_for(cfg.pole_type)
     pole = next(p for p in ("medium-electric-pole", "small-electric-pole", "substation") if p in allowed)
     best = _Ground(v, 0, 0, pole, []).fill()

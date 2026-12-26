@@ -95,7 +95,7 @@ def test_heavy_ingredients_come_in_on_the_left_too(copies: int) -> None:
             if p["kind"] == "item":
                 entries.setdefault(p["name"], []).append((p["x"], p["y"]))
         assert check_flow(v.entities, entries, allow_side_entry=True) == (1.0, [])
-    too_much = module.model_copy(update={"raw_inputs_per_sec": {k: limit * 1.2 for k in module.raw_inputs_per_sec}})
+    too_much = module.model_copy(update={"raw_inputs_per_sec": {k: limit * 1.05 for k in module.raw_inputs_per_sec}})
     assert along_bus(too_much, copies, cfg) is None
 
 
@@ -115,6 +115,7 @@ def test_products_leave_where_their_lines_run() -> None:
     assert validate_factory_physical(v.entities)[0]
     _, (out,) = _detect_io_ports(v, cfg)
     assert out["x"] == v.tile_width - 1 and out["y"] == v.tile_height - 1
+    assert next(e for e in v.entities if (e.x, e.y) == (out["x"], out["y"])).direction == Direction21.EAST
 
 
 @pytest.mark.parametrize("copies", [2, 3, 4, 5, 9])

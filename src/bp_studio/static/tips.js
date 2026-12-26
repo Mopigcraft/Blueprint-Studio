@@ -3,7 +3,7 @@
 const TIPS = [
   ["tips_g_start", ["how", "first", "best", "drawing", "entries", "test", "keys"]],
   ["tips_g_mall", ["mall_lists", "mall_sources", "mall_gear", "mall_blocks", "mall_bus"]],
-  ["tips_g_game", ["belts_first", "lanes", "sideload", "long", "direct", "beacons", "sandwich", "modules", "mall_game", "byproduct", "bulk", "under"]],
+  ["tips_g_game", ["belts_first", "lanes", "sideload", "long", "direct", "beacons", "sandwich", "modules", "mall_game", "byproduct", "bulk", "under", "steam_row", "power_spiral"]],
 ];
 let tipShown = "how";
 
@@ -40,6 +40,7 @@ function openTips(id) {
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   openDlg("dlgTips");
   renderTips();
+  if (id) requestAnimationFrame(toTip);  // asked for this one: on a phone it lies below the list
 }
 
 // Up and down move through the list

@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 
-from bp_studio.beacons import machine_config, reaches
+from bp_studio.beacons import NO_LIMIT, machine_config, reaches
 from bp_studio.catalog import get_recipe
 from bp_studio.models import BeaconStrategy, PlacedEntity, StudioConfig
 from bp_studio.planner import compute_stage_plan
@@ -30,15 +30,15 @@ class Flow:
 
 
 @lru_cache(maxsize=4096)
-def _full(recipe: str, machine: str, config: str, beacons: int) -> tuple[str, float, tuple[tuple[str, float], ...]]:
+def _full(recipe: str, machine: str, config: str, beacons: int, inner: bool = False) -> tuple[str, float, tuple[tuple[str, float], ...]]:
     """One `machine` making `recipe` at full speed: its main product per second, and what it takes per second."""
     cfg = StudioConfig.model_validate_json(config)
     # The machine that stands there, whatever the settings would choose
     cfg = cfg.model_copy(update={"machines": cfg.machines.model_copy(update={k: machine for k in ("electronics", "metallurgy", "chemistry", "assembling")})})
     rec = get_recipe(recipe)
     item = rec.results[0][0]
-    plan = compute_stage_plan(1, item, recipe, 1000.0, cfg, BeaconStrategy.COMPACT if beacons else BeaconStrategy.NONE, reached_beacons=beacons)
-    return item, plan.item_out_per_sec_each, tuple(plan.item_inputs_each)
+    plan = compute_stage_plan(1, item, recipe, NO_LIMIT, cfg, BeaconStrategy.COMPACT if beacons else BeaconStrategy.NONE, reached_beacons=beacons, inner=inner)
+    return item, plan.output_per_sec_each, tuple(plan.item_inputs_each)
 
 
 def flows(entities: list[PlacedEntity], cfg: StudioConfig) -> list[Flow]:
@@ -47,10 +47,10 @@ def flows(entities: list[PlacedEntity], cfg: StudioConfig) -> list[Flow]:
     beacons = [e for e in entities if e.role == "beacon"]
     made: dict[str, float] = defaultdict(float)
     taken: dict[str, float] = defaultdict(float)
-    for m in entities:
-        if m.role != "primary" or not m.recipe:
-            continue
-        item, out, ins = _full(m.recipe, m.name, config, sum(reaches(b, m) for b in beacons))
+    machines = [m for m in entities if m.role == "primary" and m.recipe]
+    used = {i for r in {m.recipe for m in machines} for i, _, _ in get_recipe(r).ingredients}
+    for m in machines:
+        item, out, ins = _full(m.recipe, m.name, config, sum(reaches(b, m) for b in beacons), get_recipe(m.recipe).results[0][0] in used)
         made[item] += out
         for i, r in ins:
             taken[i] += r

@@ -333,7 +333,12 @@ def _build(
     for x, y, item, fluid, rate in signs:
         taken = next((i for i, e in enumerate(entities) if (e.x, e.y) == (x, y)), None)
         if taken is not None:  # no room for a panel: the belt itself says what runs on it
-            entities[taken] = entities[taken].model_copy(update={"icon_name": item, "icon_type": "item", "flow_per_sec": round(rate, 4)})
+            if x > 1:  # an exit: never the belt of the bus that happens to lie there
+                taken = next((i for t in ((x, y), (x + 1, y)) for i, e in enumerate(entities) if (e.x, e.y) == t and (
+                    e.name == "pipe" and e.fluid_name == item if fluid else e.role == "out_belt")), None)
+                if taken is None:
+                    raise _No
+            entities[taken] = entities[taken].model_copy(update={"icon_name": item, "icon_type": "fluid" if fluid else "item", "flow_per_sec": round(rate, 4)})
             continue
         entities.append(PlacedEntity(name="display-panel", x=x, y=y, role="signpost", icon_name=item, icon_type="fluid" if fluid else "item", flow_per_sec=round(rate, 4)))
 
@@ -343,7 +348,7 @@ def _build(
     if len(tiles) != len(set(tiles)):
         raise _No
     width, height = max(e.x2 for e in entities), max(e.y2 for e in entities)
-    _power_pumps(entities, cfg.pole_type)
+    _power_pumps(entities, width, height, cfg.pole_type)
     if not link_poles(entities, width, height, cfg.pole_type):
         raise _No
     if not validate_factory_physical(entities)[0] or check_fluids(entities):
@@ -698,7 +703,8 @@ def _collect(
     lanes = _lanes_of(made, full, lower, cfg)
     n = len(lanes)
     beside = not upper  # nothing comes from the other side of the bus: every line leaves where it runs
-    if not beside and 2 * (n - 1) > belt.max_underground_gap + 1:
+    # the tunnels under the lines nearer to the modules
+    if 2 * (n - 1) > belt.max_underground_gap + 1 or any(fluid and 2 * k > PIPE_SPAN for k, (_, fluid, _, _) in enumerate(lanes)):
         raise _No
     wall = right if n == 1 or beside else right + 2 * n - 1
     out: list[PlacedEntity] = []
@@ -741,7 +747,7 @@ def _collect(
     return out, signs
 
 
-def _power_pumps(entities: list[PlacedEntity], choice: str) -> None:
+def _power_pumps(entities: list[PlacedEntity], width: int, height: int, choice: str) -> None:
     pole = link_pole(entities, choice)
     margin = (pole.supply_area_size - pole.width) // 2
     taken = {t for e in entities for t in tiles_of(e)}
@@ -749,7 +755,8 @@ def _power_pumps(entities: list[PlacedEntity], choice: str) -> None:
         spot = next(
             (
                 (x, y) for dy in (1, -1, 2, -2, 3, -3) for dx in (0, 1, -1, 2, -2, 3, -3, 4) for x, y in [(p.x + dx, p.y + dy)]
-                if x - margin < p.x2 and x + pole.width + margin > p.x and y - margin < p.y2 and y + pole.height + margin > p.y
+                if 0 <= x <= width - pole.width and 0 <= y <= height - pole.height
+                and x - margin < p.x2 and x + pole.width + margin > p.x and y - margin < p.y2 and y + pole.height + margin > p.y
                 and not any((x + i, y + j) in taken for i in range(pole.width) for j in range(pole.height))
             ),
             None,

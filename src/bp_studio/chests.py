@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from bp_studio import own_machines
-from bp_studio.catalog import FUEL_ITEM, MACHINES, RECIPES, fuel_per_sec, get_recipe
+from bp_studio.catalog import BURNERS, FUEL_ITEM, MACHINES, RECIPES, fuel_per_sec, get_recipe
 from bp_studio.pieces import tiles_of
 
 # Names of 1.1; the game renames them on import
@@ -45,7 +45,9 @@ def requests(raw: dict[str, Any]) -> dict[str, int]:
     """What a chest asks robots for: 1.1 writes a list, 2.0 sections of filters."""
     found = raw.get("request_filters") or []
     if isinstance(found, dict):
-        found = [f for s in found.get("sections") or [] for f in s.get("filters") or []]
+        if found.get("enabled") is False:
+            return {}
+        found = [f for s in found.get("sections") or [] if s.get("active") is not False for f in s.get("filters") or []]
     out: dict[str, int] = {}
     for f in found:
         if f.get("name") and int(f.get("count") or 0) > 0 and f.get("quality", "normal") == "normal":
@@ -122,7 +124,7 @@ def classify(raw: list[dict[str, Any]], es: list[Any], nxt: dict[int, list[int]]
         seen.add(i)
         e = es[i]
         if e.recipe:
-            fuel = {FUEL_ITEM} if e.name in MACHINES and fuel_per_sec(e.name, MACHINES[e.name].power_kw) else set()
+            fuel = {FUEL_ITEM} if e.name in MACHINES and fuel_per_sec(e.name, MACHINES[e.name].power_kw) else {"coal"} if e.name in BURNERS else set()
             return set(_items(e.recipe, "ingredients")) | fuel
         out: set[str] = set()
         for j in take.get(i, []) if i in boxes else nxt.get(i, []) + belt_to.get(i, []):
@@ -132,13 +134,15 @@ def classify(raw: list[dict[str, Any]], es: list[Any], nxt: dict[int, list[int]]
     # what lies on which belt of the things made inside, and so what arms put into each chest
     onbelt: dict[int, set[str]] = defaultdict(set)
 
-    def content(i: int) -> set[str]:
+    def content(i: int, seen: frozenset[int] = frozenset()) -> set[str]:
         e = es[i]
+        if i in boxes:  # from chest to chest, however many stand in a row
+            return set() if i in seen else {n for f in fill.get(i, []) for n in content(f, seen | {i})}
         return set(_items(e.recipe, "results")) if e.recipe else onbelt.get(i, set())
 
     for _ in range(2):  # a second time for what went through a chest
         for a, b in drops:
-            things = content(a) if a not in boxes else {n for f in fill.get(a, []) for n in content(f)}
+            things = content(a)
             queue = [b]
             while queue:
                 k = queue.pop()

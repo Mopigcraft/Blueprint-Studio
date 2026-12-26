@@ -193,7 +193,8 @@ def assign(raw: list[dict[str, Any]], es: list[Any], nxt: dict[int, list[int]], 
         a, b = at.get((e.x + dx * reach, e.y + dy * reach)), at.get((e.x - dx * reach, e.y - dy * reach))
         if a is None or b is None:
             continue
-        ahead[a].add(b)
+        ahead[a].add(i)  # through the arm: what its filter stops does not go on
+        ahead[i].add(b)
         names = {f["name"] for f in raw[i].get("filters") or [] if isinstance(f, dict) and f.get("name")}
         if names and raw[i].get("filter_mode") != "blacklist":
             arm_only[i] = names

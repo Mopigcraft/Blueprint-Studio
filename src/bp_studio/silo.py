@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 
-from bp_studio.beacons import machine_config, reaches, _output
+from bp_studio.beacons import machine_config, reaches, stage_output
 from bp_studio.catalog import BELTS, SILO, inserter_speed
 from bp_studio.layout import gap_pole
 from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
@@ -65,7 +65,7 @@ def _smallest(s: StagePlan, cfg: StudioConfig, kind: str, joined: bool) -> Piece
             per_row = n // rows
             machines, beacons = _silos(s, cfg, per_row, kind)
             config = machine_config(cfg)
-            each = [_output(s.item_name, s.recipe.name, config, sum(reaches(b, m) for b in beacons)) for m in machines]
+            each = [stage_output(s, config, sum(reaches(b, m) for b in beacons)) for m in machines]
             if sum(each) * rows < need * 0.999:
                 break  # more rows of the same silos make less than one long row would: try one silo more
             try:
