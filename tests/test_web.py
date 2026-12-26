@@ -131,12 +131,13 @@ def test_the_browser_version_knows_every_core(tmp_path: Path) -> None:
     assert "CORES 7 7" in done.stdout, done.stderr[-2000:]
 
 
-def test_the_page_starts_without_waiting_for_python(tmp_path: Path) -> None:
+def test_the_page_starts_without_waiting_for_python(tmp_path: Path, monkeypatch) -> None:
     """The first answers are made with the page, from the same program: the bridge gives them before Python runs."""
     sys.path.insert(0, str(ROOT / "tools"))
     import build_site
 
-    build_site.first_answers(tmp_path / "first.json")
+    monkeypatch.chdir(tmp_path)
+    build_site.first_answers(Path("first.json"))  # GitHub builds into "site", a path from where it stands
     first = json.loads((tmp_path / "first.json").read_text(encoding="utf-8"))
     bridge = (ROOT / "web" / "bridge.js").read_text(encoding="utf-8")
     assert set(first) == {"/api/catalog", "/api/mall/options"} and all(f'"{p}"' in bridge for p in first)

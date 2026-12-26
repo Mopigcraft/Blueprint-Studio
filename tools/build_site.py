@@ -107,7 +107,7 @@ Path(sys.argv[3]).write_text(json.dumps(out, ensure_ascii=False, separators=(","
 """
     with tempfile.TemporaryDirectory() as home:
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONIOENCODING": "utf-8", "FACTORIO_EXE": str(Path(home) / "no-game")}
-        got = subprocess.run([sys.executable, "-c", code, str(WEB / "data"), home, str(path)], env=env, cwd=home,
+        got = subprocess.run([sys.executable, "-c", code, str(WEB / "data"), home, str(path.resolve())], env=env, cwd=home,
                              capture_output=True, text=True, encoding="utf-8", errors="replace")
         if got.returncode:
             sys.exit(f"The first answers of the page could not be made: {got.stderr[-1500:]}")
