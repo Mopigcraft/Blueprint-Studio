@@ -21,7 +21,9 @@ from bp_studio.catalog import SILO, SILO_CYCLE, STAYS, rocket_parts_required, BE
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
 from bp_studio.chance import one_throw
 from bp_studio.planner import WASTE, _short
-from bp_studio.procs import GAMES, remove_dir, run_stoppable
+from bp_studio import game_clock
+from bp_studio.game_clock import run_game
+from bp_studio.procs import remove_dir
 
 UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
 BELT_NAMES = {s.belt_name for s in BELTS.values()}
@@ -205,6 +207,16 @@ def _to_lua_value(val: Any) -> str:
 # halfway everything perishable is set to all but spoiled (hours of game time in one step), then the way out is opened again.
 RECOVERY_TICKS = 18_000  # five minutes to get going again before the second measurement
 STANDSTILL_TICKS = 7_200  # how long the block lasts when nobody says otherwise
+EGG_STANDSTILL_TICKS = 72_000  # an egg hatches after 15 minutes, and that is waited for in real time
+
+# A layout that is to be heated (`planet` "aquilo") is tested on the planet itself, where what has no heat next to it
+# freezes. Its heat pipes start a little above the 30 degrees they need, once; after that the heat comes in only through
+# the layout's own heat inputs, from a source of the test standing just outside them.
+PREHEATED = 40.0
+SOURCE_HEAT = 200.0  # about what a heating tower that is not fed more than it needs gives
+# Heat spreads slowly: 4 minutes after the start the far end of a long row was still under 30 degrees and rising. A heated
+# layout is measured after 20 minutes at the least, also when it makes its plan sooner.
+HEATED_WARMUP = 72_000
 
 
 def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research, block_ticks: int = 0, quality: bool = False) -> str:
@@ -240,6 +252,30 @@ local function rot(surf)
       end
     end
   end
+end
+-- The oldest egg of a layout: how much of its 15 minutes is gone, and where it lies
+local function oldest_egg(surf)
+  local most, where = 0, ""
+  for _, e in ipairs(surf.find_entities_filtered({{force = "player"}})) do
+    local function look(s, place)
+      if s and s.valid_for_read and s.name == "pentapod-egg" and s.spoil_percent > most then
+        most, where = s.spoil_percent, place .. " " .. e.name .. "@(" .. math.floor(e.position.x) .. "," .. math.floor(e.position.y) .. ")"
+      end
+    end
+    if e.type == "transport-belt" or e.type == "underground-belt" or e.type == "splitter" then
+      for i = 1, e.get_max_transport_line_index() do
+        for _, item in pairs(e.get_transport_line(i).get_detailed_contents()) do look(item.stack, "on") end
+      end
+    elseif e.type == "inserter" then
+      look(e.held_stack, "in the hand of")
+    else
+      for i = 1, e.get_max_inventory_index() do
+        local inv = e.get_inventory(i)
+        if inv then for k = 1, #inv do look(inv[k], "in slot " .. i .. " of") end end
+      end
+    end
+  end
+  return most, where
 end
 -- A factory that makes its planned amount in two windows in a row is warm: it is measured right away. Others get all of WARMUP_TICKS.
 
@@ -298,6 +334,19 @@ local function counted(st, force, surf)
   return in_silos(st) or thrown(st, force, surf) or uncounted(st) or get_prod_count(force, surf, st.target_item, st.target_kind)
 end
 
+-- Is anything of the layout frozen, and how cold is its coldest heat pipe
+local function check_heat(st)
+  local lowest = nil
+  for _, p in ipairs(st.parts) do
+    if p.ent.valid then
+      if p.ent.frozen then st.frozen[p.name .. "@(" .. p.x .. "," .. p.y .. ")"] = true end
+      if p.ent.type == "heat-pipe" and (not lowest or p.ent.temperature < lowest) then lowest = p.ent.temperature end
+    end
+  end
+  if lowest and (not st.heat_min or lowest < st.heat_min) then st.heat_min = lowest end
+  return lowest
+end
+
 local function status_name(st)
   if not st then return "unknown" end
   for k, v in pairs(defines.entity_status) do
@@ -323,25 +372,37 @@ local function setup_all()
     local sname = "bp_oracle_" .. tostring(idx)
     local w = math.max(32, (v.tile_width or 32) + 24)
     local h = math.max(32, (v.tile_height or 32) + 24)
-    local surf = game.create_surface(sname, {{
-      width = w * 2,
-      height = h * 2,
-      autoplace_controls = {{}},
-      default_enable_all_autoplace_controls = false,
-    }})
+    local surf
+    if v.planet then  -- the planet itself: it has one surface only, so every such layout gets a test of its own
+      surf = game.planets[v.planet].surface or game.planets[v.planet].create_surface()
+    else
+      surf = game.create_surface(sname, {{
+        width = w * 2,
+        height = h * 2,
+        autoplace_controls = {{}},
+        default_enable_all_autoplace_controls = false,
+      }})
+    end
     surf.always_day = true
     -- Some recipes run on one planet only, so the test ground gets the conditions of that planet
-    for _, c in ipairs(v.conditions or {{}}) do
-      surf.set_property(c.property, c.value)
+    if not v.planet then
+      for _, c in ipairs(v.conditions or {{}}) do
+        surf.set_property(c.property, c.value)
+      end
     end
     surf.request_to_generate_chunks({{0, 0}}, math.ceil(math.max(w, h) / 32) + 2)
     surf.force_generate_chunk_requests()
 
-    -- Paint clean lab tiles across the workspace so water/cliffs never interfere
+    if v.planet then
+      local area = {{{{-12, -12}}, {{(v.tile_width or 20) + 12, (v.tile_height or 20) + 12}}}}
+      for _, e in ipairs(surf.find_entities_filtered({{area = area, force = "neutral"}})) do e.destroy() end
+    end
+    -- Paint clean lab tiles across the workspace so water/cliffs never interfere; on a planet, the concrete it needs
+    local ground = v.planet and "concrete" or "lab-dark-1"
     local tiles = {{}}
     for ty = -10, (v.tile_height or 20) + 10 do
       for tx = -10, (v.tile_width or 20) + 10 do
-        tiles[#tiles + 1] = {{name = "lab-dark-1", position = {{tx, ty}}}}
+        tiles[#tiles + 1] = {{name = ground, position = {{tx, ty}}}}
       end
     end
     surf.set_tiles(tiles)
@@ -352,7 +413,31 @@ local function setup_all()
     local first_pole = nil
     local primes = {{}}
     local gates = {{}}  -- pumps that wait for their tank
+    local wires = {{}}  -- inserters that a chest switches
     local ports = {{}}  -- roboports
+    -- Just what a player pastes: the string says where everything goes, its filters, wires and hands. Only what goes in by hand is ours
+    if v.paste then
+      local bag = game.create_inventory(1)
+      bag.insert({{name = "blueprint", count = 1}})
+      if bag[1].import_stack(v.paste) ~= 0 then failed = failed + 1; failed_names[1] = "the string does not import cleanly" end
+      local left, top = 1e9, 1e9
+      for _, e in ipairs(v.entities) do left, top = math.min(left, e.x), math.min(top, e.y) end
+      local dx, dy = 0, 0
+      for try = 1, 2 do  -- the first time only to see where it lands
+        local ghosts = bag[1].build_blueprint({{surface = surf, force = force, position = {{dx, dy}}, build_mode = defines.build_mode.forced, skip_fog_of_war = false}})
+        local x0, y0 = 1e9, 1e9
+        for _, g in ipairs(ghosts) do
+          if g.ghost_name ~= "display-panel" then x0, y0 = math.min(x0, g.bounding_box.left_top.x), math.min(y0, g.bounding_box.left_top.y) end
+        end
+        dx, dy = dx + left - math.floor(x0), dy + top - math.floor(y0)
+        for _, g in ipairs(ghosts) do
+          if try == 1 or g.ghost_name == "display-panel" then g.destroy() else g.revive({{raise_revive = false}}) end
+        end
+      end
+      for _, p in ipairs(surf.find_entities_filtered({{name = "item-request-proxy"}})) do p.destroy() end
+      bag.destroy()
+    end
+    local parts = {{}}  -- everything of the layout, for the heat check
 
     for _, e in ipairs(v.entities) do
       local cx = e.x + (e.width or 1) * 0.5
@@ -371,7 +456,13 @@ local function setup_all()
       if e.recipe and e.role == "primary" then
         spec.recipe = e.recipe
       end
-      local ent = surf.create_entity(spec)
+      local ent
+      if v.paste then
+        ent = surf.find_entities_filtered({{name = e.name, position = spec.position}})[1]
+        e.filters, e.hand, e.condition, e.splitter = nil, nil, nil, nil
+      else
+        ent = surf.create_entity(spec)
+      end
       if not ent then
         failed = failed + 1
         if #failed_names < 8 then
@@ -394,9 +485,15 @@ local function setup_all()
         end
         for name, count in pairs(e.recipe and e.start or {{}}) do  -- what the player puts in by hand
           local inside = ent.get_inventory(defines.inventory.crafter_input)
-          if inside then inside.insert({{name = name, count = count}}) end
+          local put = inside and inside.insert({{name = name, count = count}}) or 0
+          if put == 0 then ent.insert({{name = name, count = count}}) end  -- fuel has a slot of its own
         end
-        if e.condition then  -- wired up after everything stands
+        if e.hand then ent.inserter_stack_size_override = e.hand end
+        if e.condition and e.condition.wire then
+          for _, w in ipairs(e.condition.wire) do
+            wires[#wires + 1] = {{ent = ent, c = e.condition, x = e.x + w[1], y = e.y + w[2]}}
+          end
+        elseif e.condition then  -- wired up after everything stands
           gates[#gates + 1] = {{ent = ent, c = e.condition, x = e.x + e.condition.tank[1], y = e.y + e.condition.tank[2]}}
         end
         if e.start and ent.type == "storage-tank" then  -- poured in once by hand
@@ -412,6 +509,10 @@ local function setup_all()
           if e.splitter.filter then ent.splitter_filter = {{name = e.splitter.filter}} end
         end
         if ent.type == "roboport" then ports[#ports + 1] = ent end
+        if v.planet then
+          parts[#parts + 1] = {{ent = ent, name = e.name, x = e.x, y = e.y}}
+          if ent.type == "heat-pipe" then ent.temperature = {PREHEATED} end
+        end
         if e.role == "primary" then
           machines[#machines + 1] = {{ent = ent, x = e.x, y = e.y, recipe = e.recipe, samples = {{}}, short = {{}}}}
         elseif e.role == "pole" and not first_pole then
@@ -428,6 +529,20 @@ local function setup_all()
         local rule = g.ent.get_or_create_control_behavior()
         rule.circuit_enable_disable = true
         rule.circuit_condition = {{first_signal = {{type = "fluid", name = g.c.fluid}}, comparator = ">", constant = g.c.above}}
+      end
+    end
+
+    for _, g in ipairs(wires) do
+      local to = surf.find_entities_filtered({{position = {{g.x + 0.5, g.y + 0.5}}, type = {{"container", "inserter"}}}})[1]
+      if to then
+        local red = defines.wire_connector_id.circuit_red
+        to.get_wire_connector(red, true).connect_to(g.ent.get_wire_connector(red, true), false)
+        local rule = g.ent.get_or_create_control_behavior()
+        rule.circuit_enable_disable = true
+        rule.circuit_condition = {{first_signal = {{type = "virtual", name = "signal-everything"}}, comparator = "<", constant = g.c.below}}
+      else
+        failed = failed + 1
+        failed_names[#failed_names + 1] = "wire@(" .. tostring(g.x) .. "," .. tostring(g.y) .. ")"
       end
     end
 
@@ -560,12 +675,18 @@ local function setup_all()
       end
     end
 
+    for _, h in ipairs(v.heat or {{}}) do
+      local source = feed({{name = "heat-interface", position = {{h.x + 0.5, h.y + 0.5}}, force = force}})
+      if source then source.set_heat_setting({{temperature = {SOURCE_HEAT}, mode = "at-least"}}) end
+    end
+
     for _, f in ipairs(primes) do lane_feeds[#lane_feeds + 1] = f end
     storage.state[idx] = {{
       not_before = #primes > 0 and WARMUP_TICKS or 0,
       lane_feeds = lane_feeds,
       variant_id = v.variant_id,
-      surface_name = sname,
+      surface_name = surf.name,
+      parts = parts, frozen = {{}}, heat_log = {{}},
       target_item = v.target_item,
       target_kind = v.target_kind,
       failed_placements = failed,
@@ -578,6 +699,7 @@ local function setup_all()
       ports = ports,
       window = v.window,
       throw = v.throw, chance = v.chance,
+      eggs = v.eggs, oldest = 0, hatched = 0, hatched_at = {{}}, seen = {{}},
       last = 0, good = 0, start = nil, done = false,
       c0 = 0,
       c1 = 0,
@@ -615,6 +737,30 @@ script.on_event(defines.events.on_tick, function(event)
     end
   end
 
+  if tick % 1800 == 0 then
+    for _, st in ipairs(storage.state) do
+      if st.eggs then
+        local age, where = oldest_egg(game.surfaces[st.surface_name])
+        if age > st.oldest then st.oldest, st.oldest_where = age, where .. " at tick " .. tick end
+      end
+    end
+  end
+  -- Eggs that hatched: the creatures lose health and vanish after a while, so they are looked for often
+  if tick % 20 == 0 then
+    for _, st in ipairs(storage.state) do
+      if st.eggs then
+        for _, u in ipairs(game.surfaces[st.surface_name].find_entities_filtered({{force = "enemy"}})) do
+          local id = u.unit_number or (u.name .. u.position.x .. u.position.y)
+          if not st.seen[id] then
+            st.seen[id] = true
+            st.hatched = st.hatched + 1
+            if #st.hatched_at < 12 then st.hatched_at[#st.hatched_at + 1] = {{tick = tick, x = u.position.x, y = u.position.y, name = u.name}} end
+          end
+        end
+      end
+    end
+  end
+
   if BLOCK_TICKS > 0 then
     for _, st in ipairs(storage.state) do
       local at = st.start and tick - st.start - MEASURE_TICKS
@@ -626,7 +772,8 @@ script.on_event(defines.events.on_tick, function(event)
           if s.ent.valid and s.name == st.target_item then s.ent.set_infinity_pipe_filter(nil) end
         end
       elseif at == math.floor(BLOCK_TICKS / 2) or at == math.floor(BLOCK_TICKS * 3 / 4) then
-        rot(game.surfaces[st.surface_name])
+        -- not where eggs are: they would hatch, and in truth such a farm never stands still. It waits in real time
+        if not st.eggs then rot(game.surfaces[st.surface_name]) end
       elseif at == BLOCK_TICKS then
         for _, s in ipairs(st.drains or {{}}) do
           if s.ent.valid then s.ent.set_infinity_pipe_filter({{name = s.name, percentage = 0.0, mode = "at-most"}}) end
@@ -668,6 +815,16 @@ script.on_event(defines.events.on_tick, function(event)
         end
       end
       ::full::
+    end
+  end
+
+  -- heat of a layout on a planet, while it is measured; a note of the temperature once a minute
+  if tick % 120 == 0 then
+    for _, st in ipairs(storage.state) do
+      if #st.parts > 0 and st.start and tick > st.start and tick <= st.start + MEASURE_TICKS then
+        local lowest = check_heat(st)
+        if lowest and (tick - st.start) % 3600 < 120 then st.heat_log[#st.heat_log + 1] = math.floor(lowest * 10) / 10 end
+      end
     end
   end
 
@@ -771,6 +928,9 @@ script.on_event(defines.events.on_tick, function(event)
           spoilage_in_product = st.fouled or 0, spoilage_out = st.cleared or 0,
         }}
       end
+      local frozen = {{}}
+      for name in pairs(st.frozen) do frozen[#frozen + 1] = name end
+      table.sort(frozen)
       local networks, powered, seen = 0, 0, {{}}
       for _, p in ipairs(st.ports) do
         if p.valid then
@@ -782,6 +942,8 @@ script.on_event(defines.events.on_tick, function(event)
       out[#out + 1] = {{
         roboports = #st.ports > 0 and {{count = #st.ports, networks = networks, powered = powered}} or nil,
         after = after,
+        hatched = st.eggs and st.hatched or nil, hatched_at = st.eggs and st.hatched_at or nil,
+        oldest_egg = st.eggs and st.oldest or nil, oldest_egg_where = st.oldest_where,
         delivered = delivered,
         variant_id = st.variant_id,
         target_item = st.target_item,
@@ -796,6 +958,7 @@ script.on_event(defines.events.on_tick, function(event)
         warm_ticks = st.start,
         failed_placements = st.failed_placements,
         failed_names = st.failed_names,
+        heat = #st.parts > 0 and {{frozen = #frozen, frozen_names = {{table.unpack(frozen, 1, 8)}}, min = st.heat_min, log = st.heat_log}} or nil,
       }}
     end
     helpers.write_file("oracle_result.json", helpers.table_to_json(out), false)
@@ -933,6 +1096,26 @@ def _delivered_rate(result: dict[str, Any], v: BlueprintVariant | None, target: 
     return (0.0 if blocked else made), blocked
 
 
+def _outside(v: BlueprintVariant, tile: tuple[int, int]) -> dict[str, int]:
+    """The tile just beyond the edge next to a heat input."""
+    x, y = tile
+    if x == 0:
+        return {"x": -1, "y": y}
+    if x == v.tile_width - 1:
+        return {"x": x + 1, "y": y}
+    return {"x": x, "y": -1 if y == 0 else y + 1}
+
+
+def _one_at_a_time(variants: list[BlueprintVariant], reports: list[dict[str, Any]]) -> dict[str, Any]:
+    """The reports of several launches as one, in the order of the layouts."""
+    failed = next((r for r in reports if not r["ok"]), None)
+    if failed:
+        return failed
+    by_id = {r["variant_id"]: r for rep in reports for r in rep["results"]}
+    return {**reports[0], "elapsed_sec": round(sum(r["elapsed_sec"] for r in reports), 2),
+            "results": [by_id[v.variant_id] for v in variants if v.variant_id in by_id]}
+
+
 def verify_variants_in_factorio(
     variants: list[BlueprintVariant],
     cfg: StudioConfig,
@@ -942,30 +1125,41 @@ def verify_variants_in_factorio(
     stop: Callable[[], bool] | None = None,
     own: dict[str, StudioConfig] | None = None,
     standstill: int = 0,
+    pasted: bool = False,
 ) -> dict[str, Any]:
-    """A factory that reached its plan early is measured right away. When it then measures less than its plan, the warm-up
+    """`pasted`: built from the blueprint string, as a player does it, instead of thing by thing.
+
+    A factory that reached its plan early is measured right away. When it then measures less than its plan, the warm-up
     may have been too short, so it is measured once more with the whole warm-up. `own`: a plan of its own for some of the
     variants (blocks of one factory, each making another product), by variant id; the others follow `cfg`.
 
     A factory in which something spoils always gets the standstill test: one that does not come back to its rate is
     reported with the rate it has afterwards, so that no caller takes it for working."""
+    planets = [v for v in variants if v.planet]
+    if planets and len(variants) > 1:  # a planet has one surface: each of these gets the game to itself
+        rest = [v for v in variants if not v.planet]
+        groups = [[v] for v in planets] + ([rest] if rest else [])
+        return _one_at_a_time(variants, [verify_variants_in_factorio(g, cfg, measure_ticks, timeout_sec, warmup, stop, own, standstill, pasted) for g in groups])
     if not standstill and any(map(spoils, variants)):
-        standstill = STANDSTILL_TICKS
-    rep = _verify_once(variants, cfg, measure_ticks, timeout_sec, warmup, stop, True, own, standstill)
+        standstill = EGG_STANDSTILL_TICKS if any(map(has_eggs, variants)) else STANDSTILL_TICKS
+    rep = _verify_once(variants, cfg, measure_ticks, timeout_sec, warmup, stop, True, own, standstill, pasted)
     by_id = {v.variant_id: v for v in variants}
     again = [
         by_id[r["variant_id"]] for r in rep["results"]
         if r["variant_id"] in by_id and r.get("warm_ticks") is not None and r["real_items_per_sec"] < by_id[r["variant_id"]].items_per_sec * 0.97
+        and not r.get("frozen")  # a frozen building does not thaw by waiting longer
         and r["warm_ticks"] < (warmup or 14_400) and _window(by_id[r["variant_id"]].items_per_sec) < 10**9
     ]  # fmt: skip
     if again and rep["ok"] and not (stop and stop()):
-        second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own, standstill)
+        second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own, standstill, pasted)
         if second["ok"]:
             new = {r["variant_id"]: r for r in second["results"]}
             rep["results"] = [new.get(r["variant_id"], r) for r in rep["results"]]
             rep["elapsed_sec"] = round(rep["elapsed_sec"] + second["elapsed_sec"], 2)
     for r in rep["results"]:
-        if r["variant_id"] in by_id:
+        if r.get("hatched"):  # whatever it makes, nobody wants to stand beside it
+            r.update(before_hatching_per_sec=r["real_items_per_sec"], real_items_per_sec=0.0, passed=False)
+        elif r["variant_id"] in by_id:
             _count_standstill(r, by_id[r["variant_id"]].items_per_sec)
     return rep
 
@@ -973,6 +1167,11 @@ def verify_variants_in_factorio(
 def spoils(v: BlueprintVariant) -> bool:
     """Something in this factory can spoil: it has arms that take spoilage out."""
     return any(WASTE in e.filters for e in v.entities)
+
+
+def has_eggs(v: BlueprintVariant) -> bool:
+    """Eggs of pentapods are made or used in this layout: they do not rot, they hatch."""
+    return any(e.recipe and any(n == "pentapod-egg" for n, _, _ in get_recipe(e.recipe).ingredients) for e in v.entities)
 
 
 def _count_standstill(r: dict[str, Any], planned: float) -> None:
@@ -984,12 +1183,17 @@ def _count_standstill(r: dict[str, Any], planned: float) -> None:
 
 
 def game_notes(report: dict[str, Any]) -> list[str]:
-    """What to tell the user about layouts that did not come back after a standstill, and recipes that the game refused."""
+    """What to tell the user about layouts that did not come back after a standstill, recipes that the game refused and
+    buildings that froze."""
     refused = sorted({m["recipe"] for r in report["results"] for m in r.get("machines", []) if m.get("recipe") and "no_recipe" in (m.get("samples") or {})})
     return [f"The game refused a recipe: {', '.join(refused)}. It does not work on the planet of this factory, so the layout stops."] * bool(refused) + [
         f"A layout made {r['before_standstill_per_sec']}/s, but only {r['real_items_per_sec']}/s after a standstill in which "
         "things spoiled: it is not counted as working."
         for r in report["results"] if "before_standstill_per_sec" in r
+    ] + [f"{r['hatched']} eggs hatched in the test: this layout is not counted as working." for r in report["results"] if r.get("hatched")] + [
+        f"Not passed: {r['frozen']} buildings froze on Aquilo ({', '.join(r['frozen_names'])}{', ...' if r['frozen'] > len(r['frozen_names']) else ''}). "
+        "Everything there needs a heat pipe within one tile, fed with heat."
+        for r in report["results"] if r.get("frozen")
     ]
 
 
@@ -1003,6 +1207,7 @@ def _verify_once(
     fast: bool,
     own: dict[str, StudioConfig] | None = None,
     standstill: int = 0,
+    pasted: bool = False,
 ) -> dict[str, Any]:
     """Run up to N blueprint variants in ONE headless Factorio 2.1 batch launch.
 
@@ -1025,7 +1230,11 @@ def _verify_once(
     # Belts, machine buffers and inserter hands must fill up first; a shorter run understates the output.
     # 4 in-game minutes settle a small factory, one with dozens of machines needs about 20.
     warmup_ticks = warmup or (14_400 if max((sum(1 for e in v.entities if e.recipe) for v in variants), default=0) <= 18 else 72_000)
+    if any(v.planet for v in variants):
+        warmup_ticks = max(warmup_ticks, HEATED_WARMUP)
     warmup_ticks, measure_ticks = loop_times(variants, warmup_ticks, measure_ticks)
+    from bp_studio.exporter import export_blueprint_string  # it builds on this module
+
     exe = find_factorio_exe()
     if exe is None:
         return {
@@ -1098,6 +1307,7 @@ def _verify_once(
                 "splitter": e.splitter,
                 "start": e.start or None,
                 "condition": e.condition,
+                "hand": e.hand,
             }
             for e in v.entities
             if e.name != "display-panel"
@@ -1106,6 +1316,7 @@ def _verify_once(
         payload.append(
             {
                 **({"throw": one[0], "chance": one[1]} if one else {}),
+                **({"planet": v.planet, "heat": [_outside(v, t) for t in v.heat_inputs]} if v.planet else {}),
                 "variant_id": v.variant_id,
                 "tile_width": v.tile_width,
                 "tile_height": v.tile_height,
@@ -1117,8 +1328,10 @@ def _verify_once(
                 "outputs": outs,
                 "wants": _item_products(v, target_item, target_kind),
                 "plan": v.items_per_sec,
-                "window": _window(v.items_per_sec / (one[1] if one else 1.0), fast),
+                "window": _window(v.items_per_sec / (one[1] if one else 1.0), fast and not v.planet),
                 "conditions": surface_for(v),
+                "eggs": has_eggs(v),
+                **({"paste": export_blueprint_string(v, c)} if pasted else {}),
             }
         )
 
@@ -1140,7 +1353,7 @@ def _verify_once(
         scen_dir = sandbox / "scenarios" / "bp_oracle"
         scen_dir.mkdir(parents=True, exist_ok=True)
         (scen_dir / "variants_data.lua").write_text("return " + _to_lua_value(payload) + "\n", encoding="utf-8")
-        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg), standstill, has_quality_modules(variants)), encoding="utf-8")
+        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg), standstill, has_quality_modules(variants)) + game_clock.LUA, encoding="utf-8")
 
         cfg_ini = sandbox / "config.ini"
         write_data_fwd = str(sandbox).replace("\\", "/")
@@ -1166,7 +1379,7 @@ def _verify_once(
         ]
         out_json = sandbox / "script-output" / "oracle_result.json"
         # The game is ended as soon as everything is measured, mostly long before the last tick
-        proc = run_stoppable(cmd, timeout_sec, lambda: out_json.is_file() and _settled(out_json) or bool(stop and stop()), limit=GAMES)
+        proc = run_game(cmd, sandbox, total_ticks, timeout_sec, lambda: out_json.is_file() and _settled(out_json) or bool(stop and stop()))
         if proc is None and not out_json.is_file():
             return {
                 "ok": False,
@@ -1196,6 +1409,15 @@ def _verify_once(
             c = (own or {}).get(vid, cfg)
             target_item = made(c)[0]
             real_ips, blocked = _delivered_rate(r, v, target_item, measure_ticks / 60.0)
+            heat = r.get("heat") or {}
+            frozen = int(heat.get("frozen") or 0)
+            thawed = {}
+            if heat:  # one frozen building and the layout does not count, whatever it still made
+                thawed = {"frozen": frozen, "frozen_names": heat["frozen_names"] if isinstance(heat.get("frozen_names"), list) else [],
+                          "heat_min": round(float(heat["min"]), 1) if heat.get("min") is not None else None,
+                          "heat_log": heat["log"] if isinstance(heat.get("log"), list) else []}
+                if frozen:
+                    thawed["rate_while_frozen_per_sec"], real_ips = real_ips, 0.0
             est_ips = round(v.items_per_sec, 3) if v else c.target_items_per_sec
             target_pct = round((real_ips / max(0.001, c.target_items_per_sec)) * 100.0, 1)
             enriched.append(
@@ -1217,9 +1439,11 @@ def _verify_once(
                     "delivered": r.get("delivered") or {},  # items that came out in the measured time, by name
                     **({"better_quality_per_sec": round(r["better_quality"] / (measure_ticks / 60.0), 3)} if r.get("better_quality") else {}),
                     **({"roboports": r["roboports"]} if r.get("roboports") else {}),
+                    **({"hatched": int(r["hatched"]), "hatched_at": r["hatched_at"] or [], "oldest_egg": round(r.get("oldest_egg") or 0.0, 3), "oldest_egg_where": r.get("oldest_egg_where", "")} if "hatched" in r else {}),
                     "failed_placements": int(r.get("failed_placements", 0)),
                     "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],
-                    "passed": real_ips >= c.target_items_per_sec * 0.85 and int(r.get("failed_placements", 0)) == 0,
+                    "passed": real_ips >= c.target_items_per_sec * 0.85 and int(r.get("failed_placements", 0)) == 0 and not frozen,
+                    **thawed,
                     **({"after_standstill_per_sec": round(r["after"]["made"] if get_recipe(c.target_recipe).results[0][2] == "fluid" else min(r["after"]["made"], r["after"]["arrived"] / ARRIVES), 3),  # a fluid leaves by a pipe: nothing arrives in a chest
                         "spoilage_in_product": int(r["after"]["spoilage_in_product"]), "spoilage_out": int(r["after"]["spoilage_out"])} if r.get("after") else {}),
                 }

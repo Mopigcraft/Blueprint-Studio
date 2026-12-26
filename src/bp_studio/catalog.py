@@ -115,7 +115,7 @@ def made_per_craft(recipe: RecipeSpec, name: str, productivity: float) -> float:
 
 
 # Recipes that take back a part of what they give and have a block of their own for it (`loops.py`)
-LOOP_OK = frozenset({"kovarex-enrichment-process", "coal-liquefaction"})
+LOOP_OK = frozenset({"kovarex-enrichment-process", "coal-liquefaction", "pentapod-egg"})  # eggs: only inside `egg_farm.py`
 # Multi-fluid-output recipes that have a dedicated layout generator (`refinery.py`)
 MULTI_FLUID_OK = frozenset({"advanced-oil-processing"})
 
@@ -142,6 +142,7 @@ BIO_OK = frozenset({
     "yumako-processing", "jellynut-processing", "bioflux", "nutrients-from-bioflux", "bioplastic", "carbon-fiber",
     "nutrients-from-yumako-mash", "nutrients-from-spoilage", "nutrients-from-fish", "rocket-fuel-from-jelly", "biolubricant", "biosulfur", "burnt-spoilage",
     "copper-bacteria", "iron-bacteria",
+    "agricultural-science-pack",  # with its own eggs and nutrients (`egg_farm.py`)
 })
 FUEL_ITEM = "nutrients"  # what a biochamber burns
 

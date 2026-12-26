@@ -13,7 +13,7 @@ import subprocess
 import time
 from typing import Any
 
-from bp_studio.assemble import BARE, Assembler, CellLayout, Factory, Unbuildable, bare_factory, factory_variant
+from bp_studio.assemble import BARE, Assembler, CellLayout, Factory, Unbuildable, bare_factory, factory_variant, surface_only
 from bp_studio.auditor import audit_variant
 from bp_studio.catalog import BELTS
 from bp_studio.cells import NO_SPLIT_PATIENCE, CellPlan, CellSearch, SplitResult, own_pieces
@@ -114,7 +114,7 @@ class _Puzzle:
             fresh = []
         for piece in [c.piece, *c.others, *fresh]:
             f = bare_factory(c, piece, BELTS[self.cfg.belt_tier].belt_name)
-            if f is not None:
+            if f is not None and surface_only(f.entities, self.cfg):
                 v = factory_variant(f, self.cells, self.dags, self.cfg, f"One cell {f.area}")
                 v.strategy_tag = f"auto|{BARE}|med|s4"
                 v.path_tagline = "one cell, belts start at its edge"
@@ -141,7 +141,7 @@ def whole_patterns(cfg: StudioConfig) -> list[BlueprintVariant]:
             continue  # belts too small, or machines that would wait for what is made for them
         cell = CellLayout(dag.stages[-1].item_name, 1, piece, cfg.target_items_per_sec, dag.raw_inputs_per_sec, cfg.target_items_per_sec, dag.byproducts_per_sec)
         f = bare_factory(cell, piece, BELTS[cfg.belt_tier].belt_name)
-        if f is None:
+        if f is None or not surface_only(f.entities, cfg):
             continue
         v = factory_variant(f, [cell], [dag], cfg, f"One piece {f.area}")
         v.strategy_tag = f"auto|{BARE}|med|s4"

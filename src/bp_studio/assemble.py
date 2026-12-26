@@ -290,7 +290,7 @@ class Assembler:
             "shapes": [[self._shape(t) for t in self.turns[id(c)]] for c in kinds],
             "pieces": [k for k, c in enumerate(kinds) for _ in range(c.copies)],
             "nets": [{"fluid": n.kind == "fluid", "sources": n.sources, "sinks": n.sinks, "group": same.get(k, 0)} for k, n in enumerate(self.nets)],
-            "belt_span": belt.max_underground_gap + 1,
+            "belt_span": belt.max_underground_gap + 1 if cfg.allow_logistics else 1,
             "pipe_span": PIPE_TUNNEL_REACH,
             "copies": copies,
             "lanes": lanes,
@@ -511,6 +511,8 @@ class Assembler:
             else:
                 e = PlacedEntity(name="pipe-to-ground", x=x, y=y, direction=turn, role="pipe", fluid_name=net.name)
             entities.append(e)
+        if not surface_only(entities, self.cfg):
+            return None
         if not self._signposts(entities, wired, state["h"]) or not _link_poles(entities, state["w"], state["h"], tries=12 + 2 * len(self.owner), choice=self.cfg.pole_type):
             return None
         top = min(e.y for e in entities)
@@ -788,6 +790,11 @@ def _lead(q: Port, piece: Piece, taken: set[Tile], out: bool, belt: str) -> tupl
         if best is None or len(made) < len(best[0]):
             best = (made, path[-1] if path else q.tile)
     return best
+
+
+def surface_only(entities: list[PlacedEntity], cfg: StudioConfig) -> bool:
+    """Whether a layout keeps to plain belts where undergrounds and splitters are not researched yet."""
+    return cfg.allow_logistics or not any(e.name in (b.underground_name, b.splitter_name) for e in entities for b in BELTS.values())
 
 
 def bare_factory(cell: CellLayout, piece: Piece, belt: str) -> Factory | None:

@@ -64,7 +64,7 @@ def _build_problem_spec(
     idx_a = tier_order.index(cfg.belt_tier) if cfg.belt_tier in tier_order else 3
     spec_a = BELTS[tier_order[idx_a]]
     # The other tier of a woven row is always the slower one; the slowest belt has no partner, so no weaving there
-    weave = cfg.allow_belt_weaving and idx_a > 0
+    weave = cfg.allow_belt_weaving and cfg.allow_logistics and idx_a > 0
     spec_b = BELTS[tier_order[idx_a - 1 if idx_a > 0 else 0]]
 
     machines_json: list[dict[str, Any]] = []
@@ -197,7 +197,7 @@ def _build_problem_spec(
         "belt_name": spec_a.belt_name,
         "belt_ug_name": spec_a.underground_name,
         "belt_splitter_name": spec_a.splitter_name,
-        "belt_ug_max_gap": spec_a.max_underground_gap,
+        "belt_ug_max_gap": spec_a.max_underground_gap if cfg.allow_logistics else 0,
         "belt_capacity": spec_a.items_per_sec,
         "belt_alt_name": spec_b.belt_name,
         "belt_alt_ug_name": spec_b.underground_name,

@@ -5,7 +5,8 @@ Every plant is one electric network, and all that has to be joined from outside 
 
 steam     Blocks of two rows of boilers around one fuel belt, always two steam engines behind every boiler. The belt decides
           how long a block can be. Burner inserters feed the boilers, so the plant also starts when the whole factory is dark. Small poles: buildable from the first hour.
-solar     Tiles of 18 x 18 around a substation: 25 panels and 21 accumulators (or 24 and 20 with a roboport), edge to edge.
+solar     Tiles of 18 x 18 around a substation, edge to edge, with as many accumulators per panel as the light and the day of the
+          planet ask for. Or blocks of 50 x 50 with one roboport each, 1, 4 or 9 of them: every copy joins the next one.
 nuclear   One block at any power: reactors in two rows, as long as needed. Each inner one touches three others, the most an
           inserter can still reach (with four neighbours no side is free). Fuel in and spent cells out on two belts per row.
           Heat pipes go out like the teeth of a comb with heat exchangers on both sides; turbines stand behind them.
@@ -19,7 +20,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+import functools
+import json
 import math
+from pathlib import Path
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
@@ -45,8 +49,16 @@ ENGINE_MW = 0.9
 BOILER_MW = 1.8
 BOILER_WATER = 6.0  # per second
 FUEL_MJ = {"coal": 4.0, "solid-fuel": 12.0}
-PANEL_MW = 0.042  # average over a day on Nauvis
-ACCUMULATOR_MW = 0.05  # steady power one accumulator carries through the night
+PANEL_PEAK_MW = 0.06  # at noon in full light
+ACCUMULATOR_MJ = 5.0
+ACCUMULATOR_FLOW_MW = 0.3
+ROBOPORT_MW = 0.05  # idle
+Planet = Literal["nauvis", "vulcanus", "gleba", "fulgora"]
+# Light (1 = Nauvis) and seconds of a day, from the game's planets. Aquilo is not here: with a hundredth of the light one megawatt would take 2400 panels
+PLANET_SUN: dict[Planet, tuple[float, float]] = {"nauvis": (1.0, 420.0), "vulcanus": (4.0, 90.0), "gleba": (0.5, 600.0), "fulgora": (0.2, 180.0)}
+SOLAR_MOST: dict[Planet, float] = {"nauvis": 150.0, "vulcanus": 600.0, "gleba": 75.0, "fulgora": 40.0}  # megawatts; about 150 tiles
+SOLAR_BLOCK = 50  # side of the block that is put next to itself: the square one roboport serves
+SolarBlock = Literal[0, 1, 4, 9]
 REACTOR_MW = 40.0
 EXCHANGER_MW = 10.0
 EXCHANGER_WATER = 10.31
@@ -59,7 +71,7 @@ FUSION_CELL_MJ = 40_000.0
 CRYO_MW = 1.5
 COOLED_PER_SEC = 4.0  # one cryogenic plant without modules
 
-LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 150.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0)}
+LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 600.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0)}
 DEFAULT_MW = {"steam": 40.0, "solar": 10.0, "nuclear": 480.0, "fusion": 1000.0}
 COLUMNS = 100  # boilers side by side in one block at most: the water of one offshore pump, and pipes that long still work
 TURBINE_ROWS = 17  # turbines one behind another at most, the steam goes through all of them
@@ -74,9 +86,11 @@ class PlantRequest(BaseModel):
     fuel: Fuel = "coal"
     belt: FuelBelt = "transport-belt"
     roboports: bool = False
+    planet: Planet = "nauvis"
+    block: SolarBlock = 0  # solar only: so many roboports, each in a block of 50 x 50; `mw` is then not used
 
     def build(self) -> PowerPlant:
-        return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt)
+        return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt, self.planet, self.block)
 
 
 class PlantError(ValueError):
@@ -93,6 +107,8 @@ class PowerPlant:
     ports: list[dict[str, Any]]  # way ("in"/"out"), name, kind, x, y of the end tile, dx, dy outwards, per_sec
     first_start: dict[str, float] = field(default_factory=dict)  # what has to be there once, before it runs by itself
     copies: int = 1
+    planet: Planet = "nauvis"
+    block: int = 0  # solar blocks: lies on a grid of the whole map, so that the next paste fits
 
     @property
     def config(self) -> StudioConfig:
@@ -101,7 +117,8 @@ class PowerPlant:
     def summary(self) -> dict[str, Any]:
         v = self.variant
         return {"kind": self.kind, "wanted_mw": self.wanted_mw, "planned_mw": self.planned_mw, "width": v.tile_width, "height": v.tile_height,
-                "counts": self.counts, "ports": self.ports, "first_start": self.first_start, "copies": self.copies}
+                "counts": self.counts, "ports": self.ports, "first_start": self.first_start, "copies": self.copies,
+                "planet": self.planet, "block": self.block}
 
     def supplies(self) -> dict[str, float]:
         out: dict[str, float] = {}
@@ -309,52 +326,49 @@ def _steam(mw: float, fuel: str, belt: str) -> tuple[_Ground, float, dict[str, f
 
 # --- solar ------------------------------------------------------------------------------------------------------------
 
-# Found with a solver (`tools/solar_tile.py`): the top left corners in a tile of 18 x 18 with the substation at 8,8
-SOLAR_TILE: dict[bool, dict[str, list[tuple[int, int]]]] = {
-    False: {
-        "substation": [(8, 8)],
-        "solar-panel": [
-            (0, 0), (0, 3), (0, 12), (0, 15), (2, 9), (3, 0), (3, 3), (5, 8), (5, 15), (6, 5), (7, 2), (7, 12), (8, 15), (9, 5), (10, 0), (10,
-            9), (10, 12), (11, 15), (12, 3), (12, 6), (13, 0), (15, 4), (15, 7), (15, 10), (15, 13),
-        ],
-        "accumulator": [
-            (0, 6), (0, 8), (0, 10), (2, 6), (3, 12), (3, 14), (3, 16), (4, 6), (5, 11), (5, 13), (6, 0), (8, 0), (8, 10), (10, 3), (13, 9),
-            (13, 11), (13, 13), (14, 16), (16, 0), (16, 2), (16, 16),
-        ],
-    },
-    True: {
-        "substation": [(8, 8)],
-        "solar-panel": [
-            (0, 6), (0, 9), (0, 12), (0, 15), (3, 6), (3, 9), (3, 12), (3, 15), (4, 0), (4, 3), (6, 10), (6, 15), (7, 0), (7, 3), (9, 10),
-            (10, 13), (12, 2), (12, 7), (12, 10), (13, 15), (15, 2), (15, 5), (15, 8), (15, 11),
-        ],
-        "accumulator": [
-            (0, 4), (2, 4), (6, 6), (6, 8), (6, 13), (8, 6), (8, 13), (9, 16), (10, 0), (10, 2), (10, 4), (10, 6), (10, 8), (11, 16), (12, 0),
-            (12, 5), (13, 13), (14, 0), (16, 0), (16, 14),
-        ],
-        "roboport": [(0, 0)],
-    },
-}
+def steady_mw(panels: int, accumulators: int, planet: Planet = "nauvis") -> float:
+    """Power that never stops, day and night. Of a day the sun is full for half, away for a tenth, and rises and sets in a fifth each."""
+    light, day = PLANET_SUN[planet]
+    top = PANEL_PEAK_MW * light * panels
+    # What the accumulators have to give: all of the night, and the part of the dusk and the dawn when the panels give too little
+    stored = ACCUMULATOR_MJ * accumulators
+    a, b = 0.2 * day / top, 0.1 * day
+    lasts = (math.sqrt(b * b + 4 * a * stored) - b) / (2 * a)
+    return min(0.7 * top, lasts, ACCUMULATOR_FLOW_MW * accumulators)
 
 
-def _solar(mw: float, roboports: bool) -> tuple[_Ground, float, dict[str, float], int]:
-    # Panels by day, accumulators through the night: the scarcer of the two decides; an idle roboport takes 50 kW
-    each = {r: min(len(t["solar-panel"]) * PANEL_MW, len(t["accumulator"]) * ACCUMULATOR_MW) - 0.05 * r for r, t in SOLAR_TILE.items()}
+@functools.cache
+def solar_tiles() -> dict[str, dict[str, dict[str, list[list[int]]]]]:
+    """Found with a solver (`tools/solar_tile.py`): planet -> tile, port, block -> thing -> its top left corners."""
+    return json.loads(Path(__file__).with_name("solar_tiles.json").read_text(encoding="utf-8"))
+
+
+def solar_mw(planet: Planet, shape: str) -> float:
+    """What one piece gives for the factory; an idle roboport takes its own share first."""
+    t = solar_tiles()[planet][shape]
+    return steady_mw(len(t["solar-panel"]), len(t["accumulator"]), planet) - ROBOPORT_MW * len(t.get("roboport", ()))
+
+
+def _solar(mw: float, roboports: bool, planet: Planet, block: int) -> tuple[_Ground, float, dict[str, float], int]:
     ports: set[int] = set()
-    tiles = math.ceil(mw / each[False] - 1e-9)
-    while True:
-        across = math.ceil(math.sqrt(tiles))
-        if roboports:
-            # One in two tiles each way: the areas for logistic robots (50 wide) then join
-            ports = {i for i in range(tiles) if i % across % 2 == 0 and i // across % 2 == 0}
-        made = sum(each[i in ports] for i in range(tiles))
-        if made >= mw - 1e-9:
-            break
-        tiles += 1
+    if block:
+        side, tiles, across = SOLAR_BLOCK, block, math.isqrt(block)
+        made = solar_mw(planet, "block") * tiles
+    else:
+        side, tiles = 18, math.ceil(mw / solar_mw(planet, "tile") - 1e-9)
+        while True:
+            across = math.ceil(math.sqrt(tiles))
+            if roboports:
+                # One in two tiles each way: the areas for logistic robots (50 wide) then join
+                ports = {i for i in range(tiles) if i % across % 2 == 0 and i // across % 2 == 0}
+            made = sum(solar_mw(planet, "port" if i in ports else "tile") for i in range(tiles))
+            if made >= mw - 1e-9:
+                break
+            tiles += 1
     g = _Ground()
     for i in range(tiles):
-        x, y = 18 * (i % across), 18 * (i // across)
-        for name, spots in SOLAR_TILE[i in ports].items():
+        x, y = side * (i % across), side * (i // across)
+        for name, spots in solar_tiles()[planet]["block" if block else "port" if i in ports else "tile"].items():
             for sx, sy in spots:
                 g.put(name, x + sx, y + sy, role="pole" if name == "substation" else "primary")
     return g, made, {}, tiles
@@ -575,12 +589,23 @@ def _fusion(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
 
 # ----------------------------------------------------------------------------------------------------------------------
 
-def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool = False, belt: FuelBelt = "transport-belt") -> PowerPlant:
-    """A whole plant that gives at least `mw` megawatts. `fuel` and `belt` are for steam only, `roboports` for solar only."""
+def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool = False, belt: FuelBelt = "transport-belt",
+                planet: Planet = "nauvis", block: SolarBlock = 0) -> PowerPlant:
+    """A whole plant that gives at least `mw` megawatts. `fuel` and `belt` are for steam only; `roboports`, `planet` and `block` for solar
+    only. With `block` (1, 4 or 9 roboports) the size is fixed and `mw` is not used."""
     if kind not in KINDS:
         raise PlantError(f"unknown kind of power plant: {kind}; one of {', '.join(KINDS)}")
     low, high = LIMITS[kind]
-    if not (math.isfinite(mw) and low <= mw <= high):
+    if kind == "solar":
+        if planet not in PLANET_SUN:
+            raise PlantError(f"no solar plant for {planet}; one of {', '.join(PLANET_SUN)}")
+        if block not in get_args(SolarBlock):
+            raise PlantError(f"a solar block has 1, 4 or 9 roboports, not {block}")
+        high = SOLAR_MOST[planet]
+        mw = solar_mw(planet, "block") * block if block else mw
+    else:
+        planet, block = "nauvis", 0
+    if not (block or math.isfinite(mw) and low <= mw <= high):
         raise PlantError(f"{kind}: from {low:g} to {high:g} MW, not {mw:g}")
     if kind == "steam":
         if fuel not in FUEL_MJ:
@@ -589,7 +614,7 @@ def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool
             raise PlantError(f"unknown belt: {belt}; one of {', '.join(get_args(FuelBelt))}")
         g, made, first, copies = _steam(mw, fuel, belt)
     elif kind == "solar":
-        g, made, first, copies = _solar(mw, roboports)
+        g, made, first, copies = _solar(mw, roboports, planet, block)
     elif kind == "nuclear":
         g, made, first, copies = _nuclear(mw)
     else:
@@ -613,7 +638,7 @@ def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool
         tile_width=x1 - x0, tile_height=y1 - y0, occupied_tiles=len(g.at), items_per_sec=round(made, 3), power_mw=0.0, beacons_avg=0.0,
         max_belt_load_pct=0.0, raw_inputs_per_sec=supplies, byproducts_per_sec=leaves,
     )
-    return PowerPlant(kind, mw, round(made, 3), variant, counts, ports, first, copies)
+    return PowerPlant(kind, mw, round(made, 3), variant, counts, ports, first, copies, planet, block)
 
 
 def blueprint_of(p: PowerPlant) -> str:
@@ -626,9 +651,15 @@ def blueprint_of(p: PowerPlant) -> str:
     lines += [f"In: {name.replace('-', ' ')} {amount:.3g}/s" for name, amount in p.supplies().items()]
     lines += [f"For the first start: {start_text(name, amount)}" for name, amount in p.first_start.items()]
     if p.kind == "solar":
-        lines.append("Average over a day and a night on Nauvis; the accumulators need one sunny day to fill.")
+        lines.append(f"Average over a day and a night on {p.planet.capitalize()}; the accumulators need one sunny day to fill.")
+        if p.block:
+            lines.append("Paste the next copy beside it: they lie on one grid and join, power and robots.")
     bp = to_draftsman_blueprint(v, p.config, "\n".join(lines))
-    bp.label = f"{p.kind.capitalize()} power {p.planned_mw:g} MW [{v.tile_width}x{v.tile_height}]"
+    where = f" {p.planet.capitalize()}" if p.kind == "solar" else ""
+    bp.label = f"{p.kind.capitalize()} power{where} {p.planned_mw:g} MW [{v.tile_width}x{v.tile_height}]"
+    if p.block:
+        bp.snapping_grid_size = (v.tile_width, v.tile_height)
+        bp.absolute_snapping = True
     return bp.to_string()
 
 

@@ -10,7 +10,8 @@ from bp_studio.power_plants import (
     BOILER_WATER,
     KINDS,
     LIMITS,
-    SOLAR_TILE,
+    PLANET_SUN,
+    SOLAR_MOST,
     PlantError,
     PowerPlant,
     _networks,
@@ -18,6 +19,9 @@ from bp_studio.power_plants import (
     build_plant,
     fusion_mw,
     nuclear_mw,
+    solar_mw,
+    solar_tiles,
+    steady_mw,
     steam_block_mw,
 )
 
@@ -123,12 +127,39 @@ def test_solar_with_roboports() -> None:
     assert max(near) <= 50
 
 
+def test_the_light_of_the_planets_is_that_of_the_game() -> None:
+    raw = pytest.importorskip("draftsman.data.planets").raw
+    for name, (light, day) in PLANET_SUN.items():
+        said = raw[name].get("surface_properties") or {}
+        assert (said.get("solar-power", 100) / 100, said.get("day-night-cycle", 25_200) / 60) == (light, day), name
+
+
+@pytest.mark.parametrize("planet", PLANET_SUN)
+def test_solar_blocks_join_their_copies(planet: str) -> None:
+    from draftsman.blueprintable import Blueprint
+
+    one, four = (build_plant("solar", 1, planet=planet, block=n) for n in (1, 4))  # type: ignore[arg-type]
+    _check(four)
+    assert (one.variant.tile_width, four.variant.tile_width, four.counts["roboport"]) == (50, 100, 4)
+    assert four.planned_mw == pytest.approx(4 * solar_mw(planet, "block"), abs=0.01)  # type: ignore[arg-type]
+    subs = [(e.x, e.y) for e in one.variant.entities if e.name == "substation"]
+    assert any((x + 50 - a) ** 2 + (y - b) ** 2 <= 18**2 for x, y in subs for a, b in subs), "no wire to the next copy"
+    bp = Blueprint.from_string(blueprint_of(four))
+    assert bp.absolute_snapping and (bp.snapping_grid_size.x, bp.snapping_grid_size.y) == (100, 100)
+    for r in (False, True):
+        _check(build_plant("solar", SOLAR_MOST[planet], roboports=r, planet=planet))  # type: ignore[arg-type]
+    if planet == "fulgora":  # every tile within reach of a rod: storms destroy what is not
+        rods = [(e.x, e.y) for e in one.variant.entities if e.name == "lightning-rod"]
+        assert all(any((x - a) ** 2 + (y - b) ** 2 <= 15**2 for a, b in rods) for x in range(50) for y in range(50))
+    assert solar_tiles()[planet]["block"]["roboport"]
+
+
 def test_ratios() -> None:
     steam = build_plant("steam", 36)
     assert (steam.counts["boiler"], steam.counts["steam-engine"]) == (20, 40)
     assert steam.supplies() == {"coal": 9.0, "water": 20 * BOILER_WATER}
     assert build_plant("steam", 36, fuel="solid-fuel").supplies()["solid-fuel"] == 3.0
-    assert (len(SOLAR_TILE[False]["solar-panel"]), len(SOLAR_TILE[False]["accumulator"])) == (25, 21)
+    assert steady_mw(25, 21) == pytest.approx(1.05, abs=0.01)  # the ratio every player knows
     assert [nuclear_mw(n) for n in (1, 2, 3, 4)] == [160, 480, 800, 1120]
     assert [fusion_mw(n) for n in (1, 2, 3, 4)] == [100, 400, 900, 1400]  # the table of the wiki
     four = build_plant("nuclear", 480)
@@ -143,6 +174,9 @@ def test_what_cannot_be_built_says_so() -> None:
                 build_plant(kind, mw)
     with pytest.raises(PlantError):
         build_plant("wind", 10)  # type: ignore[arg-type]
+    for more in ({"planet": "aquilo"}, {"block": 2}, {"planet": "fulgora"}):  # Fulgora: at most 40 MW
+        with pytest.raises(PlantError):
+            build_plant("solar", 50, **more)  # type: ignore[arg-type]
     with pytest.raises(PlantError):
         build_plant("steam", 10, fuel="wood")  # type: ignore[arg-type]
     with pytest.raises(PlantError):
@@ -167,6 +201,19 @@ def test_plant_gives_the_planned_power_in_factorio(kind: str, sizes: tuple[float
     from bp_studio.power_test import measure_plants
 
     report = measure_plants([build_plant(kind, mw) for mw in sizes])  # type: ignore[arg-type]
+    assert report["ok"], report["error"]
+    for r in report["results"]:
+        assert r["passed"], r
+
+
+@pytest.mark.game
+@pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
+@pytest.mark.parametrize("planet", PLANET_SUN)
+def test_solar_blocks_work_on_every_planet_in_factorio(planet: str) -> None:
+    """Under the light of the planet, on Fulgora in its storms: one electric and one robot network, nothing lost, all of the power."""
+    from bp_studio.power_test import measure_plants
+
+    report = measure_plants([build_plant("solar", 1, planet=planet, block=4), build_plant("solar", 5, planet=planet)])  # type: ignore[arg-type]
     assert report["ok"], report["error"]
     for r in report["results"]:
         assert r["passed"], r

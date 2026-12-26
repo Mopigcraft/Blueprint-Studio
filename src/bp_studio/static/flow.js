@@ -23,9 +23,10 @@ const FL_ICONS = {
   molten: "M5 5h14l-3 7H8zM12 12v4M7 20h10",
   extras: "M9 17h6M10 20h4M12 3a6 6 0 0 0-3 11h6a6 6 0 0 0-3-11z",
   power: "M13 3L5 14h6l-1 7 9-12h-6z",
+  base: "M4 20V10l8-6 8 6v10zM10 20v-6h4v6",
   mcp: "M4 5h16v11H10l-4 4v-4H4zM9 9v3M15 9v3",
 };
-const FL_MORE = ["refinery", "molten", "extras", "power", "mcp"];  // what is built without a race, in words only
+const FL_MORE = ["refinery", "molten", "extras", "power", "base", "mcp"];  // what is built without a race, in words only
 const flIcon = name => {
   const svg = svgEl("svg", {viewBox: "0 0 24 24", class: "fl-ico", "aria-hidden": "true"});
   svg.append(svgEl("path", {d: FL_ICONS[name]}));

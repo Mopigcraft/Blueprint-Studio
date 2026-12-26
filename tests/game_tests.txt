@@ -1,4 +1,17 @@
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[ammonia-rocket-fuel-0.3]
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[cryogenic-science-pack-0.2]
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[cryogenic-science-pack-1.0]
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[fluoroketone-60.0]
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[fluoroketone-8.0]
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[fluoroketone-cooling-30.0]
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[lithium-1.0]
+tests/test_aquilo.py::test_heated_rows_work_on_aquilo[lithium-plate-1.0]
+tests/test_aquilo.py::test_on_aquilo_the_game_freezes_what_has_no_heat_and_passes_what_has
 tests/test_bus.py::test_the_bus_brings_everything_in_factorio
+tests/test_egg_farm.py::test_in_the_game_nothing_hatches[max_prod_speed_beacons-rates1-True]
+tests/test_egg_farm.py::test_in_the_game_nothing_hatches[none-rates0-False]
+tests/test_egg_farm.py::test_in_the_game_three_blocks_on_one_belt
+tests/test_egg_farm.py::test_in_the_game_with_slow_gear
 tests/test_lab_chain.py::test_a_chain_of_labs_in_the_game
 tests/test_lamps.py::test_layout_with_lamps_in_real_factorio
 tests/test_liquefaction.py::test_coal_liquefaction_in_the_game
@@ -29,6 +42,10 @@ tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[nucle
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[nuclear-sizes3]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[solar-sizes1]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[steam-sizes0]
+tests/test_power_plants.py::test_solar_blocks_work_on_every_planet_in_factorio[fulgora]
+tests/test_power_plants.py::test_solar_blocks_work_on_every_planet_in_factorio[gleba]
+tests/test_power_plants.py::test_solar_blocks_work_on_every_planet_in_factorio[nauvis]
+tests/test_power_plants.py::test_solar_blocks_work_on_every_planet_in_factorio[vulcanus]
 tests/test_power_plants.py::test_the_longest_steam_blocks_give_their_power_in_factorio
 tests/test_power_plants.py::test_the_measurement_sees_a_plant_that_is_too_small
 tests/test_recipe_facts.py::test_quality_modules_work_in_factorio
@@ -58,6 +75,7 @@ tests/test_spoil.py::test_the_new_families_run_again_after_a_standstill[nutrient
 tests/test_spoil.py::test_the_new_families_run_again_after_a_standstill[rocket-fuel-from-jelly-1.0]
 tests/test_spoil.py::test_two_rows_come_back_after_a_standstill[bioflux-8.0-size0]
 tests/test_spoil.py::test_two_rows_come_back_after_a_standstill[jellynut-processing-12.0-size1]
+tests/test_start_base.py::test_in_the_game
 tests/test_stop.py::test_oracle_ends_within_a_second_of_stop_and_removes_its_folder
 tests/test_studio.py::test_block_is_reported_as_too_big_when_its_own_beacon_plan_is
 tests/test_studio.py::test_factorio_oracle_real_simulation

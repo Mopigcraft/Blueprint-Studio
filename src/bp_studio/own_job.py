@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from bp_studio import own_machines
+from bp_studio import game_clock, own_machines
 from bp_studio import own, own_more, simulator
 from bp_studio.catalog import MACHINES, READ_ONLY
 from bp_studio.oracle import oracle_available
@@ -244,8 +244,9 @@ class OwnJob:
             self.step = "game"
             # the one blueprint itself: the game cannot build a book, even a book of one
             every: dict[str, dict[str, float]] = {}
-            rates, why = in_game(o, [("before", own.encode({"blueprint": o.bp}), o.entities), ("after", text, best)], self.stop,
-                                  **({"every": every} if len(o.products) > 1 else {}))
+            with game_clock.watch("own"):
+                rates, why = in_game(o, [("before", own.encode({"blueprint": o.bp}), o.entities), ("after", text, best)], self.stop,
+                                      **({"every": every} if len(o.products) > 1 else {}))
             why = None if self._stop else why
             with self._lock:
                 def with_real(one: dict[str, Any], name: str) -> dict[str, Any]:

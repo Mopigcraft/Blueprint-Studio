@@ -116,6 +116,7 @@ class StudioConfig(BaseModel):
     allow_long_inserters: bool = True
     allow_direct_insertion: bool = True
     allow_belt_weaving: bool = True  # Interleave 2 underground belt tiers on 1 row (saves 1 tile height & brings beacons closer!)
+    allow_logistics: bool = True  # False: before that technology, no underground belts and no splitters
     add_io_signposts: bool = True  # Icon-only Factorio 2.1 display-panel (zero text!)
     add_lamps: bool = False  # Place small-lamps in free powered 1x1 tiles inside the bounding box
     add_roboports: bool = False  # Roboports in one powered network; the factory grows by a strip only when nothing inside is free
@@ -144,7 +145,10 @@ class PlacedEntity(BaseModel):
     splitter: dict[str, Any] | None = None
     start: dict[str, int] = Field(default_factory=dict)  # what the player puts into this machine by hand before it can start; on a belt: the tests fill a loop here during the run-up
     # A pump that runs only while the tank wired to it (`tank`: tiles from the pump) holds more than `above` of `fluid`
+    # Or a red wire from an inserter to other things (`wire`: tiles to each), over which it hears of a chest: it works only
+    # while there is less than `below` of everything
     condition: dict[str, Any] | None = None
+    hand: int | None = None  # an inserter that carries at most so many at a time
     flow_per_sec: float | None = None  # panels: what has to come in, or be taken away, here
 
     @property
@@ -267,6 +271,10 @@ class BlueprintVariant(BaseModel):
     max_belt_load_pct: float
     redundant_poles_pruned: int = 0
     copies: int = 1  # identical modules, one above the other
+    # "aquilo": made to be heated, so the game tests it on the planet itself, where what has no heat freezes
+    planet: str = ""
+    heat_inputs: list[tuple[int, int]] = Field(default_factory=list)  # heat pipes on the edge where the heat comes in
+    heat_mw: float = 0.0  # what keeping it from freezing takes
     joining_share: float = 0.0  # area spent on joining the modules, as a share of their own
     repeat: Repeat | None = None
     stages: list[StageReport] = Field(default_factory=list)

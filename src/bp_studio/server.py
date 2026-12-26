@@ -8,7 +8,7 @@ from pathlib import Path
 import subprocess
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -19,11 +19,13 @@ import uvicorn
 
 from pydantic import BaseModel, Field
 
-from bp_studio import __version__, game_save, settings
+from bp_studio import __version__, game_clock, game_save, settings
 from bp_studio.catalog import ALL_POLES, BELTS, INSERTERS, MODULE_PRESET_INFO, POLES, RECIPES, loop_items
+from bp_studio.egg_farm import EGG, is_egg_farm
 from bp_studio.loops import self_feeding
 from bp_studio.book import block_text, book_text, bundle, test_copy
 from bp_studio.exporter import export_blueprint_string, export_book_string, panel_texts
+from bp_studio.game_clock import watch
 from bp_studio.icons import get_icon_png, icons_available
 from bp_studio import saves
 from bp_studio import judge, smelting
@@ -142,6 +144,8 @@ def _serialize_variant(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]
         "simulated_items_per_sec": v.simulated_items_per_sec,
         "power_mw": v.power_mw,
         "beacons_avg": v.beacons_avg,
+        "heat_inputs": v.heat_inputs,  # made to be heated on Aquilo
+        "heat_mw": v.heat_mw,
         "max_belt_load_pct": v.max_belt_load_pct,
         "redundant_poles_pruned": v.redundant_poles_pruned,
         "stages": [s.model_dump() for s in v.stages],
@@ -202,7 +206,7 @@ def api_read_game_save(req: GameSaveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": exc.code, "text": str(exc)}) from exc
 
 
-PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
+PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "base.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
 
 
 @app.get("/static/{name}")
@@ -269,7 +273,7 @@ def api_catalog() -> dict[str, Any]:
             "product": r.results[0][0],
             "fluid": r.results[0][2] == "fluid",
             "problem": r.problem,
-            "self_feeding": loop_items(r)[0] if loop_items(r) else None,
+            "self_feeding": EGG if is_egg_farm(r.name) else loop_items(r)[0] if loop_items(r) else None,
             "allow_productivity": r.allow_productivity,
             "main": r.main,
             "energy_required": r.energy_required,
@@ -362,6 +366,12 @@ def api_supply_preview(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------- mall
+
+
+@app.get("/api/game-clock/{name}")
+def api_game_clock(name: Literal["line", "mall", "power", "base", "own"]) -> dict[str, Any]:
+    """How far the test in Factorio that this mode of the page waits for has come."""
+    return game_clock.status(name)
 
 
 @app.get("/api/mall/options")
@@ -494,7 +504,8 @@ def api_mall_verify(payload: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": "stopped", "machines": []}
     if not oracle_available():
         return {"ok": False, "error": "Factorio.exe not found on this machine.", "machines": []}
-    return verify(built, req.fill_minutes, stop=lambda: check["stop"])
+    with watch("mall"):
+        return verify(built, req.fill_minutes, stop=lambda: check["stop"])
 
 
 # The mall's game test that runs now
@@ -595,7 +606,8 @@ def api_power_verify(payload: dict[str, Any]) -> dict[str, Any]:
     with _POWER_LOCK:
         _POWER_CHECK["stop"] = True  # only one test at a time
         check = _POWER_CHECK = {"stop": False}
-    report = measure_plants([p], stop=lambda: check["stop"])
+    with watch("power"):
+        report = measure_plants([p], stop=lambda: check["stop"])
     if not report["ok"]:
         return {"ok": False, "error": report["error"]}
     return {"ok": True, "elapsed_sec": report["elapsed_sec"], **report["results"][0]}
@@ -605,6 +617,66 @@ def api_power_verify(payload: dict[str, Any]) -> dict[str, Any]:
 def api_power_verify_stop() -> dict[str, Any]:
     with _POWER_LOCK:
         _POWER_CHECK["stop"] = True
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- the first base
+
+
+def _base(payload: dict[str, Any]) -> list[Any]:
+    from bp_studio.start_base import BaseRequest
+
+    try:
+        return BaseRequest.model_validate(payload).build()
+    except ValueError as exc:  # BaseError and PlantError too
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/base/build")
+def api_base_build(payload: dict[str, Any]) -> dict[str, Any]:
+    from bp_studio.start_base import blueprint_of, book_of
+
+    blocks, pieces = _base(payload), []
+    keys = {b.name: b.key for b in blocks}
+    for b in blocks:
+        view = _serialize_variant(b.variant, b.config)
+        ends = {(q["x"], q["y"]): q["way"] for q in b.ports}
+        for e in view["entities"]:
+            if e["icon_name"]:
+                e["port"] = ends.get((e["x"], e["y"]))
+                if not e["flow_per_sec"]:
+                    e["text"] = None
+        pieces.append({**b.summary(), "to": keys.get(b.notes.get("to", "")), "view": view})
+    whole = blueprint_of(blocks[0]) if len(blocks) == 1 else book_of(blocks, "Starter kit")
+    return {"kind": payload.get("kind", "kit"), "pieces": pieces, "blueprint": whole}
+
+
+_BASE_CHECK: dict[str, bool] = {"stop": False}
+
+
+@app.post("/api/base/verify")
+def api_base_verify(payload: dict[str, Any]) -> dict[str, Any]:
+    """In the real game: a piece alone, a kit whole and on its own power."""
+    global _BASE_CHECK
+    from bp_studio.base_test import measure_bases
+
+    blocks = _base(payload)
+    if not oracle_available():
+        return {"ok": False, "error": "Factorio.exe not found on this machine."}
+    with _POWER_LOCK:
+        _BASE_CHECK["stop"] = True  # only one test at a time
+        check = _BASE_CHECK = {"stop": False}
+    with watch("base"):
+        report = measure_bases([blocks], stop=lambda: check["stop"])
+    if not report["ok"]:
+        return {"ok": False, "error": report["error"]}
+    return {"ok": True, "elapsed_sec": report["elapsed_sec"], **report["results"][0]}
+
+
+@app.post("/api/base/verify/stop")
+def api_base_verify_stop() -> dict[str, Any]:
+    with _POWER_LOCK:
+        _BASE_CHECK["stop"] = True
     return {"ok": True}
 
 
@@ -973,7 +1045,8 @@ def api_sim_verify_oracle(sim_id: str) -> dict[str, Any]:
 def _measured(variants: list[BlueprintVariant], cfg: StudioConfig, **kw: Any) -> dict[str, Any]:
     """The test in Factorio; a game that was still running after the longest wait is said in words, not as a server error."""
     try:
-        return verify_variants_in_factorio(variants, cfg, **kw)
+        with watch("line"):
+            return verify_variants_in_factorio(variants, cfg, **kw)
     except subprocess.TimeoutExpired:
         return {"ok": False, "results": [], "error": "The test in Factorio took too long and was stopped."}
 

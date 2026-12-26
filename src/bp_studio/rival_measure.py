@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-import shutil
 import tempfile
 import time
 from typing import Any
@@ -18,7 +17,9 @@ from collections.abc import Callable
 
 from bp_studio import own_machines
 from bp_studio.oracle import _to_lua_value, find_factorio_exe
-from bp_studio.procs import GAMES, remove_dir, run_stoppable
+from bp_studio import game_clock
+from bp_studio.game_clock import run_game
+from bp_studio.procs import remove_dir
 from bp_studio.rivals import Rival, _is_fluid
 
 LUA = Path(__file__).with_name("rival_control.lua")
@@ -104,7 +105,7 @@ def measure(items: list[dict[str, Any]], warmup: int | None = None, measure_tick
         (scen / "rivals_settings.lua").write_text(
             f"return {{warmup = {warmup}, measure = {measure_ticks}, fill_every = {fill_every}, stop_when_full = {'true' if stop_when_full else 'false'}}}\n",
             encoding="utf-8")
-        shutil.copyfile(LUA, scen / "control.lua")
+        (scen / "control.lua").write_text(LUA.read_text(encoding="utf-8") + game_clock.LUA, encoding="utf-8")
         cfg = sandbox / "config.ini"
         cfg.write_text(
             "[path]\nread-data=__PATH__executable__\\..\\..\\data\n" f"write-data={str(sandbox).replace(chr(92), '/')}\n",
@@ -118,7 +119,7 @@ def measure(items: list[dict[str, Any]], warmup: int | None = None, measure_tick
         def enough() -> bool:
             return bool(stop and stop()) or (stop_when_full and out.is_file() and _settled(out))
 
-        proc = run_stoppable(cmd, timeout_sec, enough, limit=GAMES)
+        proc = run_game(cmd, sandbox, warmup + measure_ticks, timeout_sec, enough)
         if proc is None and not (out.is_file() and _settled(out)):
             return {"ok": False, "error": "stopped", "results": []}
         if not out.is_file():

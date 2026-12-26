@@ -138,10 +138,22 @@ console.log(JSON.stringify([desktop.slice(1), browser.slice(1)]));
 
 
 def test_a_rate_that_will_not_be_taken_is_noticed() -> None:
-    code = _part("supplies.js", "a rate that is not taken") + """
+    numbers = "const numLocale = () => 'pl-PL';\n" + _part("page.js", "numbers as people type them")
+    code = numbers + _part("supplies.js", "a rate that is not taken") + """
 console.log(JSON.stringify([["8", 1], ["2*3", 1], ["0", 1], ["abc", 1], ["100000", 1], ["3", 1 / 60], ["1", 1 / 60], ["0.01", 1 / 60]].map(([x, u]) => rateRefused(x, u))));
 """
     assert _node(code) == [False, False, True, True, True, False, False, True]
+
+
+def test_numbers_can_be_typed_as_people_write_them() -> None:
+    code = "let where = 'pl-PL'; const numLocale = () => where;\n" + _part("page.js", "numbers as people type them") + """
+const all = xs => xs.map(x => calculate(x));
+const polish = all(["5k", "20 K", "1,5k", "2M", "5 000", "5,000", "1,000,000", "3*1.2k", "1.1k", "10 000,5"]);
+const power = ["5k", "5 GW", "2g", "500 kW", "500 MW"].map(x => calculate(x, MW_UNITS));
+where = "en-US";
+console.log(JSON.stringify([polish, power, all(["5,000", "1,5k", "0,125"]), all(["abc", "5q", "k", "", "0", "alert(1)"]), calculate("0", NUMBER_UNITS, true)]));
+"""
+    assert _node(code) == [[5000, 20000, 1500, 2e6, 5000, 5, 1e6, 3600, 1100, 10000.5], [5000, 5000, 2000, 0.5, 500], [5000, 1500, 0.125], [None] * 6, 0]
 
 
 TOUCH_WORDS = ["empty_1", "ml_legend", "tip_drawing_b"]
@@ -495,15 +507,30 @@ def test_every_language_has_the_words_of_1_4_2(lang: str) -> None:
     import re
 
     _has(lang, "add_roboports", "add_roboports_tip", "opt_iron_melt", "opt_copper_melt", "nauvis_molten_bus", "md_power", "md_power_d",
-         *(f"pw_{kind}{end}" for kind in ("steam", "solar", "nuclear", "fusion") for end in ("", "_d", "_note")))
+         *(f"pw_{kind}{end}" for kind in ("steam", "solar", "nuclear", "fusion") for end in ("", "_d", "_note") if kind + end != "solar_note"))
     used = set(re.findall(r'"(pw_\w+)"', _read("power.js") + _read("index.html")))
     assert len(used) > 12
     _has(lang, *used)
     assert "innerHTML" not in _read("power.js")
+    base = set(re.findall(r'"(bs_\w+)"', _read("base.js") + _read("index.html")))
+    assert len(base) > 20 and "innerHTML" not in _read("base.js")
+    _has(lang, *base, "md_base", "md_base_d", *(f"bs_{k}{end}" for k in ("kit", "mine", "labs") for end in ("", "_d")),
+         *(f"bs_{s}" for s in ("east", "south", "west", "north")), *(f"bs_p_{k}" for k in ("fuel", "power", "iron", "copper", "coal", "base", "mine", "labs")))
     more = re.search(r"const FL_MORE = \[(.*?)\]", _read("flow.js"))
     assert more
     names = re.findall(r'"(\w+)"', more[1])
     _has(lang, "fm_title", *(f"fm_{n}{end}" for n in names for end in ("", "_d")))
+
+
+def test_the_drawing_takes_what_the_first_base_sends() -> None:
+    """The canvas holds back what is not of the open mode, and knows that by the id: a first base stayed invisible."""
+    from bp_studio.start_base import BaseRequest
+
+    allowed = re.search(r"!/\^\((.*?)\)-/\.test\(v\.variant_id\)", _read("canvas.js"))
+    assert allowed
+    for kind in ("kit", "mine", "labs"):
+        for b in BaseRequest(kind=kind, per_sec=0.5).build():  # type: ignore[arg-type]
+            assert b.variant.variant_id.split("-")[0] in allowed[1].split("|")
 
 
 def test_settings_keep_own_prefs_and_saves_restore_furnace() -> None:

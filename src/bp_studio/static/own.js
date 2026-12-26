@@ -237,7 +237,7 @@ async function ownStart(goal) {
       top_belt: OWN.gear.top_belt, top_arm: OWN.gear.top_arm, top_machine: OWN.gear.top_machine, modules: Number(OWN.gear.modules) || 0,
       beacons: !!OWN.gear.beacons && OWN.gear.modules !== "0", swap_productivity: !!OWN.gear.swap && OWN.gear.modules !== "0"});
     OWN.job = id;
-    let first = goal === "read";
+    let first = goal === "read", still = null, said = "";
     for (;;) {
       const r = await fetch(`/api/own/job/${id}?have=${OWN.have}`);
       if (!r.ok) throw new Error(String(r.status));
@@ -251,8 +251,10 @@ async function ownStart(goal) {
         first = false;
       }
       ownBook(s.names);
-      el("owBar").firstElementChild.style.width = `${Math.round((s.step === "game" ? 1 : s.share) * 100)}%`;
-      if (s.state === "running") ownSay(fill(t("ow_s_" + s.step), {s: Math.round(s.seconds), p: Math.round(s.share * 100)}));
+      const bar = el("owBar").firstElementChild, game = s.step === "game" && s.state === "running";
+      if (game && !still) still = gameClock("own", (text, share) => { said = text; bar.style.width = `${share * 100}%`; });
+      if (!game) { if (still) still(); still = null; bar.style.width = `${Math.round(s.share * 100)}%`; }
+      if (s.state === "running") ownSay(fill(t("ow_s_" + s.step), {s: Math.round(s.seconds), p: Math.round(s.share * 100)}) + (game ? ` ${said}` : ""));
       else {
         if (s.error) ownSay(`${t("ow_err")} ${s.error}`, true);
         else if (s.refused && s.refused.code === "parameters") { ownAsk(s.refused.args.ask); ownSay(t("ow_ask")); }

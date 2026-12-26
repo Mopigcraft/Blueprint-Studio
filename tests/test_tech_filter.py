@@ -19,21 +19,34 @@ def test_the_tree_is_whole() -> None:
     assert not [r for r in RECIPES if r not in tf.START_RECIPES and r not in tf._unlocked_by()]
 
 
-@pytest.mark.parametrize("stage", ["early", "green", "blue", "space"])
+@pytest.mark.parametrize("stage", ["start", "early", "green", "blue", "space"])
 def test_the_gear_of_a_stage_can_be_researched_by_then(stage: str) -> None:
     known, gear = tf.at_stage(stage), tf.STAGES[stage].gear
     cfg = StudioConfig(**gear)
     assert known is not None and tf.missing_gear(cfg, known) == []
-    assert all(known.has(m) for kind, m in gear["machines"].items() if not (stage == "early" and kind == "chemistry"))
+    assert all(known.has(m) for kind, m in gear["machines"].items() if not (stage in ("start", "early") and kind == "chemistry"))
     assert all(known.has(n) for n in tf.MODULE_NEEDS.get(gear["module_preset"], ()))
     assert gear["beacon_strategy"] == "none" or known.has("beacon")
-    assert all(known.has(n) for n in tf.family(gear["belt_tier"]))
+    assert all(known.has(n) for n in tf.family(gear["belt_tier"]) if stage != "start" or n == "transport-belt")
     levels = list(tf.RESEARCH)
     assert levels.index(gear["research"]) <= levels.index(tf.research_level(known.techs))  # never promised too early
 
 
+def test_before_logistics_there_are_no_undergrounds_and_no_splitters() -> None:
+    from bp_studio.assemble import surface_only
+
+    for args in ({"tech_stage": "start"}, {"tech_stage": "start", "belt": "transport-belt"}, {"researched": ["automation"]}):
+        cfg, known = _order(CIRCUIT | args, 4)
+        assert known is not None and not cfg.allow_logistics and not known.has("splitter"), args
+        belt = PlacedEntity(name="transport-belt", x=0, y=0)
+        assert surface_only([belt], cfg)
+        assert not surface_only([belt, PlacedEntity(name="underground-belt", x=1, y=0)], cfg)
+        assert not surface_only([belt, PlacedEntity(name="splitter", x=1, y=0)], cfg)
+    assert _order(CIRCUIT | {"tech_stage": "early"}, 4)[0].allow_logistics
+
+
 def test_a_later_stage_has_everything_of_the_one_before() -> None:
-    sets = [tf.at_stage(s).recipes for s in ("early", "green", "blue", "space")]
+    sets = [tf.at_stage(s).recipes for s in ("start", "early", "green", "blue", "space")]
     assert all(a < b for a, b in zip(sets, sets[1:]))
     assert tf.at_stage("endgame") is None
 

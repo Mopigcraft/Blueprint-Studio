@@ -95,7 +95,7 @@ def test_handshake_list_and_both_kinds_of_protocol(client: Client) -> None:
     assert client.rpc("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-11-25"
     assert client.rpc("ping")["result"] == {}
     tools = client.rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_power_plant", "design_status", "stop_design",
+    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_power_plant", "design_first_base", "design_status", "stop_design",
                                           "check_blueprint", "improve_blueprint", "find_recipes"]
     assert all(t["inputSchema"]["additionalProperties"] is False and len(t["description"]) > 80 for t in tools)
 
@@ -109,6 +109,23 @@ def test_handshake_list_and_both_kinds_of_protocol(client: Client) -> None:
     old = {"_meta": {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}}
     error = client.rpc("tools/list", old)["error"]
     assert error["code"] == -32022 and "2026-07-28" in error["data"]["supported"]
+
+
+def test_gears_before_logistics(client: Client) -> None:
+    """Only layouts with undergrounds were found, and the agent was told not to build them."""
+    job = client.tool("design_blueprint", recipe="iron-gear-wheel", rate_per_sec=2, tech_stage="start", max_time_sec=20)["job_id"]
+    done = client.finish(job)
+    assert done["state"] == "done" and "not_allowed" not in done
+    assert set(done["best"]["materials"]) <= {"transport-belt", "inserter", "long-handed-inserter", "small-electric-pole", "assembling-machine-1"}
+    assert done["best"]["measured_per_sec"] >= 2
+
+
+def test_the_first_base(client: Client) -> None:
+    kit = client.tool("design_first_base", kind="kit", per_sec=0.5)
+    assert [p["name"] for p in kit["pieces"]][-1] == "first base" and len(kit["pieces"]) == 6
+    assert all(p["blueprint"].startswith("0") and p["materials"] and p["ports"] for p in kit["pieces"])
+    mine = client.tool("design_first_base", kind="mine", per_sec=5, ore="coal", max_entities=50)["pieces"][0]
+    assert mine["makes_per_sec"] == {"coal": 5.0} and mine["ore_tiles_needed"]
 
 
 def test_bad_messages_leave_the_server_running(client: Client) -> None:
@@ -162,6 +179,8 @@ def test_recipes_and_plan(client: Client) -> None:
     ("design_power_plant", {"kind": "steam"}, "megawatts"),
     ("design_power_plant", {"kind": "steam", "megawatts": 900}, "from 1 to 500"),
     ("design_power_plant", {"kind": "wind", "megawatts": 9}, "steam"),
+    ("design_first_base", {"kind": "kit", "per_sec": 9}, "from 0.1 to 1.5"),
+    ("design_first_base", {"kind": "labs", "per_sec": 1, "packs": ["space-science-pack"]}, "must be one of"),
     ("design_mall", {"products": ["inserterr"]}, "inserter"),
     ("design_mall", {"products": ["inserter"], "fill_minutes": 0}, "at least 1"),
     ("design_mall", {"products": ["inserter"], "chest": "wooden-chest-9"}, "must be one of"),

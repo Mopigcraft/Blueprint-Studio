@@ -74,7 +74,7 @@ def test_machines_that_cannot_be_fed_get_company() -> None:
 
 
 def test_unsupported_recipes_say_why() -> None:
-    assert RECIPES["agricultural-science-pack"].problem == "spoils"
+    assert RECIPES["biter-egg"].problem == "spoils"
     assert RECIPES["casting-copper-cable"].main == "copper-cable"
     assert not RECIPES["electronic-circuit"].problem
     with pytest.raises(ValueError, match="not supported"):

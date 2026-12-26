@@ -27,20 +27,27 @@ NAUVIS = ("automation-science-pack", "logistic-science-pack", "military-science-
 
 @dataclass(frozen=True)
 class Stage:
-    """A usual set of gear for a stage of the game. `packs`: what may be researched by then; None: everything."""
+    """A usual set of gear for a stage of the game. `packs`: what may be researched by then; None: everything.
+
+    `techs`: only these (with what comes before them), when the stage is over before all of its packs' technologies are there.
+    """
 
     packs: tuple[str, ...] | None
     gear: dict[str, Any]
+    techs: tuple[str, ...] = ()
 
 
 # `research` is a step behind what the packs allow on purpose: the bonuses of inserters are researched later than the gear
 # itself, and a layout planned with bonuses the player does not have yet makes less than it promised.
+_EARLY = {
+    "belt_tier": "transport-belt", "inserter_tier": "inserter", "pole_type": "small-electric-pole", "module_preset": "none",
+    "beacon_strategy": "none", "research": "early",
+    "machines": {"electronics": "assembling-machine-1", "metallurgy": "assembling-machine-1", "assembling": "assembling-machine-1",
+                 "chemistry": "chemical-plant", "furnace": "stone-furnace"}}
 STAGES: dict[str, Stage] = {
-    "early": Stage(NAUVIS[:1], {
-        "belt_tier": "transport-belt", "inserter_tier": "inserter", "pole_type": "small-electric-pole", "module_preset": "none",
-        "beacon_strategy": "none", "research": "early",
-        "machines": {"electronics": "assembling-machine-1", "metallurgy": "assembling-machine-1", "assembling": "assembling-machine-1",
-                     "chemistry": "chemical-plant", "furnace": "stone-furnace"}}),
+    # before Logistics: no splitters and no undergrounds
+    "start": Stage(NAUVIS[:1], _EARLY, ("automation", "electric-mining-drill")),
+    "early": Stage(NAUVIS[:1], _EARLY),
     "green": Stage(NAUVIS[:2], {
         "belt_tier": "fast-transport-belt", "inserter_tier": "fast-inserter", "pole_type": "medium-electric-pole", "module_preset": "none",
         "beacon_strategy": "none", "research": "early",
@@ -140,9 +147,11 @@ def _known(techs: frozenset[str], single: Iterable[str] = (), **more: Any) -> Kn
 
 def at_stage(stage: str) -> Known | None:
     """Everything the science packs of this stage allow; None for the end game, where nothing is missing."""
-    packs = STAGES[stage].packs
+    packs, only = STAGES[stage].packs, STAGES[stage].techs
     if packs is None:
         return None
+    if only:
+        return _known(with_prerequisites(only), stage=stage)
     return _known(frozenset(t for t in TECHS if _packs_of(t) <= set(packs)), stage=stage)
 
 
@@ -204,12 +213,13 @@ def choose(stage: str | None, researched: list[str] | None, named: Collection[st
     elif stage is not None:
         gear, known = dict(STAGES[stage].gear), at_stage(stage)
         if known is not None:
-            more = {n for name in named for n in (family(name) if name in BELTS else (name,))}
+            more = {n for name in named for n in (family(name) if name in BELTS and name != "transport-belt" else (name,))}  # plain belts are there from the start, without Logistics
             known = Known(known.techs, known.recipes, known.stage, frozenset(more))
     else:
         return {}, None
     if known is not None:
         gear["allow_long_inserters"] = known.has(LONG)
+        gear["allow_logistics"] = known.has("splitter") and known.has("underground-belt")
         gear["add_io_signposts"] = known.has(DISPLAY)  # the panels that name what comes in where
     return gear, known
 

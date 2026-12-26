@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from bp_studio.catalog import BELTS, BURNERS, MACHINES, SILO, get_recipe, made_per_craft
+from bp_studio.egg_farm import is_egg_farm
 from bp_studio.layout import validate_fluid_isolation
 from bp_studio.models import AuditFinding, AuditReport, BlueprintVariant, ModulePreset, Say, StageReport, StudioConfig
 from bp_studio.simulator import machine_effects
@@ -21,6 +22,8 @@ def _spare_machines(variant: BlueprintVariant) -> list[tuple[StageReport, float,
     Counted with the modules and beacons the machines of the layout really have: the plan counts beacons that may not fit,
     and then told to take away a machine of a factory that needs every one.
     """
+    if any(is_egg_farm(s.recipe_name) for s in variant.stages):  # its machines are counted so that no egg ever waits
+        return []
     effects = list(zip((e for e in variant.entities if e.recipe), machine_effects(variant)))
     found = []
     for s in variant.stages:
@@ -184,7 +187,7 @@ def audit_variant(variant: BlueprintVariant, config: StudioConfig) -> AuditRepor
         )
     elif beacons:
         ok(f"Beacon Reach: All {len(beacons)} beacon(s) actively boost >= 1 crafting machine.", "beacon_ok", n=len(beacons))
-    elif len(primaries) >= 3 and not burning and config.module_preset == ModulePreset.MAX_PROD_SPEED_BEACONS:
+    elif len(primaries) >= 3 and not burning and not is_egg_farm(config.target_recipe) and config.module_preset == ModulePreset.MAX_PROD_SPEED_BEACONS:
         find(
             "tip", "Beacon Optimization",
             f"Unbeaconed path uses {len(primaries)} machines — choosing a Compact Beaconed path cuts machine count.",

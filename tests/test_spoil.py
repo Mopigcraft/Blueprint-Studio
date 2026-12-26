@@ -40,10 +40,10 @@ def test_what_is_offered() -> None:
     for name in ("stack-inserter", "efficiency-module-3", "agricultural-tower", "capture-robot-rocket", "yumako-processing",
                  "jellynut-processing", "bioflux", "nutrients-from-bioflux", "bioplastic", "carbon-fiber",
                  "nutrients-from-yumako-mash", "nutrients-from-spoilage", "nutrients-from-fish", "rocket-fuel-from-jelly", "biolubricant",
-                 "biosulfur", "burnt-spoilage", "artificial-yumako-soil", "artificial-jellynut-soil", "copper-bacteria", "iron-bacteria"):
+                 "biosulfur", "agricultural-science-pack", "burnt-spoilage", "artificial-yumako-soil", "artificial-jellynut-soil", "copper-bacteria", "iron-bacteria"):
         assert RECIPES[name].problem == "", name
     # eggs hatch when a factory waits; the cultivations feed themselves
-    for name in ("productivity-module-3", "pentapod-egg", "biter-egg", "nutrients-from-biter-egg", "agricultural-science-pack",
+    for name in ("productivity-module-3", "pentapod-egg", "biter-egg", "nutrients-from-biter-egg",
                  "copper-bacteria-cultivation", "iron-bacteria-cultivation", "spidertron", "biochamber"):
         assert RECIPES[name].problem, name
 
@@ -121,7 +121,7 @@ def test_a_layout_that_does_not_come_back_counts_with_what_it_makes_afterwards(m
     v = v.model_copy(update={"items_per_sec": 8.0})
     asked = []
 
-    def game(variants, cfg, measure_ticks, timeout_sec, warmup, stop, fast, own, standstill):
+    def game(variants, cfg, measure_ticks, timeout_sec, warmup, stop, fast, own, standstill, pasted):
         asked.append(standstill)
         r = {"variant_id": variants[0].variant_id, "real_items_per_sec": 8.133, "after_standstill_per_sec": after, "passed": True}
         return {"ok": True, "elapsed_sec": 0.0, "results": [r], "error": None}

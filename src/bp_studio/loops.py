@@ -26,6 +26,7 @@ from typing import Any
 
 from bp_studio.beacons import share
 from bp_studio.catalog import BELTS, RecipeSpec, get_recipe, loop_items, made_per_craft
+from bp_studio.egg_farm import first_start, is_egg_farm
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
 from bp_studio.liquefaction import KEEP, liquefaction_pieces
 from bp_studio.patterns import _fewer, _half, _need, _No, _Plan, _power
@@ -150,6 +151,8 @@ LOOP_HOLDS, BELTS_HOLD = 48, 17  # ... and the belts of the head, however small 
 def self_feeding(v: BlueprintVariant) -> dict[str, Any] | None:
     """What the player has to know about a block that feeds itself: what goes in by hand, once, and when the first
     surplus leaves at the latest. None for every other layout."""
+    if farm := first_start(v):
+        return farm
     rate = v.real_items_per_sec or v.items_per_sec
     tanks = [e for e in v.entities if e.name == "storage-tank" and e.start]  # a fluid that goes round
     if tanks:
@@ -167,4 +170,4 @@ def self_feeding(v: BlueprintVariant) -> dict[str, Any] | None:
 
 
 def is_loop(recipe_name: str) -> bool:
-    return bool(loop_items(get_recipe(recipe_name)))
+    return is_egg_farm(recipe_name) or bool(loop_items(get_recipe(recipe_name)))

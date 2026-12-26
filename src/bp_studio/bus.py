@@ -172,7 +172,9 @@ def _build(
         raise _No
     if any(at[p["x"], p["y"]].direction != EAST for p in (*into, *out) if p["kind"] == "item"):
         raise _No
-    plain = Piece([e for e in v.entities if e.role != "signpost"], v.tile_width, v.tile_height, [], [])
+    # A module in one piece has its entries written on its belts and pipes. Inside the factory they are no entries any more:
+    # the list of what comes in where named them, and the test in the game tried to feed every module there as well
+    plain = Piece([e.model_copy(update={"icon_name": None, "flow_per_sec": None}) if e.icon_name else e for e in v.entities if e.role != "signpost"], v.tile_width, v.tile_height, [], [])
     below = rotate(plain)  # entries on top
     above = rotate(rotate(below))  # entries at the bottom
     size = v.tile_height

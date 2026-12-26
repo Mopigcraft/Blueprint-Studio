@@ -384,6 +384,10 @@ def _topological_order(root_recipe: str, base_inputs: set[str], overrides: set[s
 
 def _plan_inputs(recipe_name: str, supply: SupplyChoices) -> tuple[list[str], list[str]]:
     """The recipes made inside the factory (inputs side first) and what has to be brought to it."""
+    from bp_studio import egg_farm
+
+    if egg_farm.is_egg_farm(recipe_name):
+        return [egg_farm.FEED, egg_farm.EGG, egg_farm.SCIENCE], [egg_farm.FLUX, "water"]
     base, overrides, eff_root = _build_supply_rules(recipe_name, supply)
     topo = _topological_order(eff_root, base, overrides)
     outside: list[str] = []
@@ -547,6 +551,9 @@ def inspect_recipe_supply(recipe_name: str, supply: SupplyChoices | None = None,
         for it in upstream
         if it in on_site and it != root_item and it not in raw_stop and it not in base_plates and not it.startswith("molten-") and it in RECIPES
     ]
+
+    if recipe_name == "agricultural-science-pack":  # its eggs and nutrients go round inside: they cannot come from elsewhere
+        intermediates = []
 
     return {
         "recipe": recipe_name,
@@ -770,6 +777,10 @@ def solve_production_dag(
     reached_beacons: dict[str, float] | None = None,
 ) -> DagSolution:
     """Solve full production DAG from `config.target_recipe` down to user-selected supply sources."""
+    from bp_studio import egg_farm  # it builds on this module
+
+    if egg_farm.is_egg_farm(config.target_recipe):
+        return egg_farm.farm_dag(config)
     base_inputs, overrides, eff_root = _build_supply_rules(config.target_recipe, config.supply)
     top_down = _topological_order(eff_root, base_inputs, overrides)
     root_item = top_down[0][0]

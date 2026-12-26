@@ -14,13 +14,14 @@ import time
 from typing import Any
 
 from bp_studio.oracle import _settled, _to_lua_value, find_factorio_exe
-from bp_studio.power_plants import PowerPlant, blueprint_of
-from bp_studio.procs import GAMES, remove_dir, run_stoppable
+from bp_studio.power_plants import PLANET_SUN, PowerPlant, blueprint_of
+from bp_studio import game_clock
+from bp_studio.game_clock import run_game
+from bp_studio.procs import remove_dir
 
 ENOUGH = 0.97  # of the plan has to arrive
-DAY = 25_200
-# run-up and measured time in ticks, and for how long the starter gives power
-TIMES = {"steam": (14_400, 7_200, 0), "solar": (DAY, 2 * DAY, 0), "nuclear": (36_000, 36_000, 1_800), "fusion": (60_000, 18_000, 3_600)}  # fusion: longer than the first filling of coolant lasts, or a dead cooler would not show
+# run-up and measured time in ticks, and for how long the starter gives power; solar: one day, then two whole ones, of its planet
+TIMES = {"steam": (14_400, 7_200, 0), "nuclear": (36_000, 36_000, 1_800), "fusion": (60_000, 18_000, 3_600)}  # fusion: longer than the first filling of coolant lasts, or a dead cooler would not show
 
 _MOD_DATA = """
 local load = table.deepcopy(data.raw["electric-energy-interface"]["electric-energy-interface"])
@@ -37,19 +38,28 @@ local state = {}
 local GAP = 60
 
 local function build(p, index)
-  local surf = game.create_surface("plant" .. index, {width = 2000, height = 2000, default_enable_all_autoplace_controls = false,
+  -- On Fulgora on the planet itself, for its lightning; elsewhere its properties are enough (light, length of the day)
+  local real = p.planet == "fulgora"
+  local surf = real and game.planets.fulgora.create_surface() or game.create_surface("plant" .. index, {width = 2000, height = 2000, default_enable_all_autoplace_controls = false,
     autoplace_settings = {entity = {treat_missing_as_default = false}, decorative = {treat_missing_as_default = false}, tile = {treat_missing_as_default = false, settings = {["grass-1"] = {}}}},
     property_expression_names = {}, starting_area = 1})
+  if p.planet ~= "nauvis" and not real then
+    for what, much in pairs(game.planets[p.planet].prototype.surface_properties) do surf.set_property(what, much) end
+  end
   surf.solar_power_multiplier = 1
+  surf.daytime = 0
   surf.wind_speed = 0
   surf.peaceful_mode = true
   local ox, oy = -math.floor(p.width / 2), -math.floor(p.height / 2)
   local tiles = {}
-  for x = ox - 14, ox + p.width + 14 do for y = oy - 14, oy + p.height + 14 do tiles[#tiles + 1] = {name = "refined-concrete", position = {x, y}} end end
-  surf.request_to_generate_chunks({0, 0}, math.ceil(math.max(p.width, p.height) / 64) + 1)
+  -- A blueprint with a grid of its own lands up to one size away
+  local wide, high = p.grid and p.width + 14 or 14, p.grid and p.height + 14 or 14
+  for x = ox - wide, ox + p.width + wide do for y = oy - high, oy + p.height + high do tiles[#tiles + 1] = {name = "refined-concrete", position = {x, y}} end end
+  surf.request_to_generate_chunks({0, 0}, math.ceil(math.max(p.width + 2 * wide, p.height + 2 * high) / 64) + 1)
   surf.force_generate_chunk_requests()
   surf.set_tiles(tiles)
   for _, e in pairs(surf.find_entities_filtered{type = {"tree", "simple-entity", "cliff", "resource", "unit", "unit-spawner"}}) do e.destroy() end
+  if real then for _, e in pairs(surf.find_entities()) do if e.valid and e.type ~= "character" then e.destroy() end end end
   local s = {plant = p, surf = surf, failed = {}, ents = {}, belts = {}, supply = {}}
   -- Exactly what a player pastes: the blueprint string, not our list
   local bag = game.create_inventory(1)
@@ -91,6 +101,7 @@ local function build(p, index)
   s.out = out
   s.load = surf.create_entity{name = "bp-load", position = {ox - 11, oy - 8}, force = "player"}
   s.load.power_production, s.load.power_usage = 0, 0
+  s.load.destructible, out.destructible = false, false  -- they stand outside the plant, where nothing guards them from lightning
   s.load.electric_buffer_size = math.max(p.watts / 60, 1)
   if KICK > 0 then
     s.kick = surf.create_entity{name = "electric-energy-interface", position = {ox - 8, oy - 11}, force = "player"}
@@ -116,7 +127,10 @@ local function report()
   local out = {}
   for i, s in ipairs(state) do
     local nets, seen, statuses, temps, dark = 0, {}, {}, {}, 0
+    local lost, robots, robot_nets = 0, {}, 0
     for _, e in ipairs(s.ents) do
+      if not e.valid then lost = lost + 1; goto next end
+      if e.type == "roboport" and e.logistic_network and not robots[e.logistic_network.network_id] then robots[e.logistic_network.network_id] = true; robot_nets = robot_nets + 1 end
       if e.type == "electric-pole" and not seen[e.electric_network_id] then seen[e.electric_network_id] = true; nets = nets + 1 end
       if e.type ~= "pipe" and e.type ~= "heat-pipe" and e.type ~= "transport-belt" and e.type ~= "electric-pole" and e.type ~= "pipe-to-ground" and e.type ~= "underground-belt" and e.status then
         local key = e.name .. ": "
@@ -127,10 +141,11 @@ local function report()
         local t = temps[e.name] or {1e9, -1e9}
         temps[e.name] = {math.min(t[1], e.temperature), math.max(t[2], e.temperature)}
       end
+      ::next::
     end
     local fuel = {}
     for _, b in ipairs(s.belts) do fuel[b.way .. " " .. b.name] = (fuel[b.way .. " " .. b.name] or 0) + b.count end
-    out[i] = {failed = s.failed, networks = nets, statuses = statuses, temperatures = temps, items = fuel, worst = s.worst,
+    out[i] = {failed = s.failed, networks = nets, statuses = statuses, temperatures = temps, items = fuel, worst = s.worst, lost = lost, robot_networks = robot_nets,
       joules_in = flow(s, "bp-load", true) - s.start_in, joules_out = flow(s, "bp-load", false) - s.start_out, seconds = MEASURE / 60}
   end
   helpers.write_file("power_result.json", helpers.table_to_json(out), false)
@@ -170,11 +185,18 @@ end)
 def measure_plants(
     plants: list[PowerPlant], times: tuple[int, int, int] | None = None, timeout_sec: float = 900.0, stop: Callable[[], bool] | None = None
 ) -> dict[str, Any]:
-    """All plants must be of one kind (they share the run-up). `results`: megawatts that arrived and what went wrong, per plant."""
+    """All plants must be of one kind, and solar ones on one planet (they share the run-up). `results`: megawatts that arrived and what went wrong, per plant."""
     t0 = time.perf_counter()
     exe = find_factorio_exe()
     if exe is None:
         return {"ok": False, "elapsed_sec": 0.0, "results": [], "error": "Factorio.exe not found on this machine."}
+    if plants[0].planet == "fulgora" and len(plants) > 1:  # there is one Fulgora in a game: one after another
+        runs = [measure_plants([p], times, timeout_sec, stop) for p in plants]
+        return {"ok": all(r["ok"] for r in runs), "elapsed_sec": round(sum(r["elapsed_sec"] for r in runs), 1),
+                "results": [x for r in runs for x in r["results"]], "error": next((r["error"] for r in runs if not r["ok"]), None)}
+    if times is None and plants[0].kind == "solar":
+        day = round(60 * PLANET_SUN[plants[0].planet][1])
+        times = (day, 2 * day, 0)
     warm, measure, kick = times or TIMES[plants[0].kind]
     if times is None and kick:  # the starter has to last until the first fuel has come along the whole belt (1.875 tiles per second)
         late = max(0, int(max(p.variant.tile_width for p in plants) / 1.875 * 60 * 1.2) - kick)
@@ -182,7 +204,7 @@ def measure_plants(
     payload = [
         {
             "width": p.variant.tile_width, "height": p.variant.tile_height, "watts": p.planned_mw * 1e6, "ports": p.ports,
-            "blueprint": blueprint_of(p), "count": len(p.variant.entities),
+            "blueprint": blueprint_of(p), "count": len(p.variant.entities), "planet": p.planet, "grid": bool(p.block),
         }
         for p in plants
     ]
@@ -198,13 +220,13 @@ def measure_plants(
         scenario = sandbox / "scenarios" / "bp_power"
         scenario.mkdir(parents=True)
         (scenario / "plants_data.lua").write_text("return " + _to_lua_value(payload) + "\n", encoding="utf-8")
-        (scenario / "control.lua").write_text(_CONTROL % {"warm": warm, "measure": measure, "kick": kick}, encoding="utf-8")
+        (scenario / "control.lua").write_text(_CONTROL % {"warm": warm, "measure": measure, "kick": kick} + game_clock.LUA, encoding="utf-8")
         ini = sandbox / "config.ini"
         ini.write_text(f"[path]\nread-data=__PATH__executable__\\..\\..\\data\nwrite-data={sandbox.as_posix()}\n", encoding="utf-8")
         out = sandbox / "script-output" / "power_result.json"
         cmd = [str(exe), "--config", str(ini), "--mod-directory", str(sandbox / "mods"), "--disable-audio", "--test-scenario", "bp_power",
                "--test-ticks", str(warm + measure + 5)]
-        proc = run_stoppable(cmd, timeout_sec, lambda: (out.is_file() and _settled(out)) or bool(stop and stop()), limit=GAMES)
+        proc = run_game(cmd, sandbox, warm + measure, timeout_sec, lambda: (out.is_file() and _settled(out)) or bool(stop and stop()))
         if not out.is_file():
             tail = (proc.stdout or proc.stderr or "")[-1800:] if proc else "stopped"
             return {"ok": False, "elapsed_sec": round(time.perf_counter() - t0, 1), "results": [], "error": tail}
@@ -214,9 +236,10 @@ def measure_plants(
             failed = r["failed"] or []
             results.append({
                 "kind": p.kind, "planned_mw": p.planned_mw, "real_mw": round(real, 3), "share": round(real / p.planned_mw, 4),
-                "worst_moment": round(r["worst"], 3), "failed": list(failed), "networks": r["networks"], "statuses": r["statuses"] or {},
+                "worst_moment": round(r["worst"], 3), "failed": list(failed), "networks": r["networks"],
+                "lost": r["lost"], "robot_networks": r["robot_networks"], "statuses": r["statuses"] or {},
                 "temperatures": r["temperatures"] or {}, "items": r["items"] or {},
-                "passed": real >= ENOUGH * p.planned_mw and not failed and r["networks"] == 1,
+                "passed": real >= ENOUGH * p.planned_mw and not failed and r["networks"] == 1 and not r["lost"] and (not p.block or r["robot_networks"] == 1),
             })
         return {"ok": True, "elapsed_sec": round(time.perf_counter() - t0, 1), "results": results, "error": None}
     finally:

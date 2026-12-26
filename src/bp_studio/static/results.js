@@ -280,7 +280,9 @@ function renderActiveSim(autoFit = true) {
   const product = (rd.book || []).find(b => b.variant_id === av.variant_id)?.item || catalog?.recipes.find(r => r.name === rd.target_recipe)?.product;
   av.made = made ? {rate: made.rate, item: product, short} : null;
   if (notedFor !== `${av.variant_id} ${short}` && !(rd.book && rd.variants.some(x => `${x.variant_id} ${shortOf(rd, x)}` === notedFor))) showNote("copyNote", []);
-  showNote("aquiloNote", onAquilo(av) ? [t("aquilo_cold")] : []);
+  showNote("aquiloNote", av.heat_inputs?.length
+    ? [fill(t("aquilo_heated"), {mw: fmtNum(av.heat_mw, 1), towers: Math.ceil(av.heat_mw / 40), rows: av.heat_inputs.map(h => h[1] + 1).join(", ")})]
+    : onAquilo(av) ? [t("aquilo_cold")] : []);
   renderLoopNote();
   renderMadeBy(av);
   renderGraph(av);
@@ -426,6 +428,7 @@ async function verifyInFactorioOracle() {
   const btn = el("btnVerifyOracle");
   btn.disabled = true;
   btn.textContent = t("verifying_oracle");
+  const still = gameClock("line", text => { btn.textContent = `${t("verifying_oracle")} ${text}`; }, true);
   try {
     if (activeSnap) { activeSnap = null; renderActiveSim(true); }
     const step = activeStep, shown = activeLayout();
@@ -440,6 +443,7 @@ async function verifyInFactorioOracle() {
   } catch (err) {
     setStatus(`${t("oracle_fail")}: ${err}`, true);
   } finally {
+    still();
     btn.disabled = false;
     btn.textContent = t("btn_verify_oracle");
   }

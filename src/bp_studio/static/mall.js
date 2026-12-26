@@ -72,7 +72,7 @@ function mlGearBack(was) {
 // ---- end of undo of an answer ----
 
 function mallPrefs() {
-  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, mode: document.body.classList.contains("mode-power") ? "power" : document.body.classList.contains("mode-own") ? "own" : document.body.classList.contains("mode-mall") ? "mall" : "line"};
+  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, mode: document.body.classList.contains("mode-base") ? "base" : document.body.classList.contains("mode-power") ? "power" : document.body.classList.contains("mode-own") ? "own" : document.body.classList.contains("mode-mall") ? "mall" : "line"};
 }
 (() => {
   const kept = PREFS.mall;
@@ -127,26 +127,29 @@ function leaveModePick() {
   if (document.body.classList.contains("mode-picked")) hideModePick();
   else pickMode("line");
 }
-const modeName = () => t(document.body.classList.contains("mode-power") ? "md_power" : document.body.classList.contains("mode-own") ? "md_own" : document.body.classList.contains("mode-mall") ? "md_mall" : "md_line");
+const modeName = () => t(document.body.classList.contains("mode-base") ? "md_base" : document.body.classList.contains("mode-power") ? "md_power" : document.body.classList.contains("mode-own") ? "md_own" : document.body.classList.contains("mode-mall") ? "md_mall" : "md_line");
 function pickMode(mode) {
   hideModePick();
   // windows of one mode (progress chart, algorithms, saved) do not belong over the other one
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   if (typeof FIND !== "undefined" && FIND.open) findClose();  // the search belongs to the drawing of the mode left behind
-  const mall = mode === "mall", own = mode === "own", power = mode === "power";
+  const mall = mode === "mall", own = mode === "own", power = mode === "power", base = mode === "base";
   document.body.classList.add("mode-picked");
   mlStage(false);  // the drawing goes home first, whichever mode had it
   // "mode-mall": the bars of the production line are away; the player's own blueprint is shown that way too
-  document.body.classList.toggle("mode-mall", mall || own || power);
-  document.body.classList.toggle("mode-own", own || power);  // both have a panel on the left instead of the steps
+  document.body.classList.toggle("mode-mall", mall || own || power || base);
+  document.body.classList.toggle("mode-own", own || power || base);  // they have a panel on the left instead of the steps
   document.body.classList.toggle("mode-power", power);
+  document.body.classList.toggle("mode-base", base);
   el("mallView").classList.toggle("hidden", !mall);
   el("ownView").classList.toggle("hidden", !own);
   el("powerView").classList.toggle("hidden", !power);
+  el("baseView").classList.toggle("hidden", !base);
   el("btnModeName").textContent = modeName();
   if (mall) mlOpen();
   if (own && typeof ownOpen === "function") ownOpen();
   if (power && typeof powerOpen === "function") powerOpen();
+  if (base && typeof baseOpen === "function") baseOpen();
   keepSoon();
 }
 
@@ -212,15 +215,13 @@ function mlFillSelects() {
     el("mlRowsHint").textContent = t(MALL.gear.shape === "blocks" ? "ml_blocks_hint" : "ml_rows_hint");
     el("mlSearchField").hidden = MALL.gear.shape !== "blocks";
   };
-  const s = el("mlSearchSec");
-  s.value = mlSearchSec();
-  s.onchange = () => { const v = Math.max(0, Math.min(60, Math.round(parseFloat(s.value)))); s.value = Number.isFinite(v) ? v : 15; MALL.gear.search_sec = Number(s.value); MALL.built = null; MALL.check = null; mlDropStale(); keepSoon(); };
+  numberField(el("mlSearchSec"), {low: 0, high: 60, step: 5, whole: true, now: mlSearchSec,
+    take: n => { MALL.gear.search_sec = n; MALL.built = null; MALL.check = null; mlDropStale(); keepSoon(); }});
   mlPick("mlRows", shapes, "shape", () => { changed("shape")(); hint(); },
          n => n === "blocks" ? t("ml_shape_blocks") : fill(t("ml_rows_n"), {n}), () => MALL.gear.machine);
   hint();
-  const f = el("mlFill");
-  f.value = MALL.gear.fill_minutes;
-  f.onchange = () => { const v = Math.max(1, Math.min(120, parseFloat(f.value) || 10)); f.value = v; MALL.gear.fill_minutes = v; MALL.touched.fill_minutes = true; MALL.built = null; MALL.check = null; mlDropStale(); };
+  numberField(el("mlFill"), {low: 1, high: 120, now: () => Number(MALL.gear.fill_minutes) || 10,
+    take: n => { MALL.gear.fill_minutes = n; MALL.touched.fill_minutes = true; MALL.built = null; MALL.check = null; mlDropStale(); }});
 }
 
 function mlStatus(text, bad = false) {
@@ -303,7 +304,7 @@ function mlRenderRail() {
 
 // ---- 1. Products ----
 // New products get the slots set for all ("Slots for all" stays in force for what is added later)
-const mlSlots = () => Math.max(1, Math.min(48, parseInt(el("mlSlotsAll").value, 10) || 1));
+const mlSlots = () => mlSlotsNow;
 function mlFocusSearch() {
   if (MALL.step !== 1) mlGo(1);
   el("mlSearch").focus();
@@ -421,9 +422,8 @@ function mlRenderProducts() {
       const slots = document.createElement("label");
       slots.className = "ml-slots";
       const input = document.createElement("input");
-      input.type = "number"; input.min = "1"; input.max = "48"; input.value = p.slots;
       input.setAttribute("aria-label", t("ml_slots") + " " + mlName(p.recipe));
-      input.onchange = () => { p.slots = Math.max(1, Math.min(48, parseInt(input.value, 10) || 1)); input.value = p.slots; MALL.built = null; mlDropStale(); };
+      numberField(input, {low: 1, high: 48, whole: true, now: () => p.slots, take: n => { p.slots = n; MALL.built = null; mlDropStale(); }});
       slots.append(t("ml_slots"), input);
       const del = document.createElement("button");
       del.type = "button"; del.className = "btn square"; del.textContent = "×";
@@ -679,22 +679,19 @@ async function mlVerify() {
   mlRender();
   const m0 = Math.ceil(built.test_minutes);
   mlStatus(fill(t("ml_checking_d"), {m: m0}));
-  // The game gives nothing back until it ends: the card counts the seconds so it is clear that it lives
-  const t0 = performance.now();
-  const tick = () => {
+  const still = gameClock("mall", (text, share) => {
     if (mlSig() !== sig) { mlDropCheck(); mlRender(); return; }  // the test is of a mall nobody asks for now
-    mlLive({tpl: t("ml_live_game"), parts: {m: String(m0), s: {b: String(Math.round((performance.now() - t0) / 1000))}}}, "game");
-  };
-  const timer = setInterval(tick, 1000);
-  tick();
+    mlLive({tpl: t("ml_live_game"), parts: {m: String(m0), s: {b: text}}}, "game");
+    mlProgress(share);
+  }, true);
   let check;
   try {
     check = await mlPost("/api/mall/verify", mlRequest(), run.signal);
   } catch (e) { check = {ok: false, error: e.message, machines: []}; }
-  clearInterval(timer);
+  still();
   if (MALL.checking !== run) return;  // stopped, or the mall changed: nothing to show
   MALL.checking = null; MALL.check = check;
-  mlLive(null);
+  mlLive(null); mlProgress(null);
   mlRender();
   const m = (MALL.check.machines || []).filter(x => !x.head && !x.helper);
   const c = MALL.check;
@@ -714,7 +711,7 @@ function mlDropCheck() {
   MALL.checking.abort();
   MALL.checking = null;
   mlPost("/api/mall/verify/stop", {}).catch(() => {});
-  mlLive(null);
+  mlLive(null); mlProgress(null);
   return true;
 }
 
@@ -1063,19 +1060,13 @@ el("mlSearch").addEventListener("input", () => { mlAt = 0; mlSuggest(true); });
 el("mlSearch").addEventListener("focus", () => mlSuggest(true));
 el("mlSearch").addEventListener("blur", () => mlSuggest(false));
 el("mlClear").onclick = () => { MALL.products = []; MALL.sources = {}; mlChanged(); };
-el("mlTarget").value = mlTarget();
-el("mlTarget").onchange = () => {
-  MALL.gear.target_minutes = Number(el("mlTarget").value);
-  MALL.gear.target_minutes = mlTarget();
-  el("mlTarget").value = MALL.gear.target_minutes;
+numberField(el("mlTarget"), {low: 0, high: 600, step: 5, now: mlTarget, take: n => { MALL.gear.target_minutes = n; mlChanged(); }});
+let mlSlotsNow = 1;
+numberField(el("mlSlotsAll"), {low: 1, high: 48, whole: true, now: () => mlSlotsNow, take: n => {
+  mlSlotsNow = n;
+  for (const p of MALL.products) p.slots = n;
   mlChanged();
-};
-el("mlSlotsAll").onchange = () => {
-  const v = Math.max(1, Math.min(48, parseInt(el("mlSlotsAll").value, 10) || 1));
-  el("mlSlotsAll").value = v;
-  for (const p of MALL.products) p.slots = v;
-  mlChanged();
-};
+}});
 el("mlRebuild").onclick = mlBuild;
 el("mlStopSearch").onclick = () => {
   if (!mlDropCheck()) { mlStopSearch(); return; }
@@ -1114,6 +1105,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && el("modePi
     el("btnModeName").textContent = modeName();
     if (typeof ownWords === "function") ownWords();
     if (typeof powerWords === "function") powerWords();
+    if (typeof baseWords === "function") baseWords();
     if (MALL.options) {
       el("mlPresets").replaceChildren();
       mlFillSelects();

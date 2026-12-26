@@ -383,3 +383,12 @@ def test_a_line_end_of_windows_in_a_name_does_not_break_the_script_of_the_game()
     from bp_studio.oracle import _to_lua_value
 
     assert _to_lua_value({"a\r": "b\r\n"}) == '{["a\\r"]="b\\r\\n"}'
+
+
+def test_the_windows_package_takes_every_data_file_of_the_program() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    pkg, packed = root / "src" / "bp_studio", (root / "tools" / "build_helper.py").read_text(encoding="utf-8")
+    data = [f.name for f in pkg.iterdir() if f.is_file() and f.suffix not in (".py", ".pyc")]
+    assert "solar_tiles.json" in data and [n for n in data if f'"{n}"' not in packed] == []

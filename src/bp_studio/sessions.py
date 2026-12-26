@@ -8,7 +8,7 @@ import time
 from typing import Any
 import uuid
 
-from bp_studio import __version__, saves
+from bp_studio import __version__, aquilo, heat, saves
 from bp_studio.assemble import wrong_pole
 from bp_studio.auditor import audit_variant
 from bp_studio.bus import preview
@@ -230,7 +230,7 @@ class StudioSessionManager(ModuleSearch, Joining):
             )
             whole = cfg = settled(cfg)
             req.config = whole
-            if self._run_furnaces(sim, whole):
+            if self._run_furnaces(sim, whole) or self._run_heated(sim, whole):
                 return
             # Something spoils: only cells made of rows take spoilage out, and the factory is made as one module
             rots = careful(solve_production_dag(whole).stages)
@@ -561,28 +561,62 @@ class StudioSessionManager(ModuleSearch, Joining):
         if judge.alone() and not sim.stop_requested:
             self._check_in_simulator(sim, whole, {"furnaces": v})
         elif sim.req.auto_verify_oracle and oracle_available() and not sim.stop_requested:
-            with sim.lock:
-                sim.status = "verifying"
-                sim.step("test")
-                sim.phase = "Checking in real Factorio..."
-            rep = verify_variants_in_factorio([v], whole, measure_ticks=max(PROOF_TICKS, ticks_for_rate(v.items_per_sec)), stop=lambda: sim.stop_requested)
-            for line in [*game_notes(rep), *([f"Factorio could not check the rows: {rep['error']}"] if rep.get("error") and not sim.stop_requested else [])]:
-                sim.log(line)
-            for r in rep["results"]:
-                v.real_items_per_sec = r["real_items_per_sec"]
-                sim.log(f"Factorio: {r['real_items_per_sec']}/s of {v.items_per_sec}/s planned.")
-                score_variant(v, sim.req.objective, whole.target_items_per_sec)
-                sim.note_test(v.area, r["real_items_per_sec"], v.items_per_sec, reaches_rate(r["real_items_per_sec"], v.items_per_sec))
-            with sim.lock:
-                sim.oracle_report = rep
-                sim.version += 1
+            self._test_made_by_rule(sim, whole, v)
+        self._finish_made_by_rule(sim)
+        return True
+
+    def _run_heated(self, sim: ContinuousSimJob, whole: StudioConfig) -> bool:
+        """Aquilo: rows with heat pipes, made by rule for some products (`aquilo.py`). True = done here. Only the game
+        knows heat, so without it the rows are shown untested."""
+        if sim.is_part or not aquilo.wanted(whole):
+            return False
+        v = aquilo.rows_for(whole)
+        if v is None:
+            sim.log("No heated rows fit these settings: the usual layouts follow, without heating.")
+            return False
+        sim.step("whole")
+        for name in sim.algorithms:
+            sim.skip(name, "not_needed")
+        sim.log(f"Heated rows for Aquilo, the last step only: {v.stages[0].machine_count} machines, {v.tile_width}x{v.tile_height}, "
+                f"{v.heat_mw} MW of heat ({heat.towers(v.heat_mw)} heating tower(s)).")
+        # roboports and lamps are left out: roboports freeze, and no heat reaches them
+        v = self._described(sim, v, whole.model_copy(update={"add_roboports": False, "add_lamps": False}))
+        with sim.lock:
+            self._record(sim, {"heated": v}, True, 0.0)
+        if sim.req.auto_verify_oracle and oracle_available() and not judge.alone() and not sim.stop_requested:
+            self._test_made_by_rule(sim, whole, v)
+        else:
+            sim.log("Not tested: only the game knows heat.")
+        self._finish_made_by_rule(sim)
+        return True
+
+    @staticmethod
+    def _test_made_by_rule(sim: ContinuousSimJob, whole: StudioConfig, v: BlueprintVariant) -> None:
+        with sim.lock:
+            sim.status = "verifying"
+            sim.step("test")
+            sim.phase = "Checking in real Factorio..."
+        rep = verify_variants_in_factorio([v], whole, measure_ticks=max(PROOF_TICKS, ticks_for_rate(v.items_per_sec)), stop=lambda: sim.stop_requested)
+        for line in [*game_notes(rep), *([f"Factorio could not check the rows: {rep['error']}"] if rep.get("error") and not sim.stop_requested else [])]:
+            sim.log(line)
+        for r in rep["results"]:
+            v.real_items_per_sec = r["real_items_per_sec"]
+            sim.log(f"Factorio: {r['real_items_per_sec']}/s of {v.items_per_sec}/s planned.")
+            if v.planet and not r.get("frozen") and r.get("heat_min") is not None:
+                sim.log(f"Nothing froze; the coldest heat pipe had {r['heat_min']} degrees.")
+            score_variant(v, sim.req.objective, whole.target_items_per_sec)
+            sim.note_test(v.area, r["real_items_per_sec"], v.items_per_sec, reaches_rate(r["real_items_per_sec"], v.items_per_sec))
+        with sim.lock:
+            sim.oracle_report = rep
+            sim.version += 1
+
+    def _finish_made_by_rule(self, sim: ContinuousSimJob) -> None:
         with sim.lock:
             sim.step(None)
             sim.elapsed_sec = round(time.perf_counter() - sim.started_at, 2)
             sim.status, sim.stop_reason = ("stopped", "manual") if sim.stop_requested else ("converged", "converged")
             sim.phase = f"{'Stopped manually at' if sim.stop_requested else 'Converged in'} {sim.elapsed_sec:.1f}s"
         self._save_result(sim)
-        return True
 
     @staticmethod
     def _described(sim: ContinuousSimJob, v: BlueprintVariant, whole: StudioConfig) -> BlueprintVariant:

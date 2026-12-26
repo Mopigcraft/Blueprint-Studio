@@ -8,16 +8,17 @@ Blueprint Studio designs compact blueprints for **Factorio 2.1 with Space Age** 
 
 | Works | Works partly | Not yet |
 |---|---|---|
-| Production lines and whole factories from ores or plates | Gleba: 21 recipes with things that spoil, not all of the planet | Things that hatch (biolabs, productivity module 3) |
+| Production lines and whole factories from ores or plates | Gleba: 21 recipes with things that spoil and agricultural science, not all of the planet | Other things that hatch (biolabs, productivity module 3) |
 | Rows of furnaces that stack one under another | Your own blueprint: reads 2029 of 3367 tried (60%) | Quality loops, space platforms, trains |
-| Uranium: centrifuges, and Kovarex that feeds itself | Aquilo: layouts come without heat pipes, so they would freeze there | Cargo for rockets, silos in your own blueprint |
+| Uranium: centrifuges, and Kovarex that feeds itself | Aquilo: heated layouts for six products, the last step only; the rest would freeze there | Cargo for rockets, silos in your own blueprint |
 | Rocket silo, from ready ingredients or from plates | Big rocket factories without beacons: the size varies a lot | |
 | Malls | | |
+| The first base: mines, laboratories, a starter kit | | |
 | Power plants: steam, solar, nuclear, fusion | | |
 | Oil refineries with all three products | | |
 | The simulator, and the whole program in the browser | | |
 
-The way so far and ahead: **1.0** lines and malls, **1.1** the whole program in the browser, **1.3** your own blueprints, **1.4** what a new player needs first (furnaces, uranium, the rocket silo), **2.0** an AI (Claude) plays the game to the end with these tools. 2.0 is a goal, with no date.
+The way so far and ahead: **1.0** lines and malls, **1.1** the whole program in the browser, **1.3** your own blueprints, **1.4** what a new player needs first (furnaces, uranium, the rocket silo) and power plants, **1.5** the first base, solar fields for four planets, heated layouts for Aquilo, **2.0** an AI (Claude) plays the game to the end with these tools. 2.0 is a goal, with no date.
 
 It also **improves blueprints you already have**: paste one, see what it makes and what holds it back, then get the same rate on fewer tiles or more production in the same place. And it builds **malls**: rows of machines that keep chests of buildings full, from one list of products.
 
@@ -63,8 +64,10 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 - **Searches for the smallest layout** at the rate you ask for, on many threads at once, with a live chart of the search. Stop it whenever you like.
 - **Checks every layout**: collisions, power, mixed fluids and the flow of each ingredient on both lanes of every belt. Then a simulator of the game works it through tick by tick and says what it makes per second. The desktop version (below) also runs the finished layouts in your own Factorio and measures them there.
 - **Your own blueprint**: reads more than half of the blueprints people share (2029 of 3367 tried), with roboports, chests, circuits, furnaces, recyclers, labs and several products. In a newly drawn sample its count was within 5% of the game for 35 of 51, so check the result in your game.
-- **Gleba**: 21 recipes with things that spoil, among them bioflux and carbon fiber. Spoilage leaves on its own belt, and the factory comes back to its rate after a standstill.
-- **Power plants**: say how many megawatts you need and get a whole steam, solar, nuclear or fusion plant, nuclear and fusion as one block up to 20 GW. Every kind was measured in Factorio under full load.
+- **Gleba**: 21 recipes with things that spoil, among them bioflux and carbon fiber, and agricultural science that breeds its own eggs. Spoilage leaves on its own belt, and the factory comes back to its rate after a standstill.
+- **Power plants**: say how many megawatts you need and get a whole steam, solar, nuclear or fusion plant, nuclear and fusion as one block up to 20 GW. Every kind was measured in Factorio under full load. Solar fields fit Nauvis, Vulcanus, Gleba or Fulgora, also as square blocks with 1, 4 or 9 roboports.
+- **First base**: a mine, laboratories, or a starter kit with power, furnaces and red science, from the rate you ask for; no splitters or undergrounds.
+- **Aquilo**: rows with heat pipes for cryogenic science, fluoroketone, lithium, lithium plates and rocket fuel, tested on the planet itself.
 - **Oil and molten metal**: refineries with all three products, and foundries fed from pipes or from ore melted with calcite, on any planet.
 - **Lamps and roboports**: added to a finished layout when you switch them on; a layout with roboports is measured again.
 - **Knows the planets**: when a product cannot be made where your sources are, the page says so and offers sources that fit.
@@ -117,6 +120,7 @@ bp-studio --host 127.0.0.1 --port 8765
 | `rust_sim/`, `src/bp_studio/simulator.py`, `judge.py` | the simulator of the game, and when it decides |
 | `src/bp_studio/patterns.py`, `rows.py`, `sandwich.py`, `chains.py`, `towers.py` | shapes people build |
 | `src/bp_studio/smelting.py`, `loops.py`, `liquefaction.py`, `silo.py` | furnace rows, Kovarex, coal liquefaction, rocket silos |
+| `src/bp_studio/power_plants.py`, `start_base.py`, `egg_farm.py`, `aquilo.py` | power plants, the first base, agricultural science, heated rows |
 | `src/bp_studio/flow.py` | the flow check, lane by lane |
 | `src/bp_studio/oracle.py`, `rival_measure.py` | runs and measures layouts in Factorio |
 | `src/bp_studio/mall.py`, `mall_blocks.py` | malls |

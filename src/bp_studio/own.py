@@ -19,7 +19,7 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
-from bp_studio import chests, compact, own_machines, own_params, signals, simulator
+from bp_studio import chests, compact, heat, own_machines, own_params, signals, simulator
 from bp_studio.catalog import ALL_POLES as POLES, BELTS, BURNERS, MACHINES, READ_ONLY, RECIPES, RESEARCH, Research, get_fluidbox_ports, get_recipe, loop_items, pipe_openings, pole_reach, research_of
 from bp_studio.planner import WASTE
 from bp_studio.exporter import pole_wires
@@ -537,6 +537,8 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
         notes.append({"code": "no_pole_near", "args": {"count": bare}})
     if len(own.nets) > 1:
         notes.append({"code": "pole_groups", "args": {"count": len(own.nets)}})
+    if cold := heat.cold_note(own.rival.recipes, own.entities):
+        notes.append(cold)
     return own
 
 

@@ -639,7 +639,9 @@
   body.mode-mall .ask, body.mode-mall .rate-min, body.mode-mall .seg, body.mode-mall #btnStart, body.mode-mall #btnStop,
   body.mode-mall .stage, body.mode-mall .rail, body.mode-mall .foot { display: none !important; }
   /* ---- Power plants: like the own blueprint, with a choice of kinds ---- */
-  #powerView p { margin: 0; }
+  #powerView p, #baseView p { margin: 0; }
+  #bsPieces { display: grid; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
+  .bs-piece { width: 100%; text-align: left; }
   .pw-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
   .pw-kind { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: var(--s1) var(--s3); text-align: left; font-size: var(--fs-s); color: var(--text); background: var(--raised); border: 1px solid var(--line-strong); box-shadow: var(--lift); border-radius: var(--r-s); transition: border-color var(--quick), background var(--calm), transform var(--quick); }
   .pw-kind:hover:not(:disabled) { background: var(--accent-soft); color: var(--head); border-color: var(--accent); }
@@ -650,9 +652,7 @@
   .pw-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
   .pw-actions:has(.hidden) { grid-template-columns: 1fr; }
   .pw-part { display: grid; gap: var(--s2); }
-  .pw-run.on i { width: 35%; animation: pw-run 1.4s ease-in-out infinite alternate; }
-  @keyframes pw-run { from { transform: translateX(0); } to { transform: translateX(185%); } }
-  html.calm .pw-run.on i { animation: none; width: 100%; }
+  .pw-run.on i { transition: width .75s linear; }
   .mode-pick { position: fixed; inset: 0; z-index: var(--z-mode); display: grid; place-items: center; background: var(--backdrop); opacity: 0; transition: opacity var(--calm); }
   .mode-pick.open { opacity: 1; }
   @media (max-height: 560px) { .mode-pick { overflow-y: auto; } .mode-pick .mode-box { margin: var(--s3) 0; } }

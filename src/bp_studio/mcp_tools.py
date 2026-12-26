@@ -20,11 +20,12 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import chunking, mall, own, own_job, own_more, power_plants, simulator, smelting, tech_filter
+from bp_studio import chunking, heat, mall, own, own_job, own_more, power_plants, simulator, smelting, start_base, tech_filter
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.exporter import export_blueprint_string
 from bp_studio.judge import STRICT, alone, checked
+from bp_studio.egg_farm import FARM_BEFORE, farm_words, is_egg_farm
 from bp_studio.loops import first_fill, self_feeding
 from bp_studio.models import BeaconStrategy, BlueprintVariant, MachinePreferences, ModulePreset, QualityTier, StudioConfig, SupplyChoices
 from bp_studio.oracle import _detect_io_ports, oracle_available, reaches_rate
@@ -85,7 +86,8 @@ FACTORY_ARGS: dict[str, Any] = {
         name: _s("string", f"Building for {name} recipes (the default is the Space Age / late one).", enum=_choices(MachinePreferences, name))
         for name in MachinePreferences.model_fields
     }), "description": "Which buildings to use. Early game: assembling-machine-1/2 for assembling and electronics, electric-furnace or assembler for metallurgy."},
-    "tech_stage": _s("string", "Sets realistic gear for a stage of the game in place of the end game defaults: early (red science), green, "
+    "tech_stage": _s("string", "Sets realistic gear for a stage of the game in place of the end game defaults: start (Automation only: no "
+                     "splitters or undergrounds), early (red science), green, "
                      "blue, space (all Nauvis science and space science, before other planets), endgame. Gear named in other fields wins. "
                      "Recipes that cannot be researched by then are refused.", enum=list(tech_filter.STAGES)),
     "researched": _s("array", "What the player has really researched: internal names of technologies (e.g. 'automation-2', 'logistics') or of items "
@@ -474,6 +476,7 @@ class Studio:
             **_expected(dag.stages), **gear,
             **({"feeds_itself": f"It sends its own {', '.join(loop_items(dag.stages[-1].recipe)[:1])} back to the machines and only the surplus leaves. Tell the player: "
                 f"before it can start, every machine needs {first_fill(dag.stages[-1].recipe)} by hand, once."} if loop_items(dag.stages[-1].recipe) else {}),
+            **({"feeds_itself": FARM_BEFORE} if is_egg_farm(cfg.target_recipe) else {}),
             "basis": "calculation only: nothing was laid out or measured. A layout may use a slightly different number of machines.",
         }
 
@@ -495,6 +498,9 @@ class Studio:
                     SESSION_MANAGER.stop_sim(job.sim.sim_id)  # again: it may have been asked before the search existed
                 time.sleep(0.2)
             job.error = job.sim.error
+            if job.error and not job.cfg.allow_logistics:
+                job.error += (" Without splitters and undergrounds belts cannot cross: bring half-products from outside (external_items) "
+                              "and make each in a layout of its own, or research logistics.")
 
         job.work = work
         self._add(job, queued=True)
@@ -507,8 +513,11 @@ class Studio:
 
     def design_power_plant(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
         kind = args["kind"]
+        if "megawatts" not in args and not (kind == "solar" and args.get("block")):
+            raise ToolError("megawatts: how much power is needed? Only a solar block goes without it.")
         try:
-            p = power_plants.build_plant(kind, args["megawatts"], args.get("fuel", "coal"), args.get("roboports", False), args.get("belt", "transport-belt"))
+            p = power_plants.build_plant(kind, args.get("megawatts", 0.0), args.get("fuel", "coal"), args.get("roboports", False), args.get("belt", "transport-belt"),
+                                         args.get("planet", "nauvis"), args.get("block", 0))
         except power_plants.PlantError as exc:
             raise ToolError(str(exc)) from exc
         out = {
@@ -520,7 +529,10 @@ class Studio:
             "blueprint": power_plants.blueprint_of(p), "rate_source": "calculation",
         }
         if kind == "solar":
-            out["note"] = "Average over day and night on Nauvis; other planets have other sunlight."
+            out["planet"] = p.planet
+            out["note"] = f"Average over day and night on {p.planet.capitalize()}; the mix of panels and accumulators is made for this planet only."
+            if p.block:
+                out["note"] += " Copies pasted side by side snap to one grid and join, power and robots."
         if args.get("verify_in_game", False):
             if not oracle_available():
                 raise ToolError("verify_in_game: Factorio is not installed here.")
@@ -533,6 +545,40 @@ class Studio:
             out |= {"rate_source": "game", "measured_mw": r["real_mw"], "passed": r["passed"]}
         if most := args.get("max_entities"):
             out |= _chunks(out["blueprint"], most)
+        return out
+
+    def design_first_base(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+        try:
+            blocks = start_base.BaseRequest.model_validate({k: v for k, v in args.items() if k not in ("verify_in_game", "max_entities")}).build()
+        except (start_base.BaseError, power_plants.PlantError) as exc:
+            raise ToolError(str(exc)) from exc
+        most, pieces, total = args.get("max_entities"), [], 0
+        for b in blocks:
+            text = start_base.blueprint_of(b)
+            total += len(b.variant.entities)
+            pieces.append({
+                "name": b.name, "width": b.variant.tile_width, "height": b.variant.tile_height, "entities_total": len(b.variant.entities),
+                "materials": dict(sorted(b.counts.items(), key=lambda c: -c[1])), "power_mw": b.power_mw,
+                **({"uses_per_sec" if args["kind"] == "labs" else "makes_per_sec": b.makes} if b.makes else {}),
+                "ports": [{"item": q["name"], "way": q["way"], "x": q["x"], "y": q["y"], **({"per_sec": q["per_sec"]} if q["per_sec"] else {})} for q in b.ports],
+                **({"belt_goes_to": b.notes["to"]} if "to" in b.notes else {}), **({"ore_tiles_needed": b.notes["ore_needed"]} if "ore_needed" in b.notes else {}),
+                **({"planned_mw": b.notes["planned_mw"], "first_start": f"Put {b.notes['first_coal']} coal into the boilers by hand: the coal mine needs power too."}
+                   if "first_coal" in b.notes else {}),
+                "blueprint": text, **(_chunks(text, most) if most else {}),
+            })
+        out: dict[str, Any] = {"kind": args["kind"], "pieces": pieces, "entities_total": total, "rate_source": "calculation"}
+        if len(blocks) > 1:
+            out["note"] = "Build the pieces in this order. Lay the belts between them yourself and join all poles into one network."
+        if args.get("verify_in_game", False):
+            if not oracle_available():
+                raise ToolError("verify_in_game: Factorio is not installed here.")
+            from bp_studio.base_test import measure_bases
+
+            report = measure_bases([blocks], stop=cancelled.is_set)
+            if not report["ok"]:
+                raise ToolError(f"The game could not measure it: {report['error'][-300:]}")
+            r = report["results"][0]
+            out |= {"rate_source": "game", "measured": r["rates"], "passed": r["passed"]}
         return out
 
     def design_mall(self, args: dict[str, Any], _: threading.Event) -> dict[str, Any]:
@@ -834,9 +880,14 @@ def _variant_summary(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]:
             rate > 0 and rate >= target * STRICT if source == "simulator" else reaches_rate(rate, target, cfg.target_recipe)
         ),
         "entities_total": len(_placed(v, cfg)), "power_mw": round(v.power_mw, 1), "inputs_per_sec": v.raw_inputs_per_sec,
-        **({"feeds_itself": {**fill, "tell_the_player": "Put `each` of `item` into every machine by hand, once. The surplus usually starts to leave within about `minutes`."}}
+        **({"feeds_itself": {**fill, "tell_the_player": farm_words(fill) if fill.get("farm") else "Put `each` of `item` into every machine by hand, once. The surplus usually starts to leave within about `minutes`."}}
            if (fill := self_feeding(v)) else {}),
         **({"byproducts_per_sec": v.byproducts_per_sec} if v.byproducts_per_sec else {}),
+        **({"heating": {
+            "heat_mw": v.heat_mw, "heating_towers": heat.towers(v.heat_mw),
+            "heat_comes_in": [{"x": x, "y": y} for x, y in v.heat_inputs],
+            "tell_the_player": "Heated for Aquilo, the last step only: the ingredients come ready from outside. Bring a heat pipe of 200 degrees or more to each tile of heat_comes_in. The blueprint lays the concrete.",
+        }} if v.heat_inputs else {}),
     }
 
 
@@ -999,8 +1050,26 @@ TOOLS = [
                    "belt": _s("string", "steam only: the belt that brings the fuel (default transport-belt). A faster one makes longer and fewer blocks.",
                               enum=list(get_args(power_plants.FuelBelt))),
                    "roboports": _BOOL("solar only: roboports among the panels."),
+                   "planet": _s("string", "solar only (default nauvis): light and day of this planet. Not on Aquilo, it is too dark.", enum=list(power_plants.PLANET_SUN)),
+                   "block": _s("integer", "solar only, instead of megawatts: a square of 50x50 blocks with one roboport each, to be tiled. How many roboports.", enum=[1, 4, 9]),
                    "verify_in_game": _BOOL("Default false: also measure it in the real Factorio."),
-                   "max_entities": MAX_ENTITIES}, ("kind", "megawatts")), True),
+                   "max_entities": MAX_ENTITIES}, ("kind",)), True),
+    _tool("design_first_base", "Design a mine, laboratories or a starter base",
+          "The start of the game at once, without splitters or undergrounds (needs only Automation and electric drills). mine: electric drills on "
+          "both sides of a belt, for a wanted amount of ore per second. labs: as many laboratories as use up the wanted science packs. kit: a whole "
+          "first base in pieces with matching numbers (mines, steam plant, and one block with furnaces, red science and laboratories). "
+          "Every piece has its blueprint, materials, size and where belts come in and go out; you choose the place and lay the belts between them.",
+          _object({"kind": _s("string", "What to build.", enum=list(start_base.KINDS)),
+                   "per_sec": _s("number", "mine: ore per second; labs, kit: science packs of each kind per second. "
+                                 + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in start_base.LIMITS.items()) + ".", minimum=0.05, maximum=90),
+                   "ore": _s("string", "mine only (default iron-ore).", enum=list(start_base.ORES)),
+                   "belt": _s("string", "mine only (default transport-belt).", enum=list(get_args(start_base.MineBelt))),
+                   "patch_width": _s("integer", "mine, kit: tiles of ore along the belt (default 32). Shorter patches get more rows.", minimum=5, maximum=400),
+                   "packs": _s("array", "labs only: which science packs (default red only).", items={"type": "string", "enum": list(start_base.PACKS)}, minItems=1, maxItems=4),
+                   "research_sec": _s("number", "labs, kit: seconds per step of the technologies to research (default 30).", minimum=5, maximum=120),
+                   "exit": _s("string", "mine, labs: where the belt runs to (default east).", enum=list(start_base.SIDES)),
+                   "verify_in_game": _BOOL("Default false: also measure it in the real Factorio (about 20 s)."),
+                   "max_entities": MAX_ENTITIES}, ("kind", "per_sec")), True),
     _tool("design_status", "Status of a job",
           "Progress and result of a job of design_blueprint, design_mall, improve_blueprint or check_blueprint. rate_source says whether a rate "
           "was measured in the real game ('game') or only by the built-in simulator ('simulator'): tell the player which one. "

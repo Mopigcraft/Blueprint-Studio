@@ -218,6 +218,66 @@ function renderSpark(sim) {
 function perSec(v) { return v > 0 && v < 0.1 ? `${fmtNum(v * 60, 2)}/min` : `${fmtNum(v, 2)}/s`; }
 // Every number the reader sees goes through here, so all of them are written the same way. `least` below `digits`
 // drops the trailing zeros. Fields, blueprint text and what goes to the server stay plain.
+// ---- numbers as people type them ----
+// 5k = 5000, 1.5M, 2G; 1,5 and 1.5; 5 000; a sum such as 3*1.2k. Worked out by hand: nothing typed is ever run as code
+const NUMBER_UNITS = {k: 1e3, tys: 1e3, m: 1e6, mln: 1e6, g: 1e9, b: 1e9, bn: 1e9, mld: 1e9};
+const MW_UNITS = {...NUMBER_UNITS, m: 1, g: 1000, w: 1e-6, kw: 1e-3, mw: 1, gw: 1000};  // in a field of megawatts 2G is 2 GW
+function calculate(text, units = NUMBER_UNITS, zero = false) {
+  const plain = String(text).trim().replace(/(\d)[\s'_\u00a0\u202f](?=\d{3}(?!\d))/g, "$1")  // spaces between thousands
+    .replace(/(?<![\d.,])[1-9]\d{0,2}(?:([.,])\d{3})(?:\1\d{3})+(?![\d.,])/g, n => n.replace(/[.,]/g, ""))  // 1,000,000
+    .replace(/(?<![\d.,])[1-9]\d{0,2}(,\d{3})(?![\d.,])/g, n => commaIsThousands() ? n.replace(",", "") : n);
+  const parts = plain.replace(/,/g, ".").replace(/[×]|x(?![a-z])/gi, "*").replace(/[÷:]/g, "/").match(/(?:\d+\.?\d*|\.\d+)\s*[a-z]*|[-+*/()]|\S/gi) || [];
+  let i = 0;
+  const atom = () => {
+    const p = parts[i++];
+    if (p === "-") return -atom();
+    if (p === "+") return atom();
+    if (p === "(") { const v = sum(); if (parts[i++] !== ")") return NaN; return v; }
+    const m = /^([\d.]+)\s*([a-z]*)$/i.exec(p || ""), unit = m && m[2].toLowerCase();
+    return !m || (unit && !Object.hasOwn(units, unit)) ? NaN : parseFloat(m[1]) * (unit ? units[unit] : 1);
+  };
+  const product = () => { let v = atom(); while (parts[i] === "*" || parts[i] === "/") v = parts[i++] === "*" ? v * atom() : v / atom(); return v; };
+  const sum = () => { let v = product(); while (parts[i] === "+" || parts[i] === "-") v = parts[i++] === "+" ? v + product() : v - product(); return v; };
+  const v = Math.round(sum() * 1e9) / 1e9;  // 1.1k is 1100, not 1100.0000000000002
+  return i === parts.length && Number.isFinite(v) && (v > 0 || zero && v === 0) ? v : null;
+}
+// 5,000 is five thousand to an English reader and exactly five to a Polish one
+const commaIsThousands = () => (1000).toLocaleString(numLocale(), {useGrouping: "always"}).charAt(1) === ",";
+// ---- end of numbers as people type them ----
+// A small field with limits: the number is taken when the reader leaves it; nonsense brings the last one back
+function numberField(box, {low, high, step = 1, whole = false, now, take}) {
+  box.type = "text"; box.inputMode = "decimal"; box.autocomplete = "off"; box.spellcheck = false;
+  const put = v => { const n = Math.max(low, Math.min(high, whole ? Math.round(v) : v)); box.value = n; if (n !== now()) take(n); };
+  box.value = now();
+  box.onchange = () => { const v = calculate(box.value, NUMBER_UNITS, low <= 0); if (v === null) box.value = now(); else put(v); };
+  box.onkeydown = e => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    put((calculate(box.value, NUMBER_UNITS, true) ?? now()) + (e.key === "ArrowUp" ? step : -step));
+  };
+}
+
+// A test in Factorio: `tell(text, share)` hears four times in three seconds how long it runs and how much is left
+const clockTime = s => s < 120 ? fill(t("gc_sec"), {s: Math.round(s)}) : fill(t("gc_min"), {m: Math.floor(Math.round(s) / 60), s: Math.round(s) % 60});
+function clockWords(c, early) {
+  const s = clockTime(c.elapsed);
+  if (c.left === null || c.left === undefined) return fill(t("gc_starts"), {s});
+  return fill(t(early ? "gc_most" : "gc_left"), {s, r: clockTime(Math.max(1, c.left))}) + (c.games > 1 ? ` (${fill(t("gc_again"), {n: c.games})})` : "");
+}
+function gameClock(name, tell, early = false) {
+  const t0 = performance.now();
+  let over = false;
+  (async () => {
+    while (!over) {
+      let c = {running: false};
+      try { c = await (await fetch(`/api/game-clock/${name}`)).json(); } catch { /* the next look */ }
+      if (over) return;
+      tell(clockWords({left: null, games: 1, ...c, elapsed: (performance.now() - t0) / 1000}, early), c.share || 0);
+      await new Promise(ok => setTimeout(ok, 750));
+    }
+  })();
+  return () => { over = true; };
+}
 function fmtNum(v, digits = 0, least = digits) { return v.toLocaleString(numLocale(), {minimumFractionDigits: least, maximumFractionDigits: digits, useGrouping: "always"}); }
 const ALGO_ICONS = {
   block: "M3 3h18v18H3z",

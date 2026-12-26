@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.5.1]
+Your first base, solar fields for four planets, agricultural science, and heated layouts for Aquilo. (There is no 1.5.0: the page showed that number for a few hours before 1.4.2.)
+
+**First base**
+- New mode for the start of the game: a mine for the rate you want, laboratories for up to four kinds of science packs, or a whole starter kit with mines, steam power, furnaces, red science and laboratories.
+- Nothing in it needs splitters or underground belts. Whole kits were run in Factorio 2.1 on their own power plant and made the plan.
+- New stage of the game, before Logistics: production lines from plain belts only.
+
+**Solar power**
+- Choose Nauvis, Vulcanus, Gleba or Fulgora and get the mix of panels and accumulators that planet needs. On Fulgora lightning rods guard the field.
+- New square blocks with 1, 4 or 9 roboports. Copies snap to the grid of the map and join, both power and robots.
+
+**Gleba and Aquilo**
+- Agricultural science from bioflux and water: the block breeds its own pentapod eggs and burns the spare ones. It needs its bioflux, water and power all the time: about 15 minutes without them and eggs hatch.
+- Aquilo: rows with heat pipes for cryogenic science, fluoroketone (hot and cold), lithium, lithium plates and rocket fuel. This is the last step only, ingredients come from outside. Run on the planet itself, nothing froze.
+
+**On the page**
+- Tests in Factorio show how many seconds they have run and about how many are left (desktop version).
+- Number fields understand 5k, 1.5M, 5 GW and simple sums.
+
+**AI assistants (MCP)**
+- New tool `design_first_base`; `design_power_plant` takes a planet and a block with roboports.
+
+**Fixes**
+- A block that is turned keeps its power wires.
+
 ## [1.4.3]
 
 **Power plants**

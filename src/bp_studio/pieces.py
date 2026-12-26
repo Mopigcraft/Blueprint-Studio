@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from bp_studio.catalog import BELTS, PIPE_TUNNEL_REACH, get_fluidbox_ports
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
@@ -214,6 +214,17 @@ def make_piece(v: BlueprintVariant, cfg: StudioConfig) -> Piece:
     )
 
 
+def _turned_wire(e: PlacedEntity) -> dict[str, Any] | None:
+    """Where the other end of a circuit wire is after the turn; it is told from the first tile of this entity."""
+    c = e.condition
+    if c and "wire" in c:
+        return {**c, "wire": [[-dy, dx] for dx, dy in c["wire"]]}  # both ends are one tile big
+    if c and "tank" in c:
+        dx, dy = c["tank"]
+        return {**c, "tank": [e.height - 3 - dy, dx]}
+    return c
+
+
 def rotate(p: Piece) -> Piece:
     """Quarter turn clockwise: tile (x, y) moves to (height - 1 - y, x)."""
 
@@ -230,6 +241,7 @@ def rotate(p: Piece) -> Piece:
                     "width": e.height,
                     "height": e.width,
                     "direction": Direction21((e.direction.value + 4) % 16),
+                    "condition": _turned_wire(e),
                 }
             )
             for e in p.entities

@@ -141,7 +141,7 @@ function buildBeltNetworks(entities, ugPartner) {
 
 function drawSvg(v, autoFit = false) {
   // While the mall shows its result on this canvas, a layout of the production line waits for its return (mall.js)
-  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v.variant_id !== "mall" && v.variant_id !== "own" && !v.variant_id.startsWith("power-")) { MALL_STAGE.pending = [v, autoFit]; return; }
+  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v.variant_id !== "mall" && v.variant_id !== "own" && !/^(power|base)-/.test(v.variant_id)) { MALL_STAGE.pending = [v, autoFit]; return; }
   const cols = v.tile_width, rows = v.tile_height;
 
   // Precompute spatial hash (O(1) hover), pipe map, fluid machine tiles, underground links, and poles ONCE per variant!
@@ -912,7 +912,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     }
   }
   drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy);
-  if ((v.variant_id === "own" || v.variant_id.startsWith("power-")) && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
+  if ((v.variant_id === "own" || /^(power|base)-/.test(v.variant_id)) && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
 
   // 5. Power wire overlay
   if (el("ovPower").checked) {

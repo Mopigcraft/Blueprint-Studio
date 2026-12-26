@@ -45,6 +45,7 @@ async function setLang(lang) {
   if (typeof mlRender === "function" && typeof MALL !== "undefined" && MALL.options) { el("mlPresets").replaceChildren(); mlFillSelects(); mlRender(); }
   if (typeof ownWords === "function") ownWords();
   if (typeof powerWords === "function") powerWords();
+  if (typeof baseWords === "function") baseWords();
   setRate(rateNow);
 }
 
@@ -249,7 +250,7 @@ function renderLoopNote() {
   const f = (activeLayout() || {}).self_feeding, r = catalog && catalog.recipes.find(x => x.name === selectedRecipe);
   const before = !activeLayout() && r && r.self_feeding ? [fill(t("loop_before"), {item: itemName(r.self_feeding), recipe: recipeName(r.name)})] : [];
   showNote("loopFirst", before);  // before the first result there is no panel for it, only the empty screen
-  if (f) showNote("loopNote", [fill(t(f.fluid ? "loop_layout_fluid" : "loop_layout"), {item: itemName(f.item), each: f.each, machine: itemName(f.machine), total: fmtCount(f.total), min: f.minutes})]);
+  if (f) showNote("loopNote", [fill(t(f.farm ? "loop_layout_farm" : f.fluid ? "loop_layout_fluid" : "loop_layout"), {nutrients: f.nutrients_each, feeders: f.feeders, item: itemName(f.item), each: f.each, machine: itemName(f.machine), total: fmtCount(f.total), min: f.minutes})]);
   else showNote("loopNote", before);
 }
 const renderQualityNote = () => el("qualityNote").classList.toggle("on", el("selModulePreset").value === "quality_grind");
@@ -420,22 +421,6 @@ const tidy = v => String(v < 0.1 ? Math.round(v * 10000) / 10000 : Math.round(v 
 // The same precision for text the reader only reads; `tidy` is for the field, which has to stay a plain number
 const shownRate = v => fmtNum(v, v < 0.1 ? 4 : 3, 0);
 // ---- a rate that is not taken ----
-// + - * / and brackets, worked out by hand: nothing typed here is ever run as code
-function calculate(text) {
-  const parts = text.replace(/,/g, ".").replace(/[×x]/gi, "*").replace(/[÷:]/g, "/").match(/\d+\.?\d*|\.\d+|[-+*/()]|\S/g) || [];
-  let i = 0;
-  const atom = () => {
-    const p = parts[i++];
-    if (p === "-") return -atom();
-    if (p === "+") return atom();
-    if (p === "(") { const v = sum(); if (parts[i++] !== ")") return NaN; return v; }
-    return /^[\d.]+$/.test(p || "") ? parseFloat(p) : NaN;
-  };
-  const product = () => { let v = atom(); while (parts[i] === "*" || parts[i] === "/") v = parts[i++] === "*" ? v * atom() : v / atom(); return v; };
-  const sum = () => { let v = product(); while (parts[i] === "+" || parts[i] === "-") v = parts[i++] === "+" ? v + product() : v - product(); return v; };
-  const v = sum();
-  return i === parts.length && Number.isFinite(v) && v > 0 ? v : null;
-}
 const RATE_LEAST = 0.0005, RATE_MOST = 240;  // per second
 // Will what stands in the field be replaced? `perUnit`: how many per second one of its unit is
 function rateRefused(text, perUnit) {

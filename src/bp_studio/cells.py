@@ -24,10 +24,11 @@ import subprocess
 import time
 
 from bp_studio.beacons import thinned
+from bp_studio import egg_farm
 from bp_studio.catalog import BELTS, STAYS, loop_items
 from bp_studio.loops import loop_pieces
 from bp_studio.cell_store import MAX_LAYOUTS, CellStore, works_with_one_lane
-from bp_studio.assemble import Assembler, CellLayout, NoPort, Unbuildable, _same_ports, factory_variant
+from bp_studio.assemble import Assembler, CellLayout, NoPort, Unbuildable, _same_ports, factory_variant, surface_only
 from bp_studio.compact import compact, resized
 from bp_studio.fold import unfolded
 from bp_studio.models import BeaconStrategy, BlueprintVariant, PlacedEntity, StudioConfig
@@ -554,7 +555,7 @@ class CellSearch:
                 if not better_only:
                     self._unlucky.add(key)
                 return [v for v in strips if works_with_one_lane(v, cfg)]
-            good = [v for v in variants if not v.flow_problems and v.items_per_sec >= cfg.target_items_per_sec * MIN_RATE_SHARE]
+            good = [v for v in variants if surface_only(v.entities, cfg) and not v.flow_problems and v.items_per_sec >= cfg.target_items_per_sec * MIN_RATE_SHARE]
             if good or better_only or self._stop():
                 break
         if good:
@@ -672,6 +673,8 @@ def own_pieces(dag: DagSolution, cfg: StudioConfig) -> list[Piece]:
     stages = dag.stages
     if is_silo(stages):
         return silo_pieces(stages, cfg)
+    if egg_farm.is_egg_farm(stages[-1].recipe.name):
+        return egg_farm.farm_pieces(cfg)
     if careful(stages):
         return row_pieces(stages, cfg)
     if any(loop_items(s.recipe) for s in stages):

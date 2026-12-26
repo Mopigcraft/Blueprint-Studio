@@ -18,6 +18,7 @@ Serwer MCP pozwala agentowi (Claude Code, Claude Desktop i inne) zaplanować, za
 | `design_blueprint` | zaczyna szukanie, oddaje `job_id` |
 | `design_mall` | zaczyna projekt malla: wiele przedmiotów, po jednej maszynie na każdy, oddaje `job_id` |
 | `design_power_plant` | elektrownia na podane MW: parowa, słoneczna, jądrowa albo fuzyjna; od razu, bez szukania |
+| `design_first_base` | początek gry: kopalnia, laboratoria albo cały zestaw startowy; od razu, bez szukania |
 | `design_status` | postęp, najlepszy wynik, na końcu blueprint, lista materiałów i miejsca wejść |
 | `stop_design` | przerywa zadanie |
 | `check_blueprint` | co robi cudzy blueprint, ile na sekundę, co go ogranicza |
@@ -29,7 +30,7 @@ Każdy wynik mówi w polu `rate_source`, skąd jest tempo: `game` (prawdziwa gra
 ### Tylko to, co już masz (`plan_factory`, `design_blueprint`)
 | Pole | Co robi |
 |---|---|
-| `tech_stage` | etap gry: `early`, `green`, `blue`, `space`, `endgame`. Dobiera maszyny, taśmy, podajniki, słupy, moduły, beacony i premie z badań |
+| `tech_stage` | etap gry: `start` (sama Automatyzacja, bez rozdzielaczy i taśm podziemnych), `early`, `green`, `blue`, `space`, `endgame`. Dobiera maszyny, taśmy, podajniki, słupy, moduły, beacony i premie z badań |
 | `researched` | lista zbadanych technologii albo posiadanych przedmiotów. Dokładniejsza niż etap; gdy są oba pola, decyduje ta lista |
 | `beacon_strategy`, `allow_belt_weaving`, `allow_long_inserters` | jawne przełączniki: beacony, przeplatanie taśm, długie podajniki |
 
@@ -43,9 +44,15 @@ Każdy wynik mówi w polu `rate_source`, skąd jest tempo: `game` (prawdziwa gra
 - `add_roboports`, `add_lamps`: dokładane do gotowego układu, domyślnie wyłączone.
 
 ### Elektrownia (`design_power_plant`)
-- `kind` (`steam`, `solar`, `nuclear`, `fusion`) i `megawatts`. Opcjonalnie: `fuel` (parowa: `coal` albo `solid-fuel`), `belt` (parowa: taśma na paliwo; szybsza daje dłuższe bloki), `roboports` (słoneczna), `max_entities`.
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`) i `megawatts`. Słoneczna: `planet` (`nauvis`, `vulcanus`, `gleba`, `fulgora`) albo zamiast mocy `block` (1, 4 lub 9 roboportów w kwadratach 50×50). Opcjonalnie: `fuel` (parowa: `coal` albo `solid-fuel`), `belt` (parowa: taśma na paliwo; szybsza daje dłuższe bloki), `roboports` (słoneczna), `max_entities`.
 - `verify_in_game`: uruchamia elektrownię w Factorio pod pełnym obciążeniem i podaje zmierzone MW. Trwa do kilku minut.
 - Moc fuzyjnej jest już po odjęciu tego, co zużywa sama elektrownia.
+
+### Pierwsza baza (`design_first_base`)
+- `kind`: `mine` (kopalnia), `labs` (laboratoria), `kit` (cały zestaw: kopalnie, elektrownia parowa oraz blok z piecami, czerwoną nauką i laboratoriami). `per_sec`: ruda albo pakiety naukowe na sekundę.
+- Opcjonalnie: `ore`, `belt` (kopalnia), `patch_width` (ile pól rudy leży wzdłuż taśmy), `packs` (laboratoria, do 4 rodzajów), `research_sec` (czas kroku technologii, domyślnie 30), `exit`, `max_entities`.
+- Odpowiedź ma listę `pieces`. Każdy kawałek ma `blueprint`, `materials`, `ports`, a kopalnia także `ore_tiles_needed`. Taśmy między kawałkami kładzie się samemu, bo ruda, węgiel i woda leżą w różnych miejscach.
+- `verify_in_game`: 20 minut gry w Factorio. Zestaw działa wtedy w całości na własnej elektrowni.
 
 ### Liczba elementów, paczki i wolny teren (`design_status`)
 - `entities_total` to liczba elementów do postawienia. `materials` to lista zakupów bez modułów, a `modules` podaje moduły osobno. W `plan_factory` liczba elementów jest tylko szacunkiem (zakres w `entities_range`).
@@ -112,12 +119,12 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - Factorio 2.1 + Space Age is optional. Without it (or with `--no-game`) every rate comes from the simulator.
 
 ### Tools
-`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_power_plant` (a steam, solar, nuclear or fusion plant for the megawatts you ask; instant), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
+`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_power_plant` (a steam, solar, nuclear or fusion plant for the megawatts you ask; instant), `design_first_base` (a mine, laboratories or a whole starter kit; instant), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
 
 ### Only what you have (`plan_factory`, `design_blueprint`)
 | Field | What it does |
 |---|---|
-| `tech_stage` | stage of the game: `early`, `green`, `blue`, `space`, `endgame`. Picks machines, belts, inserters, poles, modules, beacons and research bonuses |
+| `tech_stage` | stage of the game: `start` (Automation only, no splitters or undergrounds), `early`, `green`, `blue`, `space`, `endgame`. Picks machines, belts, inserters, poles, modules, beacons and research bonuses |
 | `researched` | list of researched technologies or items you have. More exact than a stage; with both fields, this list decides |
 | `beacon_strategy`, `allow_belt_weaving`, `allow_long_inserters` | explicit switches: beacons, belt weaving, long-handed inserters |
 
@@ -131,9 +138,15 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - `add_roboports`, `add_lamps`: added to the finished layout, off by default.
 
 ### Power plant (`design_power_plant`)
-- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Optional: `fuel` (steam: `coal` or `solid-fuel`), `belt` (steam: the belt for fuel; a faster one makes longer blocks), `roboports` (solar), `max_entities`.
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Solar: `planet` (`nauvis`, `vulcanus`, `gleba`, `fulgora`), or `block` instead of megawatts (1, 4 or 9 roboports in squares of 50x50). Optional: `fuel` (steam: `coal` or `solid-fuel`), `belt` (steam: the belt for fuel; a faster one makes longer blocks), `roboports` (solar), `max_entities`.
 - `verify_in_game`: runs the plant in Factorio under full load and gives the measured MW. Takes up to a few minutes.
 - The power of a fusion plant is what is left after its own use.
+
+### First base (`design_first_base`)
+- `kind`: `mine`, `labs`, or `kit` (mines, a steam plant, and a block with furnaces, red science and laboratories). `per_sec`: ore or science packs per second.
+- Optional: `ore`, `belt` (mine), `patch_width` (tiles of ore along the belt), `packs` (labs, up to 4 kinds), `research_sec` (seconds per step of a technology, default 30), `exit`, `max_entities`.
+- The answer lists `pieces`. Each has `blueprint`, `materials` and `ports`, a mine also `ore_tiles_needed`. You lay the belts between the pieces yourself, because ore, coal and water lie in different places.
+- `verify_in_game`: 20 minutes of the game in Factorio. A kit then runs whole, on its own power plant.
 
 ### Entity count, pieces and free ground (`design_status`)
 - `entities_total` is the number of things to place. `materials` is the shopping list without modules, `modules` lists those apart. In `plan_factory` the count is only an estimate (range in `entities_range`).

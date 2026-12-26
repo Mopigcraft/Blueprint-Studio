@@ -13,7 +13,7 @@ from draftsman.entity import new_entity
 from draftsman.prototypes.pump import Pump
 from draftsman.signatures import Condition, Icon, ItemFilter, SignalID
 
-from bp_studio import __version__
+from bp_studio import __version__, aquilo, heat
 from bp_studio.catalog import ALL_POLES, BELTS, get_recipe, pole_reach
 from bp_studio.loops import self_feeding
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig, TileMode
@@ -101,6 +101,9 @@ def first_fill_note(v: BlueprintVariant) -> str:
     f = self_feeding(v)
     if not f:
         return ""
+    if f.get("farm"):
+        return (f"\nTo start: bioflux, water, power; then by hand 1 {f['item']} into each of the {f['total']} egg machines and {f['nutrients_each']} nutrients as fuel "
+                f"into each nutrient machine ({f['feeders']}). 15 minutes without any of the three and the eggs hatch.")
     if f.get("fluid"):
         return (f"\nThis block feeds itself: no {f['item']} comes in from outside. To start it, pour {f['each']} {f['item']} into every storage tank "
                 f"(or the pipes on it), once ({f['total']} in all). The pump lets out only what the loop has over; the first of it leaves after about {f['minutes']} minutes.")
@@ -127,8 +130,13 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)\n"
         f"Path: {variant.path_name} | Area: {variant.area} ({variant.tile_width}x{variant.tile_height})\n"
         f"Output: {output} | Power: {variant.power_mw:.2f} MW | Fill: {variant.packing_density*100:.1f}%"
+        + (aquilo.description(variant) if variant.heat_inputs else "")
         + shared_belts(variant) + first_fill_note(variant)
     )
+    if variant.planet == heat.AQUILO and variant.heat_inputs:
+        for x in range(variant.tile_width):  # nothing can be built on the ice itself
+            for y in range(variant.tile_height):
+                bp.tiles.append("concrete", position=(x, y))
     if description is not None:  # a block of a book: how it joins the others
         bp.label = variant.path_name
         bp.description = description
@@ -172,7 +180,7 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
                 kwargs["text"] = texts[id(e)]
                 kwargs["always_show_in_alt_mode"] = True
 
-        dent = GatedPump(e.name, **kwargs) if e.condition else new_entity(e.name, **kwargs)
+        dent = GatedPump(e.name, **kwargs) if e.condition and e.name == "pump" else new_entity(e.name, **kwargs)
         if e.filters:
             dent.use_filters = True
             dent.filters = [ItemFilter(index=i, name=name) for i, name in enumerate(e.filters)]
@@ -189,7 +197,12 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
                     # Modules are quality of the config everywhere (planner, scoring), whatever the machine is
                     dent.request_modules(mn, range(slot_idx, slot_idx + cnt), quality=config.quality.value)
                     slot_idx += cnt
-        if e.condition:
+        if e.hand:
+            dent.override_stack_size = e.hand
+        if e.condition and "wire" in e.condition:
+            dent.circuit_enabled = True
+            dent.circuit_condition = Condition(first_signal=SignalID(name="signal-everything", type="virtual"), comparator="<", constant=e.condition["below"])
+        elif e.condition:
             dent.circuit_enabled = True
             dent.circuit_condition = Condition(first_signal=SignalID(name=e.condition["fluid"], type="fluid"), comparator=">", constant=e.condition["above"])
         bp.entities.append(dent)
@@ -197,7 +210,10 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
     for a, b in pole_wires(placed):
         bp.add_power_connection(bp.entities[a], bp.entities[b])
     for i, e in enumerate(placed):
-        if e.condition:
+        if e.condition and "wire" in e.condition:
+            for dx, dy in e.condition["wire"]:
+                bp.add_circuit_connection("red", bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == (e.x + dx, e.y + dy))], bp.entities[i])
+        elif e.condition and "tank" in e.condition:
             tank = (e.x + e.condition["tank"][0], e.y + e.condition["tank"][1])
             bp.add_circuit_connection("red", bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == tank and t.name == "storage-tank")], bp.entities[i])
     return bp
