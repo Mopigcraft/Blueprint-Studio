@@ -1319,6 +1319,13 @@ I18N["pt-BR"] = {
   pw_worth_vulcanus: "O melhor lugar para energia solar: o sol é quatro vezes mais forte e a noite é curta. Vale a pena desde o primeiro pouso. O limite é o terreno plano entre os penhascos e a lava.",
   pw_worth_gleba: "Melhor não: metade do sol, então um bloco rende metade do que em Nauvis, e terreno plano e seco é escasso. Serve para as primeiras máquinas após o pouso; depois, queime restos estragados ou combustível de foguete em torres de aquecimento.",
   pw_worth_fulgora: "Só como extra: um quinto do sol, e as ilhas são pequenas. A energia comum lá vem dos raios, captados por para-raios ou coletores e guardados em muitos acumuladores. Por isso este campo tem tão poucos: eles só cobrem a noite dos painéis.",
+  scr_kind: "Sucata (Fulgora)",
+  scr_d: "Recicladores desmontam sucata. O que você escolher sai em uma esteira própria; todo o resto é destruído lá dentro.",
+  scr_rate: "Sucata por segundo",
+  scr_outputs: "O que sai em esteira própria",
+  scr_recycles: "Recicla",
+  scr_note: "Para Fulgora. Traga a sucata pela esteira à esquerda e ligue a energia do bloco por fora; seus para-raios o protegem. O minério de hólmio nunca é destruído: quando a esteira dele enche, o bloco para. Outra esteira cheia não para nada: isso também é destruído. Insersores de alto desempenho precisam do bônus de capacidade de insersor da ciência vermelha e verde.",
+  scr_checking: "O Factorio está rodando, 15 minutos de jogo…",
   dyn: {
     "Path A: Compact Shared Beacons": "Caminho A: Transmissores compartilhados compactos",
     "Path B: Max-Beacon Megabase": "Caminho B: Megabase com máximo de transmissores",

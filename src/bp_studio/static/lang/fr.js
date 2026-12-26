@@ -1319,6 +1319,13 @@ I18N["fr"] = {
   pw_row: "Plus longue rangée de chaudières",
   pw_row_what: "{n} côte à côte des deux côtés du convoyeur : {mw}. À pleine charge, la rangée brûle {burn}/s ({fuel}), le convoyeur apporte {belt}/s.",
   pw_row_most: "{n} côte à côte des deux côtés du convoyeur : {mw}. Le convoyeur ne peut pas alimenter une rangée plus longue : à pleine charge, elle brûle {burn}/s ({fuel}), le convoyeur apporte {belt}/s et il reste une petite marge.",
+  scr_kind: "Ferraille (Fulgora)",
+  scr_d: "Les recycleurs démontent la ferraille. Ce que vous choisissez sort sur son propre convoyeur ; tout le reste est détruit à l'intérieur.",
+  scr_rate: "Ferraille par seconde",
+  scr_outputs: "Ce qui sort sur son propre convoyeur",
+  scr_recycles: "Recycle",
+  scr_note: "Pour Fulgora. Amenez la ferraille par le convoyeur à gauche et alimentez le bloc de l'extérieur ; ses paratonnerres le protègent. Le minerai d'holmium n'est jamais détruit : quand son convoyeur est plein, le bloc s'arrête. Un autre convoyeur plein n'arrête rien : c'est aussi détruit. Les bras robotisés haute capacité ont besoin du bonus de capacité des bras des sciences rouge et verte.",
+  scr_checking: "Factorio le fait tourner, 15 minutes de jeu…",
   dyn: {
     "Path A: Compact Shared Beacons": "Voie A : Diffuseurs partagés compacts",
     "Path B: Max-Beacon Megabase": "Voie B : Mégabase max diffuseurs",

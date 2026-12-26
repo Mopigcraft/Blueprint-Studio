@@ -15,6 +15,8 @@ labs   Laboratories on both sides of one belt (up to two kinds of packs, one on 
 kit    Separate pieces, because ore, coal and water lie apart: the mines, the power plant, and one block with everything else.
        The block, from left to right: furnaces for iron above and for copper below one belt of coal; red science, where one
        machine for gears hands them straight to its neighbours; laboratories.
+
+scrap  The start on Fulgora: scrap recycled, the wanted things out, all the rest destroyed (`scrap.py`).
 """
 
 from __future__ import annotations
@@ -25,11 +27,12 @@ from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
+from bp_studio import scrap
 from bp_studio.catalog import BELTS
 from bp_studio.models import BlueprintVariant, Direction21, StudioConfig
 from bp_studio.power_plants import FUEL_MJ, SIZE, E, N, PowerPlant, S, W, _Ground, blueprint_of as plant_blueprint, build_plant
 
-BaseKind = Literal["mine", "labs", "kit"]
+BaseKind = Literal["mine", "labs", "kit", "scrap"]
 KINDS: tuple[BaseKind, ...] = get_args(BaseKind)
 Ore = Literal["iron-ore", "copper-ore", "coal", "stone"]
 ORES: tuple[Ore, ...] = get_args(Ore)
@@ -50,7 +53,7 @@ KW = {DRILL: 90.0, LAB: 60.0, MAKER: 77.5, ARM: 13.6, LONG: 18.4}
 FURNACE_KW = 90.0
 RESEARCH_SEC = 30.0  # most technologies of the first hours take this long
 
-LIMITS = {"mine": (0.5, 90.0), "labs": (0.05, 3.0), "kit": (0.1, 1.5)}
+LIMITS = {"mine": (0.5, 90.0), "labs": (0.05, 3.0), "kit": (0.1, 1.5), "scrap": scrap.LIMITS}
 
 
 class BaseError(ValueError):
@@ -69,10 +72,11 @@ class Block:
     power_mw: float
     notes: dict[str, Any] = field(default_factory=dict)
     key: str = ""  # what the page calls it
+    icon: str = RED  # the icon of its blueprint
 
     @property
     def config(self) -> StudioConfig:
-        return StudioConfig(target_recipe=RED, target_items_per_sec=1.0)
+        return StudioConfig(target_recipe=self.icon, target_items_per_sec=1.0)
 
     def summary(self) -> dict[str, Any]:
         v = self.variant
@@ -82,7 +86,7 @@ class Block:
 
 
 class BaseRequest(BaseModel):
-    """What the page and the assistants ask for. `per_sec`: ore of the mine, or packs of each kind that are used up."""
+    """What the page and the assistants ask for. `per_sec`: ore of the mine, or packs of each kind that are used up, or scrap."""
 
     kind: BaseKind = "kit"
     per_sec: float = 0.5
@@ -92,6 +96,7 @@ class BaseRequest(BaseModel):
     packs: list[str] = Field(default_factory=lambda: [RED], min_length=1, max_length=4)
     research_sec: float = Field(RESEARCH_SEC, ge=5, le=120)
     exit: Side = "east"
+    outputs: list[str] = Field(default_factory=lambda: [scrap.HOLMIUM], max_length=12)  # scrap: what leaves; holmium always does
 
     def build(self) -> list[Block]:
         low, high = LIMITS[self.kind]
@@ -101,7 +106,21 @@ class BaseRequest(BaseModel):
             return [_called("mine", mine(self.ore, self.per_sec, self.belt, self.patch_width, self.exit))]
         if self.kind == "labs":
             return [_called("labs", labs(self.per_sec, self.packs, self.research_sec, self.exit))]
+        if self.kind == "scrap":
+            try:
+                return [_called("scrap", scrap_block(self.per_sec, self.outputs))]
+            except scrap.ScrapError as exc:
+                raise BaseError(str(exc)) from exc
         return kit(self.per_sec, self.research_sec, self.patch_width)
+
+
+def scrap_block(per_sec: float, outputs: list[str]) -> Block:
+    p, v, ports = scrap.build(per_sec, outputs)
+    counts: dict[str, int] = {}
+    for e in v.entities:
+        counts[e.name] = counts.get(e.name, 0) + 1
+    makes = {name: round(per_sec * scrap.ODDS[name], 4) for name in p.outputs}
+    return Block("scrap recycling", v, counts, ports, makes, v.power_mw, {"outputs": p.outputs}, icon="iron-gear-wheel")
 
 
 def _called(key: str, b: Block) -> Block:
@@ -373,7 +392,11 @@ def blueprint_of(b: Block) -> str:
     v = b.variant
     lines = [f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)", f"{v.tile_width}x{v.tile_height} | {b.power_mw:.2g} MW"]
     lines += [f"In: {n.replace('-', ' ')} {a:.3g}/s" for n, a in v.raw_inputs_per_sec.items()]
-    lines += [f"{'Uses' if b.name != 'first base' and LAB in b.counts else 'Makes'}: {n.replace('-', ' ')} {a:.3g}/s" for n, a in b.makes.items()]
+    if "outputs" in b.notes:  # scrap: short, the game cuts a description after 500 bytes
+        lines.append("Fulgora. Power from outside; its rods guard it. Only a full holmium belt stops it. Bulk inserters: capacity bonus 2.")
+        lines.append("Out: " + ", ".join(n.replace("-", " ") for n in b.makes))
+    else:
+        lines += [f"{'Uses' if b.name != 'first base' and LAB in b.counts else 'Makes'}: {n.replace('-', ' ')} {a:.3g}/s" for n, a in b.makes.items()]
     if ore := b.notes.get("ore_needed"):
         lines.append(f"Needs ore under {ore[0]}x{ore[1]} tiles.")
     bp = to_draftsman_blueprint(v, b.config, "\n".join(lines))

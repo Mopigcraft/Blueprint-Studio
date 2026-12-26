@@ -1319,6 +1319,13 @@ I18N["es-ES"] = {
   pw_row: "Fila más larga de calderas",
   pw_row_what: "{n} seguidas a ambos lados de la cinta: {mw}. A plena carga quema {burn}/s ({fuel}), la cinta trae {belt}/s.",
   pw_row_most: "{n} seguidas a ambos lados de la cinta: {mw}. La cinta no puede alimentar una fila más larga: a plena carga quema {burn}/s ({fuel}), la cinta trae {belt}/s y queda un pequeño margen.",
+  scr_kind: "Chatarra (Fulgora)",
+  scr_d: "Los recicladores desmontan la chatarra. Lo que elijas sale por su propia cinta; todo lo demás se destruye dentro.",
+  scr_rate: "Chatarra por segundo",
+  scr_outputs: "Lo que sale por su propia cinta",
+  scr_recycles: "Recicla",
+  scr_note: "Para Fulgora. Trae la chatarra por la cinta de la izquierda y alimenta el bloque desde fuera; sus pararrayos lo protegen. La mena de holmio nunca se destruye: cuando su cinta se llena, el bloque se detiene. Otra cinta llena no detiene nada: eso también se destruye. Los insertadores por lotes necesitan la bonificación de capacidad de insertadores de la ciencia roja y verde.",
+  scr_checking: "Factorio lo ejecuta, 15 minutos de juego…",
   dyn: {
     "Path A: Compact Shared Beacons": "Ruta A: Faros compartidos compactos",
     "Path B: Max-Beacon Megabase": "Ruta B: Megabase con máximos faros",

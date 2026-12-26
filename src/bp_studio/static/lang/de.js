@@ -1319,6 +1319,13 @@ I18N["de"] = {
   pw_row: "Längste Reihe Heizkessel",
   pw_row_what: "{n} nebeneinander auf beiden Seiten des Fließbands: {mw}. Unter Volllast verbrennt die Reihe {burn}/s ({fuel}), das Fließband liefert {belt}/s.",
   pw_row_most: "{n} nebeneinander auf beiden Seiten des Fließbands: {mw}. Eine längere Reihe kann das Fließband nicht versorgen: Unter Volllast verbrennt sie {burn}/s ({fuel}), das Fließband liefert {belt}/s und es bleibt eine kleine Reserve.",
+  scr_kind: "Schrott (Fulgora)",
+  scr_d: "Recycler zerlegen Schrott. Was du auswählst, kommt auf einem eigenen Fließband heraus; der Rest wird im Inneren vernichtet.",
+  scr_rate: "Schrott pro Sekunde",
+  scr_outputs: "Was auf eigenem Fließband herauskommt",
+  scr_recycles: "Recycelt",
+  scr_note: "Für Fulgora. Führe Schrott über das Fließband links zu und versorge den Block von außen mit Strom; seine Blitzableiter schützen ihn. Holmiumerz wird nie vernichtet: Ist sein Fließband voll, stoppt der Block. Ein anderes volles Fließband hält nichts auf: Das wird ebenfalls vernichtet. Massengreifarme brauchen den Greifarm-Kapazitätsbonus aus roter und grüner Wissenschaft.",
+  scr_checking: "Factorio lässt es laufen, 15 Minuten Spielzeit…",
   dyn: {
     "Path A: Compact Shared Beacons": "Pfad A: Kompakte geteilte Effektverteiler",
     "Path B: Max-Beacon Megabase": "Pfad B: Max-Effektverteiler-Megabasis",

@@ -667,7 +667,12 @@ def api_base_verify(payload: dict[str, Any]) -> dict[str, Any]:
         _BASE_CHECK["stop"] = True  # only one test at a time
         check = _BASE_CHECK = {"stop": False}
     with watch("base"):
-        report = measure_bases([blocks], stop=lambda: check["stop"])
+        if payload.get("kind") == "scrap":
+            from bp_studio.scrap_test import measure_block
+
+            report = measure_block(blocks[0], stop=lambda: check["stop"])
+        else:
+            report = measure_bases([blocks], stop=lambda: check["stop"])
     if not report["ok"]:
         return {"ok": False, "error": report["error"]}
     return {"ok": True, "elapsed_sec": report["elapsed_sec"], **report["results"][0]}

@@ -20,7 +20,7 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import chunking, heat, mall, own, own_job, own_more, power_plants, simulator, smelting, start_base, tech_filter
+from bp_studio import chunking, heat, mall, own, own_job, own_more, power_plants, scrap, simulator, smelting, start_base, tech_filter
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.exporter import export_blueprint_string
@@ -573,8 +573,9 @@ class Studio:
             if not oracle_available():
                 raise ToolError("verify_in_game: Factorio is not installed here.")
             from bp_studio.base_test import measure_bases
+            from bp_studio.scrap_test import measure_block
 
-            report = measure_bases([blocks], stop=cancelled.is_set)
+            report = measure_block(blocks[0], stop=cancelled.is_set) if args["kind"] == "scrap" else measure_bases([blocks], stop=cancelled.is_set)
             if not report["ok"]:
                 raise ToolError(f"The game could not measure it: {report['error'][-300:]}")
             r = report["results"][0]
@@ -1057,11 +1058,12 @@ TOOLS = [
                    "max_entities": MAX_ENTITIES}, ("kind",)), True),
     _tool("design_first_base", "Design a mine, laboratories or a starter base",
           "The start of the game at once, without splitters or undergrounds (needs only Automation and electric drills). mine: electric drills on "
-          "both sides of a belt, for a wanted amount of ore per second. labs: as many laboratories as use up the wanted science packs. kit: a whole "
+          "both sides of a belt, for a wanted amount of ore per second. scrap: recycling of scrap on Fulgora, chosen things out on their own belts, the rest destroyed. labs: as many laboratories as use up the wanted science packs. kit: a whole "
           "first base in pieces with matching numbers (mines, steam plant, and one block with furnaces, red science and laboratories). "
           "Every piece has its blueprint, materials, size and where belts come in and go out; you choose the place and lay the belts between them.",
           _object({"kind": _s("string", "What to build.", enum=list(start_base.KINDS)),
-                   "per_sec": _s("number", "mine: ore per second; labs, kit: science packs of each kind per second. "
+                   "outputs": _s("array", "scrap only: what leaves on its own belt, holmium-ore always (default only that).", items={"type": "string", "enum": list(scrap.OUTPUTS)}, maxItems=12),
+                   "per_sec": _s("number", "scrap: scrap per second; mine: ore per second; labs, kit: science packs of each kind per second. "
                                  + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in start_base.LIMITS.items()) + ".", minimum=0.05, maximum=90),
                    "ore": _s("string", "mine only (default iron-ore).", enum=list(start_base.ORES)),
                    "belt": _s("string", "mine only (default transport-belt).", enum=list(get_args(start_base.MineBelt))),

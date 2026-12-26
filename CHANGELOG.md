@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.3]
+Scrap recycling on Fulgora.
+
+- New kind under "First base": say how much scrap a second (5 to 60) and choose what you want to keep. Each chosen thing leaves on its own belt, everything else is destroyed inside, and lightning rods are included.
+- A full belt does not stop it. The one exception is holmium ore, which is never destroyed: when its belt is full, the block waits.
+- Run on Fulgora in Factorio 2.1 with every belt left full in turn. It needs power from outside, bulk inserters with the capacity research of red and green science, and above 45 a second turbo belts.
+
 ## [1.5.2]
 A faster start in the browser, a better page on phones, and many fixes.
 

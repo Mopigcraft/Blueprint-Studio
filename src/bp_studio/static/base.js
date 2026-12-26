@@ -1,14 +1,17 @@
-// The first base: a mine, laboratories, or the whole starter kit in separate pieces. Everything at once, by rule, as with
+// The first base: a mine, laboratories, the whole starter kit in separate pieces, or scrap recycling on Fulgora. Everything at once, by rule, as with
 // the power plants; a kit shows one piece at a time and copies as one book.
 
-const BS_KINDS = ["kit", "mine", "labs"], BS_SIDES = ["east", "south", "west", "north"];
+const BS_KINDS = ["kit", "mine", "labs", "scrap"], BS_SIDES = ["east", "south", "west", "north"];
 const BS_ORES = ["iron-ore", "copper-ore", "coal", "stone"];
 const BS_PACKS = ["automation-science-pack", "logistic-science-pack", "military-science-pack", "chemical-science-pack"];
-const BS_SIZES = {kit: [.3, .5, 1], mine: [5, 7.5, 15], labs: [.5, 1, 2]};
-const BS_LIMITS = {kit: [.1, 1.5], mine: [.5, 90], labs: [.05, 3]};
+const BS_SIZES = {kit: [.3, .5, 1], mine: [5, 7.5, 15], labs: [.5, 1, 2], scrap: [10, 25, 60]};
+const BS_LIMITS = {kit: [.1, 1.5], mine: [.5, 90], labs: [.05, 3], scrap: [5, 60]};
+// What scrap gives (scrap.py); holmium ore always leaves
+const BS_SCRAP = ["holmium-ore", "iron-gear-wheel", "solid-fuel", "concrete", "ice", "steel-plate", "battery", "stone", "advanced-circuit",
+  "copper-cable", "processing-unit", "low-density-structure"];
 const BS_MORE = {width: [5, 400], sec: [5, 120]};
 const BASE = {built: null, check: null, busy: false, ask: 0, piece: 5,
-  gear: {kind: "kit", rate: {kit: .5, mine: 7.5, labs: .5}, ore: "iron-ore", belt: "transport-belt", width: 32, sec: 30, packs: [BS_PACKS[0]], exit: "east"}};
+  gear: {kind: "kit", rate: {kit: .5, mine: 7.5, labs: .5, scrap: 25}, outputs: [BS_SCRAP[0]], ore: "iron-ore", belt: "transport-belt", width: 32, sec: 30, packs: [BS_PACKS[0]], exit: "east"}};
 (() => {
   const kept = PREFS.base, g = BASE.gear;
   if (!kept || typeof kept !== "object") return;
@@ -16,6 +19,7 @@ const BASE = {built: null, check: null, busy: false, ask: 0, piece: 5,
   for (const k of BS_KINDS) if (kept.rate && kept.rate[k] >= BS_LIMITS[k][0] && kept.rate[k] <= BS_LIMITS[k][1]) g.rate[k] = Number(kept.rate[k]);
   for (const [k, [low, high]] of Object.entries(BS_MORE)) if (kept[k] >= low && kept[k] <= high) g[k] = Number(kept[k]);
   if (Array.isArray(kept.packs)) { const p = BS_PACKS.filter(n => kept.packs.includes(n)); if (p.length) g.packs = p; }
+  if (Array.isArray(kept.outputs)) g.outputs = BS_SCRAP.filter(n => n === BS_SCRAP[0] || kept.outputs.includes(n));
 })();
 const basePrefs = () => BASE.gear;
 const bsRate = x => `${fmtNum(x, 2)}/s`;
@@ -36,8 +40,8 @@ function baseFace() {
     const on = b.dataset.kind === g.kind;
     b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
   }
-  el("bsKindWhat").textContent = t(`bs_${g.kind}_d`);
-  el("bsRateName").textContent = t(g.kind === "mine" ? "bs_rate_ore" : "bs_rate_packs");
+  el("bsKindWhat").textContent = t(g.kind === "scrap" ? "scr_d" : `bs_${g.kind}_d`);
+  el("bsRateName").textContent = t(g.kind === "mine" ? "bs_rate_ore" : g.kind === "scrap" ? "scr_rate" : "bs_rate_packs");
   if (document.activeElement !== el("bsRate")) el("bsRate").value = g.rate[g.kind];
   el("bsRange").textContent = fill(t("bs_range"), {a: fmtNum(low, 2), b: fmtNum(high, 2)});
   el("bsSizes").replaceChildren(...BS_SIZES[g.kind].map(n => {
@@ -47,7 +51,7 @@ function baseFace() {
     b.onclick = () => { el("bsRate").value = n; baseWant(n); };
     return b;
   }));
-  for (const [id, kinds] of [["bsOreBox", ["mine"]], ["bsBeltBox", ["mine"]], ["bsWidthBox", ["mine", "kit"]], ["bsPacksBox", ["labs"]], ["bsSecBox", ["labs", "kit"]], ["bsExitBox", ["mine", "labs"]]])
+  for (const [id, kinds] of [["bsOreBox", ["mine"]], ["bsBeltBox", ["mine"]], ["bsWidthBox", ["mine", "kit"]], ["bsPacksBox", ["labs"]], ["bsSecBox", ["labs", "kit"]], ["bsExitBox", ["mine", "labs"]], ["bsOutBox", ["scrap"]]])
     el(id).classList.toggle("folded", !kinds.includes(g.kind));
   for (const id of ["bsOre", "bsBelt"]) for (const o of el(id).options) o.textContent = pwName(o.value);
   for (const o of el("bsExit").options) o.textContent = t(`bs_${o.value}`);
@@ -57,6 +61,10 @@ function baseFace() {
   for (const i of document.querySelectorAll("#bsPacks input")) {
     i.checked = g.packs.includes(i.value);
     i.disabled = i.checked && g.packs.length === 1;  // at least one kind stays
+    i.nextElementSibling.nextElementSibling.textContent = pwName(i.value);
+  }
+  for (const i of document.querySelectorAll("#bsOutputs input")) {
+    i.checked = g.outputs.includes(i.value);
     i.nextElementSibling.nextElementSibling.textContent = pwName(i.value);
   }
   el("bsVerify").classList.toggle("hidden", noGame());
@@ -72,8 +80,10 @@ function baseRender() {
   if (!b) return;
   const kit = b.pieces.length > 1, [name, plan] = Object.entries(b.pieces[b.pieces.length - 1].makes)[0];
   const real = c && c.ok ? c.rates[0].real : null;
+  const scrap = b.kind === "scrap";  // its number is what it recycles, not what it gives
+  const [what, want] = scrap ? ["scrap", BASE.gear.rate.scrap] : [name, plan];
   el("bsKpis").replaceChildren(
-    owLine(t(b.kind === "labs" ? "bs_uses" : "pw_gives"), `${bsRate(real ?? plan)}`, [b.kind === "labs" && BASE.gear.packs.length > 1 ? t("bs_each") : pwName(name), t(real === null ? "pw_planned" : "ow_by_game")].join(", ")),
+    owLine(t(scrap ? "scr_recycles" : b.kind === "labs" ? "bs_uses" : "pw_gives"), `${bsRate(real ?? want)}`, [b.kind === "labs" && BASE.gear.packs.length > 1 ? t("bs_each") : pwName(what), t(real === null ? "pw_planned" : "ow_by_game")].join(", ")),
     owLine(t("ow_size"), `${p.width}×${p.height}`, kit ? bsName(p) : ""),
     owLine(t("ow_power"), p.planned_mw ? `+${pwMw(p.planned_mw)}` : `${fmtNum(p.power_mw, 2)} MW`, kit ? bsName(p) : ""));
   el("bsCopy").textContent = t(kit ? "bs_copy_book" : "btn_copy_bp");
@@ -93,14 +103,14 @@ function baseRender() {
     el(id).replaceChildren(...rows);
     el(`${id}Box`).classList.toggle("folded", !rows.length);
   }
-  el("bsNote").textContent = p.ore_needed ? fill(t("bs_ore_note"), {a: p.ore_needed[0], b: p.ore_needed[1]}) + (p.to ? ` ${fill(t("bs_to"), {a: t(`bs_p_${p.to}`)})}` : "")
+  el("bsNote").textContent = scrap ? t("scr_note") : p.ore_needed ? fill(t("bs_ore_note"), {a: p.ore_needed[0], b: p.ore_needed[1]}) + (p.to ? ` ${fill(t("bs_to"), {a: t(`bs_p_${p.to}`)})}` : "")
     : p.first_coal ? fill(t("bs_power_note"), {n: p.first_coal}) : t(p.key === "labs" ? "bs_labs_note" : "bs_base_note");
   el("bsCounts").replaceChildren(...Object.entries(p.counts).sort((x, y) => y[1] - x[1]).map(([n, k]) => pwRow(n, pwName(n), fmtNum(k))));
-  el("bsSaid").textContent = !c ? "" : c.ok ? fill(t(c.passed ? "bs_ok" : "bs_low"), {a: bsRate(real), b: bsRate(plan)}) : `${t("ow_err")} ${c.error}`;
+  el("bsSaid").textContent = !c ? "" : c.ok ? fill(t(c.passed ? "bs_ok" : "bs_low"), {a: bsRate(real), b: bsRate(want)}) : `${t("ow_err")} ${c.error}`;
   el("bsSaid").classList.toggle("warn", !!c && !c.passed);
 }
 
-const bsAsk = () => { const g = BASE.gear; return {kind: g.kind, per_sec: g.rate[g.kind], ore: g.ore, belt: g.belt, patch_width: g.width, research_sec: g.sec, packs: g.packs, exit: g.exit}; };
+const bsAsk = () => { const g = BASE.gear; return {kind: g.kind, per_sec: g.rate[g.kind], ore: g.ore, belt: g.belt, patch_width: g.width, research_sec: g.sec, packs: g.packs, exit: g.exit, outputs: g.outputs}; };
 function bsSay(text, bad = false) { el("bsStatus").textContent = text; el("bsStatus").classList.toggle("bad", bad); }
 
 async function baseBuild() {
@@ -134,7 +144,7 @@ async function baseVerify() {
   baseFace(); baseRender();
   const bar = el("bsBar").firstElementChild;
   bar.style.width = "0"; el("bsBar").classList.add("on");
-  const still = gameClock("base", (text, share) => { bsSay(`${t("bs_checking")} ${text}`); bar.style.width = `${share * 100}%`; });
+  const still = gameClock("base", (text, share) => { bsSay(`${t(BASE.gear.kind === "scrap" ? "scr_checking" : "bs_checking")} ${text}`); bar.style.width = `${share * 100}%`; });
   let check;
   try { check = await mlPost("/api/base/verify", bsAsk()); } catch (e) { check = {ok: false, error: e.message}; }
   still();
@@ -164,6 +174,16 @@ for (const [id, key] of [["bsWidth", "width"], ["bsSec", "sec"]]) {
   el(id).onblur = () => { el(id).value = BASE.gear[key]; };
 }
 for (const [id, key] of [["bsOre", "ore"], ["bsBelt", "belt"], ["bsExit", "exit"]]) el(id).onchange = () => { BASE.gear[key] = el(id).value; baseSoon(); };
+el("bsOutputs").replaceChildren(...BS_SCRAP.map((n, k) => {
+  const label = document.createElement("label"), input = document.createElement("input");
+  label.className = "ow-check"; input.type = "checkbox"; input.value = n; input.disabled = k === 0;  // holmium always leaves
+  input.onchange = () => {
+    BASE.gear.outputs = BS_SCRAP.filter(x => x === n ? input.checked : BASE.gear.outputs.includes(x));
+    baseFace(); baseSoon();
+  };
+  label.append(input, makeIcon(n), document.createElement("span"));
+  return label;
+}));
 for (const i of document.querySelectorAll("#bsPacks input")) i.onchange = () => {
   BASE.gear.packs = BS_PACKS.filter(n => n === i.value ? i.checked : BASE.gear.packs.includes(n));
   baseFace(); baseSoon();
