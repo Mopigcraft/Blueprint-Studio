@@ -14,7 +14,20 @@
   "from_out": "von außen",
   "to_blocks": "→ {n}",
   "to_goal": "Ziel",
-  "away": "abführen"
+  "away": "abführen",
+  "page": "Aquilo, Seite {n}/{of}: {item}",
+  "heat": "Wärme {mw} MW: Wärmerohr mit mind. 200° ans linke Ende von Reihe {rows}.",
+  "in": "Rein:",
+  "out": "Raus:",
+  "from_page": "von Seite {n}",
+  "from_pump": "aus Pumpen",
+  "bring": "mitbringen, keine Seite",
+  "to_pages": "→ Seite {n}",
+  "spare": "abführen, sonst Stillstand",
+  "rest": "Rest abführen",
+  "lanes": "Ein Band, zwei Spuren: {things}",
+  "heat_book": "Aquilo, {n} Seiten vom Rohstoff bis {goal}. Die Seiten verbindest du selbst mit Bändern und Rohren. Wärme gesamt {mw} MW: mindestens {towers} Heizturm/-türme.",
+  "no_page": "Fertig mitbringen (keine Seite):"
  },
  "mall": {
   "made": "hier hergestellt",

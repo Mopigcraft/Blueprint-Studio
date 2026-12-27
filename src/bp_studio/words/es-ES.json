@@ -14,7 +14,20 @@
   "from_out": "desde fuera",
   "to_blocks": "→ {n}",
   "to_goal": "objetivo",
-  "away": "retirar"
+  "away": "retirar",
+  "page": "Aquilo, página {n}/{of}: {item}",
+  "heat": "Calor {mw} MW: tubería de calor de 200° o más al extremo izquierdo de la fila {rows}.",
+  "in": "Entra:",
+  "out": "Sale:",
+  "from_page": "de la página {n}",
+  "from_pump": "de bombas",
+  "bring": "tráelo, sin página",
+  "to_pages": "→ página {n}",
+  "spare": "retíralo o se para",
+  "rest": "retira el resto",
+  "lanes": "Una cinta, dos carriles: {things}",
+  "heat_book": "Aquilo, {n} páginas desde la materia prima hasta {goal}. Las páginas las unes tú con cintas y tuberías. Calor total {mw} MW: al menos {towers} torre(s) de calor.",
+  "no_page": "Tráelo hecho (sin página):"
  },
  "mall": {
   "made": "hecho aquí",

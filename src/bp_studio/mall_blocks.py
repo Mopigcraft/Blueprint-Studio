@@ -42,6 +42,7 @@ from bp_studio import words
 from bp_studio.catalog import BELTS, MACHINES, PIPE_TUNNEL_REACH, RECIPES
 from bp_studio.mall import (
     EAST,
+    MAX_CHAIN,
     NORTH,
     PRESETS,
     SOUTH,
@@ -262,7 +263,7 @@ def _crowded(west: Column | None, east: Column | None, o: Gap) -> bool:
     if gap_width(o) == 4 or west is None or east is None:
         return False
     w, e = west.rows[1], east.rows[1]
-    return w is not None and w.kind != "head" and e is not None and bool(e.asks)
+    return w is not None and w.kind != "head" and e is not None and bool(e.asks) and east.long_from_west is not e
 
 
 def solve_gaps(cols: list[Column], lanes: Lanes, open_end: bool = False, ends: bool = True) -> list[Gap] | None:
@@ -270,6 +271,10 @@ def solve_gaps(cols: list[Column], lanes: Lanes, open_end: bool = False, ends: b
     from belts, for the narrowest block (then the fewest branches). Gap j stands between columns j-1 and j; gap 0 and gap n
     are the ends of the block, used only when a column there needs a branch (`ends`). A chain of choices with a check per
     column: a small dynamic programme. `open_end`: the block may still grow, so the gap east of the last column is free."""
+    # A machine that takes from the chest west of it and also from a requester chest has that chest above or below it,
+    # so one of those two places of its column must stay empty (above only, when the lubricant pipe runs under it)
+    if any((u := c.long_from_west) is not None and u.asks and c.rows[0] is not None and (u.fluid or c.rows[2] is not None) for c in cols):
+        return None
     opts = _gap_options(lanes)
     n = len(cols)
     need = [frozenset().union(*(_residual(u, r, lanes) for r, u in enumerate(c.rows) if u is not None)) for c in cols]
@@ -309,7 +314,7 @@ def solve_gaps(cols: list[Column], lanes: Lanes, open_end: bool = False, ends: b
 
 
 def _clusters(units: list[Unit]) -> list[list[Unit]]:
-    """Machines that hand over through a chest, west (provider) first; at most three in a chain."""
+    """Machines that hand over through a chest, west (provider) first; at most `MAX_CHAIN` in a chain."""
     by = {u.key: u for u in units}
     seen: set[int] = set()
     out = []
@@ -324,14 +329,14 @@ def _clusters(units: list[Unit]) -> list[list[Unit]]:
             chain.append(by[chain[-1].east])
         for v in chain:
             seen.add(v.key)
-        while len(chain) > 3:  # too long: the rest takes its part from a requester chest
-            cut = chain[3]
-            item = RECIPES[chain[2].recipe].results[0][0]
+        while len(chain) > MAX_CHAIN:  # too long: the rest takes its part from a requester chest
+            last, cut = chain[MAX_CHAIN - 1], chain[MAX_CHAIN]
+            item = RECIPES[last.recipe].results[0][0]
             cut.asks = cut.asks | {item}
             cut.west = None
-            chain[2].east = None
-            out.append(chain[:3])
-            chain = chain[3:]
+            last.east = None
+            out.append(chain[:MAX_CHAIN])
+            chain = chain[MAX_CHAIN:]
         out.append(chain)
     return out
 
@@ -424,16 +429,11 @@ def _fill_blocks(clusters: list[list[Unit]], lanes: Lanes, per_block: int) -> li
                         break
         else:
             top_up()
-            # provider above (A) or below (C) the consumer in row B; a third one in row B of the next column
+            # provider above (A) or below (C) the consumer in row B; the next ones in row B of the columns east of it
             for top in (0, 2):
                 trial = Column()
                 trial.rows[top], trial.rows[1] = cl[0], cl[1]
-                extra = []
-                if len(cl) == 3:
-                    nxt = Column()
-                    nxt.rows[1] = cl[2]
-                    nxt.long_from_west = cl[2]
-                    extra = [nxt]
+                extra = [Column([None, v, None], long_from_west=v) for v in cl[2:]]
                 if len(cur) + 1 + len(extra) <= per_block and fits(cur + [trial] + extra, True):
                     cur += [trial] + extra
                     placed = True
@@ -500,11 +500,11 @@ def _head_blocks(heads: list[Unit], lanes: Lanes, req: MallRequest, per_block: i
 
 def _fluid_block(clusters: list[list[Unit]], lanes: Lanes) -> list[list[Column]]:
     """The last block: machines that take lubricant stand in row B (the pipe runs under row B), the machine whose chest they
-    take from above them in row A (the fast belt above the express belt), a third one of a chain in row B of the column west
-    of it. One block: the lubricant comes from its east edge, which is the east edge of the mall."""
+    take from west of them in row B, the first of a chain above its second in row A (the fast belt above the express belt).
+    One block: the lubricant comes from its east edge, which is the east edge of the mall."""
     if not clusters:
         return []
-    cols: list[Column] = []
+    single: list[Column] = []
     chains: list[list[Unit]] = []
     for cl in clusters:
         k = next(i for i, v in enumerate(cl) if v.fluid)
@@ -512,28 +512,37 @@ def _fluid_block(clusters: list[list[Unit]], lanes: Lanes) -> list[list[Column]]
             nxt = cl[k + 1]
             nxt.asks = nxt.asks | {RECIPES[cl[k].recipe].results[0][0]}
             nxt.west, cl[k].east = None, None
-            cols.append(Column([None, nxt, None]))
+            single.append(Column([None, nxt, None]))
             cl = cl[: k + 1]
         chains.append(cl)
+
+    def columns(cl: list[Unit], top: int | None) -> list[Column]:
+        """The first of a chain above (top 0) or below (2) its second; None: every machine alone in row B, each taking
+        from the chest west of it (wider, but each machine gets the branches of two gaps; 4.14.9)."""
+        if top is None:
+            return [Column([None, cl[0], None])] + [Column([None, u, None], long_from_west=u) for u in cl[1:]]
         if len(cl) == 1:
-            cols.append(Column([None, cl[0], None]))
-        elif len(cl) == 2:
-            cols.append(Column([cl[0], cl[1], None]))
-        else:
-            cols.append(Column([cl[0], cl[1], None]))
-            cols.append(Column([None, cl[2], None], long_from_west=cl[2]))
-    if solve_gaps(cols, lanes) is not None:
+            return [Column([None, cl[0], None])]
+        first = Column()
+        first.rows[top], first.rows[1] = cl[0], cl[1]
+        return [first] + [Column([None, v, None], long_from_west=v) for v in cl[2:]]
+
+    # The first of a chain stands above its second (row A), or below it (row C) where only row C reaches its parts and
+    # the second takes no lubricant (the pipe runs under row B), or beside it. Where parts come on belts of the bus rather
+    # than the inner ones, two machines of a column may need more belts than its two gaps bring. The narrowest one wins
+    ways = [[0, 2, None] if len(cl) > 1 and not cl[1].fluid else [0, None] if len(cl) > 1 else [0] for cl in chains]
+    found: list[tuple[int, int, list[Column]]] = []
+    for k, choice in enumerate(itertools.islice(itertools.product(*ways), 200)):
+        cols = single + [c for cl, top in zip(chains, choice) for c in columns(cl, top)]
+        width = block_width(cols, lanes)
+        if width is not None:
+            found.append((width, k, cols))
+    if not found:  # many chains: beyond the choices tried, all of them alone
+        cols = single + [c for cl in chains for c in columns(cl, None)]
+        if solve_gaps(cols, lanes) is None:
+            raise NoLayout("the machines on the lubricant pipe cannot get their parts")
         return [cols]
-    # When the parts come on belts of the bus rather than the inner ones, two machines of a column may need more belts
-    # than its two gaps bring: then every machine of a chain stands alone in row B, taking from the chest west of it
-    # (wider, but each machine gets both gaps; 4.14.9)
-    alone = [c for c in cols if not any(u in ch for ch in chains for u in c.rows if u is not None)]
-    for cl in chains:
-        alone.append(Column([None, cl[0], None]))
-        alone += [Column([None, u, None], long_from_west=u) for u in cl[1:]]
-    if solve_gaps(alone, lanes) is None:
-        raise NoLayout("the machines on the lubricant pipe cannot get their parts")
-    return [alone]
+    return [min(found)[2]]
 
 
 def _takes_from(u: Unit, row: int, item: str, lanes: Lanes) -> str | None:
@@ -856,7 +865,14 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
                 put(ins, xr, y0 + 1, WEST)
                 chest_at = (cx, y0 + 1)
                 col_chests[chest_at] = (req.chest, chest_extra(u))
-            if u.asks:
+            chained = r == 1 and col.long_from_west is u
+            if u.asks and chained:
+                # its west side takes from the neighbour's chest: the requester chest stands above or below it, on an inner
+                # belt that goes under it
+                top = col.rows[0] is None
+                put(ins, x0 + 1, y0 - 1 if top else y0 + 3, NORTH if top else SOUTH)
+                lane_chests[(x0 + 1, y0 - 2 if top else y0 + 4)] = ("requester-chest", requester(u))
+            elif u.asks:
                 if r == 1:
                     cx = west_slot(c)
                     put(ins, xl, y0 + 1, WEST)
@@ -868,7 +884,7 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
                 col_chests[(cx, y0 + 1)] = ("requester-chest", requester(u))
             if r == 1 and col.long_from_west is u and c > 0:
                 if (xl, y0 + 1) in blk.occ:
-                    raise NoLayout("chain and requester chest on one side")
+                    raise NoLayout("something stands where the chain takes from the chest west of it")
                 put(long_ins if gx[c] is not None and wd[c] == 4 else ins, xl, y0 + 1, WEST)
             blk.machines.append({"key": u.key, "takes": takes, "puts": [head_lane[0], x0 + 1] if head_lane else None, "recipe": u.recipe, "x": x0, "y": y0, "col": c, "row": r, "head": u.kind == "head",
                                  "helper": u.kind == "helper", "item": u.item, "capacity": u.capacity if u.kind == "product" else 0,

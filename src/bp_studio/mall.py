@@ -29,6 +29,7 @@ CHESTS = ("wooden-chest", "iron-chest", "steel-chest", "passive-provider-chest",
 LANES_PER_ITEM = 2  # lanes one item may take: on two belts or both lanes of one
 LANE_USE = 1.0  # plan lanes this full; fewer belts matter more than how fast chests fill
 MAX_HEADS = 4  # head machines for one made item
+MAX_CHAIN = 4  # blocks: machines that hand over one to the next, through their chests
 CIRCUITS = {"electronic-circuit", "advanced-circuit", "processing-unit"}  # they come on the bus from the player's factory
 
 # Ready lists to start from; a click adds the list to what is already chosen
@@ -344,7 +345,9 @@ def _units(req: MallRequest, src: dict[str, Source]) -> tuple[list[Unit], dict[s
         rate[units[-1].key] = _design_rate(p, req)
     # What comes from a chest: the chest of the machine west of it, a product of the list or a helper, as people do
     # (the assembler 1 maker next to the assembler 2 maker, cable into the lamp maker), else a requester chest.
-    # The west chest slot holds one chest, so a machine with two such items gets a requester chest for both
+    # A machine takes from one neighbour only. The next tier of a family takes the one before from its neighbour and
+    # whatever else it needs from a requester chest (blocks only); any other machine with two such items gets a
+    # requester chest for both
     # A product's chest feeds one machine: the next tier of the same family first (yellow belt -> fast belt -> express
     # belt, inserter -> fast -> bulk, assembler 1 -> 2 -> 3), so families stand together and no helper makes again
     # what the list makes anyway (4.14.7)
@@ -352,16 +355,39 @@ def _units(req: MallRequest, src: dict[str, Source]) -> tuple[list[Unit], dict[s
         return [n for n, _a, k in RECIPES[u.recipe].ingredients if k == "item" and src.get(n) not in ("belt", "made")]
 
     by_recipe = {v.recipe: v for v in units if v.kind == "product"}
-    # (the blocks only: the strip keeps its order, its columns are planned around it)
-    upgrades = [] if req.layout != "blocks" else [u for u in units if len(chest_of(u)) == 1 and _family(chest_of(u)[0]) == _family(u.recipe) and chest_of(u)[0] in by_recipe]
+
+    def tier_of(u: Unit) -> str | None:
+        """The tier below in the list that comes from a chest (assembler 2 for the assembler 3 maker). The blocks only:
+        the strip keeps its order, its columns are planned around it."""
+        if req.layout != "blocks":
+            return None
+        return next((n for n in chest_of(u) if n in by_recipe and _family(n) == _family(u.recipe)), None)
+
+    upgrades = [u for u in units if tier_of(u)]
     # a tier that leads on to the next one goes first (fast inserter before long inserter: bulk inserter follows it)
-    leads = {u.recipe for u in upgrades if any(chest_of(v) == [u.recipe] for v in upgrades)}
+    leads = {u.recipe for u in upgrades if any(tier_of(v) == u.recipe for v in upgrades)}
+
+    def reaches(u: Unit) -> int:
+        """Machines in the chain from u on: a block holds `MAX_CHAIN` side by side."""
+        n = 1
+        while u.east is not None:
+            u, n = units[u.east], n + 1
+        return n
+
     for u in sorted(units, key=lambda v: (v not in upgrades, v.recipe not in leads)):
         ings = [n for n, _a, k in RECIPES[u.recipe].ingredients if k == "item"]
         u.fluid = fluid_of(u.recipe)
         u.lanes = frozenset(n for n in ings if src.get(n) in ("belt", "made"))
         chest = [n for n in ings if n not in u.lanes]
+        below = tier_of(u)
+        if below is not None and by_recipe[below].east is None:
+            prov = by_recipe[below]
+            prov.east, u.west = u.key, prov.key
+            u.asks = frozenset(chest) - {below}
+            continue
         maker = _maker(chest[0], req.machine) if len(chest) == 1 else None
+        if req.layout == "blocks" and reaches(u) >= MAX_CHAIN:
+            maker = None  # a helper or provider here would cut the chain of tiers it already stands in
         prov = next((v for v in units if v.kind == "product" and v.recipe == maker and v.east is None and v.key != u.key), None)
         if prov is not None or maker is not None and all(src.get(m) in ("belt", "made") for m, _b, _k in RECIPES[maker].ingredients):
             if prov is None:
@@ -1917,8 +1943,26 @@ def table(req: MallRequest) -> list[dict[str, Any]]:
         if i not in req.sources and src[i] != suggested:  # moved to a belt because something made at the start needs it
             suggested, why = src[i], "needed_inside"
         rows.append({"item": i, "uses": count.get(i, 0), "suggested": suggested, "why": why, "source": src[i], "can_make": _maker(i, req.machine) is not None})
-    rows.sort(key=lambda r: (-r["uses"], r["item"]))
+    rows.sort(key=lambda r: _step(r["item"]))
     return rows
+
+
+PLATES = {"iron-plate", "copper-plate", "steel-plate", "stone-brick", "plastic-bar", "sulfur"}
+
+
+def _step(item: str) -> tuple[int, str, str, str]:
+    """Where an ingredient stands on the way from plates to machines: plates first, then what is made of them, then what is
+    made of that. Inside one step as in the menus of the game."""
+    from draftsman.data import items
+
+    def deep(name: str, above: frozenset[str] = frozenset()) -> int:
+        made = RECIPES.get(name)  # also what no mall makes (a processing unit): it still stands high
+        if made is None or name in above or name in PLATES:
+            return 0
+        return 1 + max((deep(n, above | {name}) for n, _a, k in made.ingredients if k == "item"), default=0)
+
+    raw = items.raw.get(item, {})
+    return deep(item), "" if raw.get("subgroup") == "raw-material" else raw.get("subgroup", ""), raw.get("order", ""), item
 
 
 # ---------------------------------------------------------------- the game

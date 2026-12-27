@@ -37,8 +37,9 @@
     interpolate-size: allow-keywords;  /* things open smoothly also to a height nobody knows beforehand */
   }
   * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  html { height: 100%; overflow: hidden; }  /* a field that gets the focus must not push the page under its own top bar */
   body {
-    margin: 0; height: 100vh; height: 100dvh; overflow: hidden; background: var(--ground); color: var(--text);
+    margin: 0; height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; position: relative; background: var(--ground); color: var(--text);
     font: var(--fs-m)/1.45 var(--font); font-variant-numeric: tabular-nums;
     /* Results on the left like the mall's result, the blueprint fills the rest */
     display: grid; grid-template: auto minmax(0, 1fr) auto / var(--rail-w) minmax(0, 1fr);
@@ -166,7 +167,7 @@
   #noResult span { color: var(--muted); }
   #noResult ul { margin: var(--s1) 0; padding-left: var(--s5); display: grid; gap: 2px; }
   #noResult pre { margin: var(--s2) 0 0; max-height: 220px; overflow: auto; font-size: var(--fs-xs); white-space: pre-wrap; color: var(--muted); }
-  .view { position: absolute; right: 12px; bottom: 12px; display: flex; gap: var(--s2); align-items: flex-end; }
+  .view { position: absolute; right: 12px; bottom: 12px; display: flex; gap: var(--s2); align-items: flex-end; transition: opacity var(--calm), visibility var(--calm); }
   .square { width: var(--ctl); padding: 0; font-size: var(--fs-l); }
   .layers { position: relative; }
   .layers summary { list-style: none; }
@@ -363,6 +364,7 @@
   .chart-legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: var(--s2) 0 var(--s1); padding: 0; color: var(--muted); font-size: var(--fs-xs); }
   .chart-legend li { display: flex; align-items: center; gap: var(--s2); }
   .lg-line { width: 18px; height: 0; border-top: 2.2px solid var(--ok); }
+  .lg-dot, .lg-line, .lg-test { flex: none; }
   .lg-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--chart); }
   .lg-dot.warn { background: var(--warn); }
   .lg-line { border-top-color: var(--chart); }
@@ -435,6 +437,7 @@
   .block-io .ico-sm { width: 14px; height: 14px; }
   .path-card strong .ico-sm { vertical-align: -3px; }
   .result-head .book-how { margin: var(--s1) 0; color: var(--muted); }
+  .result-head .book-sum { margin: var(--s1) 0; font-weight: 600; }
   #working .live { min-height: 1.4em; font-size: var(--fs-s); color: var(--text); }
   .foot .nums { color: var(--muted); white-space: nowrap; }
 
@@ -751,8 +754,10 @@
   .own-body { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); min-height: 0; animation: ml-in var(--calm) var(--soft); }
   .own .ml-side { grid-template-columns: minmax(0, 1fr); }
   html.calm .own-body { animation: none; }
+  :is(.own-body, .mall-body, .rail) { position: relative; }  /* what is hidden inside scrolls with it instead of making the page longer */
   .ow-right { position: relative; min-height: 420px; display: grid; }
   .ow-field { display: grid; gap: var(--s1); font-size: var(--fs-s); color: var(--muted); }
+  :is(.ow-field, .pw-use) small { font-size: var(--fs-xs); }
   .ow-field textarea { width: 100%; display: block; resize: vertical; min-height: 72px; font: var(--fs-xs)/1.4 var(--font-code); padding: var(--s2); }
   .ow-field select { min-height: var(--ctl); min-width: 0; width: 100%; }
   /* A column, not a grid: only here does the negative margin of a folded row take back its gap */
@@ -778,6 +783,8 @@
   /* A new plant is on its way: only when it takes longer than a blink */
   #powerView .ow-right { position: relative; }
   .pw-sum { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s4); padding: var(--s4); overflow: auto; background: var(--ground); opacity: 0; visibility: hidden; transition: opacity var(--calm), visibility var(--calm); }
+  #pwStageSlot .stage { transition: opacity var(--quick); }
+  #pwStageSlot.stale .stage { opacity: 0; pointer-events: none; }
   .pw-sum.on { opacity: 1; visibility: visible; }
   .pw-sum ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); width: min(420px, 100%); }
   .pw-sum li { display: grid; grid-template-columns: 40px auto 1fr; align-items: center; gap: var(--s3); }
@@ -1052,21 +1059,19 @@
     /* Results: the name, the cards side by side, then the buttons, none over another */
     .rail > * { flex: none; }
     .result-head { display: flex; flex-wrap: wrap; gap: 2px var(--s2); padding: var(--s1) var(--s3); }  /* name and goal on one line: room for the drawing */
-    .result-head > p, .result-head > .btn, .result-head > .book-how, .result-head > .repeat-note { flex: 1 0 100%; }
+    .result-head > p, .result-head > .btn, .result-head > .book-how, .result-head > .book-sum, .result-head > .repeat-note { flex: 1 0 100%; }
     .result-head .btn { margin-top: var(--s1); }
-    #pathCards { display: flex; flex: none; max-height: 190px; overflow: auto; overscroll-behavior: contain; }
+    /* the panel scrolls as one, up and down; the cards only sideways. The buttons stay in sight */
+    .rail { max-height: 43dvh; overscroll-behavior: contain; }
+    #pathCards { display: flex; flex: none; overflow: auto hidden; }
     #pathCards > .rail-empty { padding: var(--s2) var(--s3); }
     .path-card { flex: 0 0 auto; width: min(250px, 72vw); border-bottom: 0; border-right: 1px solid var(--line); padding: var(--s1) var(--s3); }
     .path-card strong { font-size: var(--fs-l); }
     .path-card.step { display: block; }
     .rail-title { flex: 0 0 auto; align-self: center; max-width: 110px; padding: var(--s1) var(--s3); }
-    .notes { max-height: 16dvh; overflow-y: auto; transition: max-height var(--calm) var(--soft); }
-    .notes:has(.open) { max-height: 30dvh; }
-    /* folded to two lines that fade out; a tap opens a note */
-    .notes .planet-note p { max-height: 3.4em; overflow: hidden; cursor: pointer; mask-image: linear-gradient(#000 2.4em, transparent 3.4em); transition: max-height var(--calm) var(--soft); }
-    .notes .planet-note.open p { max-height: 30em; mask-image: none; }
+    .notes { padding-bottom: var(--s2); }
     .split > .btn:first-child { white-space: normal; line-height: 1.15; font-size: var(--fs-s); }  /* "Copied, 1 KB" on two lines, not cut */
-    .rail-actions { display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s1) var(--s2); }
+    .rail-actions { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: var(--s2); padding: var(--s1) var(--s2); background: var(--panel); }
     .rail-actions > .btn { flex: 1 1 0; min-width: 0; padding: 0 var(--s2); }
     .rail-actions > .split { flex: 2.2 1 0; min-width: 170px; }
     /* over the whole page: the panel would cut it off */
@@ -1113,9 +1118,16 @@
 
 /* ---- Phones: what still stuck out at 412 px ---- */
   @media (max-width: 760px) {
-    #dlgChart { max-height: calc(100dvh - 72px); }  /* it stands 60 px above the bottom: taller, its Close left the screen */
-    #copyNoteText { max-height: none; mask-image: none; }  /* what to do with the copied text is read whole */
-    .layers { position: static; }  /* the list of Look hangs from the whole row of buttons, or its left side leaves the screen */
+    /* The mall, an own blueprint, a plant and a platform are one page with the drawing on top: one finger scrolls the page */
+    body.mode-mall #bpCanvas { touch-action: pan-y; }
+    .ow-check, .ow-ways select { min-height: 44px; }
+    :is(.om-btn, .q-btn) { min-width: 44px; }
+    .mall-page .bar-row > .grow { display: none; }
+    .mall-page .ml-search { flex: 1; }
+    #mlSearch { min-width: 0; }
+    .welcome-art { padding: var(--s3) 0 0; }
+    .welcome-act { position: sticky; bottom: calc(-1 * var(--s3)); margin: var(--s2) calc(-1 * var(--s3)) calc(-1 * var(--s3)); padding: var(--s2) var(--s3); background: var(--panel); border-top: 1px solid var(--line); }
+    .save-warn.link-note { top: var(--under-top, 68px); bottom: auto; }  /* below the bar, not over the buttons of the drawing */
     #saveFolder { overflow-wrap: anywhere; }  /* a long path must not make the window scroll sideways */
     .r-more { min-width: 44px; }
     .ml-name { white-space: normal; }  /* a long name on two lines, not cut */
@@ -1131,7 +1143,13 @@
     .brand { padding: 0; }
     .top { flex-wrap: nowrap; gap: var(--s2); padding: var(--s1) var(--s2); }
     .top .ask { order: 0; flex: 1 1 0; min-width: 0; }
-    .top .ask > .product { flex: 1 1 0; min-width: 0; max-width: none; }
+    .top .ask > .product { flex: 1 1 0; min-width: 104px; max-width: none; padding: 0 var(--s2); }
+    .top .product span { white-space: normal; text-align: left; line-height: 1.15; font-size: var(--fs-s); }
+    .top .seg { flex: none; }
+    .top .rate input { width: 46px; }
+    .top .rate .btn { min-width: 40px; padding: 0 var(--s1); }
+    :is(.top .seg .btn, .top .mode-btn) { padding: 0 var(--s2); }
+    .top .brand { display: none; }  /* its room goes to the name of the product; standing up the phone shows the version */
     .top .seg { order: 0; }
     #btnStart, #btnStop { order: 4; flex: none; min-width: 72px; }
     .rail { display: flex; max-height: none; min-height: 0; overflow-y: auto; border-top: 0; border-right: 1px solid var(--line); }
@@ -1154,13 +1172,33 @@
     .steps li:not(.now) { display: none; }
     .foot > .btn { flex: none; min-height: 32px; }
     .game-warn { padding-block: 2px; font-size: var(--fs-xs); }
-    dialog { max-height: calc(100dvh - 12px); }
+    dialog:not(#dlgChart) { max-height: calc(100dvh - 12px); }
   }
 
+  /* The list of Look over the whole window: above its button there is no room for seven lines */
+  @media (max-width: 760px), (max-height: 520px) {
+    .layers > div { position: fixed; right: 8px; bottom: 8px; max-height: calc(100dvh - 16px); overflow-y: auto; z-index: var(--z-sheet); }
+    #dlgChart { max-height: calc(100dvh - 72px); }  /* it stands 60 px above the bottom: taller, its Close left the screen */
+  }
+  /* A phone with its keyboard open: no room for a drawing, so its buttons do not lie on Start */
+  @media (max-height: 460px) and (max-width: 760px) {
+    .stage .view { opacity: 0; visibility: hidden; }
+    #catPills { flex-wrap: nowrap; overflow-x: auto; flex: none; }
+    #catPills > * { flex: none; }
+    #labOpen { display: none; }
+  }
+  @media (pointer: coarse) { .ml-src { touch-action: pan-y; } }  /* a finger does not paint, it scrolls */
+
   @media (max-height: 520px) and (pointer: coarse) {
+    .square, .btn.icon { width: 44px; }
+    .ml-preset, #dlgDetails .tab-btn, .foot > .btn, .ow-check { min-height: 44px; }
     .btn, select, input[type="text"], input[type="number"], .seg .btn, .menu button, .q-btn, .om-btn, .tab-btn, .site-pill, .cat-pill, .btn.ml-pick-btn, .tick, summary { min-height: 44px; }
     .split > .btn:nth-child(2) { width: 44px; }
   }
+
+/* A small phone lying down: the name of the product needs the room of the tips, which stay one turn away */
+  @media (max-height: 520px) and (min-width: 561px) and (max-width: 779px) and (orientation: landscape) { .top .tips-btn { display: none; } }
+  @media (max-height: 520px) and (min-width: 561px) and (max-width: 699px) and (orientation: landscape) { .top #btnShare { display: none; } }
 
 /* A finger has no wheel: its two settings are not offered */
   @media (pointer: coarse) { .field:has(> #rngWheel), .tick:has(#chkWheelFlip) { display: none; } }
@@ -1177,6 +1215,12 @@ html.calm .ws-bar i { transition: none; }
 .web-start.slim { place-items: end center; padding: var(--s2); background: none; backdrop-filter: none; pointer-events: none; }
 .web-start.slim .offline-box { width: min(460px, 100%); gap: var(--s1); padding: var(--s2) var(--s3); }
 .web-start.slim b { display: none; }
+body { transition: grid-template-columns var(--calm) var(--soft), padding-bottom var(--calm) var(--soft); }
+@media (max-width: 760px), (max-height: 520px) {  /* no room to spare: the page ends above the strip, two lines high */
+  body:has(.web-start.slim) { padding-bottom: 62px; }
+  .web-start.slim { padding: 4px; }
+  .web-start.slim .ws-note { display: none; }
+}
 body:has(.web-start.slim) .mode-box { margin-bottom: 110px; }  /* the last card can be scrolled above the strip */
 
 /* A link to the settings (share.js) and the window of a report (report.js) */

@@ -10,7 +10,7 @@ const LINK_PICKS = {
   preset: "selModulePreset", quality: "selQuality", belt: "selBelt", inserter: "selInserter", pole: "selPole",
   elec: "selMachElec", metal: "selMachMetal", chem: "selMachChem", asm: "selMachAsm", furnace: "selFurnace",
   tile: "selTile", layout: "selModules", planet: "selPlanetPreset", iron: "selIron", copper: "selCopper", water: "selWater",
-  oil: "selOil", plastic: "selPlastic", limit: "selLimit", patience: "selPatience",
+  oil: "selOil", plastic: "selPlastic", limit: "selLimit", patience: "selPatience", heat: "selHeating",
 };
 const LINK_TICKS = {weaving: "chkWeaving", panels: "chkSignposts", lamps: "chkLamps", roboports: "chkRoboports", long: "chkLong", book: "chkBook"};
 const LINK_LISTS = {speed: "products", outside: "items"};  // name -> which known names it may hold
@@ -212,11 +212,14 @@ function linkValues() {
   Object.assign(v, {planet: supply.planet_preset, iron: supply.iron_source, copper: supply.copper_source, water: supply.water_source,
     oil: supply.oil_source, plastic: supply.plastic_source, outside: supply.external_items});
   v.speed = speedChoices().filter(r => speedSet.has(r.name)).map(r => r.name);
+  if (v.heat === "auto") delete v.heat;  // as before: an older page does not know the word
   return v;
 }
 // The address of the program on a player's own computer opens for nobody else: such a link leads to the public page
 const PUBLIC_PAGE = "https://mopigcraft.github.io/Blueprint-Studio/";
 const linkPage = ({hostname, origin, pathname}) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname) ? PUBLIC_PAGE : origin + pathname;
+// The whole address with the settings on the screen: for the button of the link and for a report
+const linkAddress = () => `${linkPage(location)}#${linkText()}`;
 // What follows "#" for the mode on the screen
 function linkText() {
   const mode = mallPrefs().mode;
@@ -252,6 +255,7 @@ async function setFromValues(v) {
     const rec = catalog.recipes.find(r => r.name === v.product);
     setTargetBadge(rec.name, recName(rec));
   }
+  el("selHeating").value = "auto";  // a link that says nothing about it means this
   for (const [key, id] of Object.entries(LINK_PICKS)) if (key in v && el(id)) el(id).value = v[key];
   for (const [key, id] of Object.entries(LINK_TICKS)) if (key in v) el(id).checked = v[key];
   panelsTaken = false;
@@ -305,7 +309,7 @@ function showLinked(mode) {
 
 // Until the player keeps the link's settings (or presses Start), the settings file holds their own ones:
 // settings.js writes the settings through this
-const HELD = ["product", "rate", "planet", "sources", "outside", "gear", "speed", "tile", "modules", "panels", "weaving", "long_shapes", "patience", "limit", "book"];
+const HELD = ["product", "rate", "planet", "sources", "outside", "gear", "speed", "tile", "modules", "panels", "weaving", "long_shapes", "patience", "limit", "book", "heating"];
 let linkHeld = null;  // {mode, ask, line, mall, power, platform}: how it was before the links, only of what they changed
 function shareKept(now) {
   if (!linkHeld) return now;
@@ -323,6 +327,7 @@ function sayLink(text, actions = "") {
   el("linkUndo").hidden = el("linkKeep").hidden = actions !== "ask";
   el("linkField").hidden = actions !== "address";
   el("linkClose").hidden = actions === "ask";
+  note.style.setProperty("--under-top", `${Math.round(document.querySelector(".top").getBoundingClientRect().bottom) + 8}px`);  // on a phone it stands there
   note.classList.add("open");
   if (!actions) linkNoteTimer = setTimeout(closeLinkNote, 6000);
 }
@@ -402,9 +407,8 @@ el("linkClose").onclick = closeLinkNote;
 el("btnStart").addEventListener("click", () => { if (linkHeld?.line) keepLink(); });
 el("btnShare").onclick = async () => {
   await ready;
-  const text = linkText();
-  if (text.length > LINK_MOST) { sayLink(t("sh_too_big"), linkHeld ? "ask" : ""); return; }
-  const address = `${linkPage(location)}#${text}`;
+  if (linkText().length > LINK_MOST) { sayLink(t("sh_too_big"), linkHeld ? "ask" : ""); return; }
+  const address = linkAddress();
   try {
     await navigator.clipboard.writeText(address);
     sayLink(t("sh_copied"), linkHeld ? "ask" : "");

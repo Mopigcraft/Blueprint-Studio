@@ -101,8 +101,12 @@ const pwMakesFuel = () => { const g = POWER.gear; return g.kind === "steam" && g
 const pwShown = () => POWER.built && POWER.part === "factory" && POWER.built.factory || POWER.built;
 
 function powerStage(fit) {
-  if (POWER.built && document.body.classList.contains("mode-power")) lendStage("pwStageSlot", pwShown().view, fit);
+  if (POWER.built && POWER.built.kind !== "lightning" && document.body.classList.contains("mode-power")) { lendStage("pwStageSlot", pwShown().view, fit); POWER.drawn = POWER.built.kind; }
+  pwStale();
 }
+// The drawing of another kind goes away at once. Lightning is only a sum: it has no drawing of its own, and nothing must
+// flash behind the numbers when they fade
+function pwStale() { el("pwStageSlot").classList.toggle("stale", POWER.gear.kind === "lightning" || POWER.drawn !== POWER.gear.kind); }
 function lendStage(slot, view, fit) {
   const stage = document.querySelector("main.stage");
   if (!MALL_STAGE.home) MALL_STAGE.home = {parent: stage.parentElement, next: stage.nextElementSibling};
@@ -133,6 +137,7 @@ function powerFace() {
   el("pwAccBox").classList.toggle("folded", !storm);
   if (storm && document.activeElement !== el("pwAcc")) el("pwAcc").value = pwAccFor(g.mw.lightning);
   el("pwSum").classList.toggle("on", storm);
+  pwStale();
   el("pwRange").textContent = fill(t("pw_range"), {a: fmtNum(low, 1, 0), b: fmtNum(high)});
   el("pwSizes").replaceChildren(...(full ? PW_FULL : sun ? PW_PLANETS[g.planet][1] : PW_SIZES[g.kind]).map(n => {
     const b = document.createElement("button");
@@ -302,7 +307,8 @@ function powerRender() {
       ...(p.stock ? [owLine(t("pw_fac_stock"), fill(t("pw_minutes"), {n: fmtNum(p.stock_minutes, 0)}), `${fmtNum(p.stock)} × ${pwName("solid-fuel")}`)] : []));
   } else el("pwKpis").replaceChildren(
     owLine(t("pw_gives"), pwMw(c && c.ok ? c.real_mw : p.planned_mw), t(c && c.ok ? "ow_by_game" : "pw_planned")),
-    owLine(t("ow_size"), `${p.width}×${p.height}`, p.copies > 1 && p.kind !== "solar" ? fill(t("pw_parts_n"), {n: p.copies}) : ""));
+    owLine(t("ow_size"), `${p.width}×${p.height}`, p.copies > 1 && p.kind !== "solar" ? fill(t("pw_parts_n"), {n: p.copies}) : ""),
+    ...(p.kind === "fusion" ? [owLine(pwName("fluoroketone-cold"), fmtNum(p.first_start["fluoroketone-cold"]), t("pw_once"))] : []));
   if (p.surplus) el("pwKpis").append(
     ...(p.top_up ? [owLine(t("pw_burn_from"), pwMw(p.surplus_mw), t("pw_planned"))] : []),
     owLine(t("pw_burn_warm"), fill(t("pw_minutes"), {n: fmtNum(Math.ceil(p.warm_minutes))}), t("pw_burn_first")));

@@ -7,6 +7,12 @@ tests/test_aquilo.py::test_heated_rows_work_on_aquilo[fluoroketone-cooling-30.0]
 tests/test_aquilo.py::test_heated_rows_work_on_aquilo[lithium-1.0]
 tests/test_aquilo.py::test_heated_rows_work_on_aquilo[lithium-plate-1.0]
 tests/test_aquilo.py::test_on_aquilo_the_game_freezes_what_has_no_heat_and_passes_what_has
+tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[advanced-circuit-0.5]
+tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[electronic-circuit-2.0]
+tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[heavy-oil-cracking-30.0]
+tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[inserter-2.0]
+tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[processing-unit-0.3]
+tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[sulfur-4.0]
 tests/test_bus.py::test_the_bus_brings_everything_in_factorio
 tests/test_egg_farm.py::test_in_the_game_nothing_hatches[max_prod_speed_beacons-rates1-True]
 tests/test_egg_farm.py::test_in_the_game_nothing_hatches[none-rates0-False]
@@ -26,8 +32,10 @@ tests/test_loops.py::test_kovarex_in_the_game
 tests/test_mall.py::test_early_mall_works_in_the_game
 tests/test_mall_blocks.py::test_a_block_mall_works_in_the_game_and_the_estimate_holds
 tests/test_mall_blocks.py::test_an_ordinary_list_fills_every_chest_in_the_game
+tests/test_mall_blocks.py::test_every_tier_of_belts_and_inserters_is_made_in_the_game
 tests/test_mall_blocks.py::test_express_belts_are_made_in_the_game
 tests/test_mall_blocks.py::test_the_game_finds_logistic_chests_and_does_not_end_at_once
+tests/test_mall_blocks.py::test_tiers_hand_over_through_chests_in_the_game
 tests/test_mall_stations.py::test_a_station_of_every_fluid_fills_its_chest_in_the_game
 tests/test_own.py::test_a_machine_without_a_pipe_to_the_outside_gets_no_fluid_in_the_game
 tests/test_own.py::test_a_pump_and_a_storage_tank_in_the_game

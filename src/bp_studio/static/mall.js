@@ -375,9 +375,20 @@ function mlSuggest(open = true) {
   const on = open && mlHits.length > 0;
   box.classList.toggle("open", on);
   input.setAttribute("aria-expanded", String(on));
+  if (on) mlSuggestRoom();
   if (on) { input.setAttribute("aria-activedescendant", `mlHit${mlAt}`); box.children[mlAt].scrollIntoView({block: "nearest"}); }
   else input.removeAttribute("aria-activedescendant");
 }
+// The list ends above the foot. A keyboard on a phone leaves little room: then the field goes to the top of the page
+function mlSuggestRoom() {
+  const input = el("mlSearch"), box = el("mlSuggest");
+  if (!box.classList.contains("open")) return;
+  const foot = document.querySelector("#mallView .mall-foot").getBoundingClientRect().top;
+  const room = () => foot - input.getBoundingClientRect().bottom - 12;
+  if (room() < 180) input.scrollIntoView({block: "start"});
+  box.style.maxHeight = `${Math.round(Math.max(96, Math.min(340, room())))}px`;
+}
+window.addEventListener("resize", mlSuggestRoom);
 function mlAdd(name) {
   if (!MALL.products.some(p => p.recipe === name)) MALL.products.push({recipe: name, slots: mlSlots()});
   el("mlSearch").value = ""; mlAt = 0;
@@ -523,6 +534,7 @@ function mlPaintRow(row) {
 el("mlTable").addEventListener("pointerdown", e => {
   const b = e.target.closest(".om-btn");
   if (!b || b.disabled || e.button !== 0) return;
+  if (e.pointerType === "touch") return;  // a finger scrolls the page; its tap is a click
   e.preventDefault();
   ML_PAINT.src = b.dataset.src; ML_PAINT.rows.clear();
   const row = b.closest(".ml-row");
@@ -615,8 +627,8 @@ const mlSig = () => JSON.stringify({...mlRequest(), lang: undefined});
 async function mlBuild() {
   if (mlNoRobots()) await mlAuto(); else MALL.auto = {};
   const req = mlRequest(), sig = mlSig();
-  if (MALL.job && MALL.jobSig === sig) return;  // this very mall is being built
-  MALL.jobSig = sig;
+  if ((MALL.job || MALL.starting) && MALL.jobSig === sig) return;  // this very mall is being built, or about to be
+  MALL.jobSig = sig; MALL.starting = true;
   mlDropCheck();
   MALL.busy = true; MALL.check = null; MALL.built = null; MALL.failed = null;
   mlRender();
@@ -624,6 +636,7 @@ async function mlBuild() {
   try {
     id = (await mlPost("/api/mall/start", req)).id;
   } catch (e) { MALL.busy = false; MALL.failed = e.message; mlRender(); mlStatus(t("ml_err") + " " + e.message, true); return; }
+  finally { MALL.starting = false; }
   MALL.job = id;
   mlProgress(0);
   let have = -1, last = null, misses = 0;

@@ -12,7 +12,7 @@ Blueprint Studio designs compact blueprints for **Factorio 2.1 with Space Age** 
 |---|---|---|
 | Production lines and whole factories from ores or plates | Gleba: 21 recipes with things that spoil and agricultural science, not all of the planet | Other things that hatch (biolabs, productivity module 3) |
 | Rows of furnaces that stack one under another | Your own blueprint: reads 2029 of 3367 tried (60%) | Quality loops, space platforms that fly, trains |
-| Uranium: centrifuges, and Kovarex that feeds itself | Aquilo: heated layouts for six products, the last step only; the rest would freeze there | Cargo for rockets, silos in your own blueprint |
+| Uranium: centrifuges, and Kovarex that feeds itself | Aquilo: a book with a heated page for every step; you join the pages and bring the heat. No quantum processors yet | Cargo for rockets, silos in your own blueprint |
 | Rocket silo, from ready ingredients or from plates | Big rocket factories without beacons: the size varies a lot | |
 | Malls, also with things from other planets | | |
 | A space platform over Nauvis that makes space science | | |
@@ -69,10 +69,10 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 - **Gleba**: 21 recipes with things that spoil, among them bioflux and carbon fiber, and agricultural science that breeds its own eggs. Spoilage leaves on its own belt, and the factory comes back to its rate after a standstill.
 - **Power plants**: say how many megawatts you need and get a whole steam, solar, nuclear or fusion plant, nuclear and fusion as one block up to 20 GW. Heating towers also burn what Gleba has too much of, and full belts of solid fuel are made from light oil. Every kind was measured in Factorio under full load. For lightning on Fulgora there is a calculator of accumulators and rods. Solar fields fit Nauvis, Vulcanus, Gleba or Fulgora, also as square blocks with 1, 4 or 9 roboports.
 - **Space platform**: 45 or 75 space science a minute from asteroid chunks over Nauvis, with the list of things to send up and the number of rockets.
-- **Aquilo**: rows with heat pipes for cryogenic science, fluoroketone, lithium, lithium plates and rocket fuel, tested on the planet itself.
+- **Aquilo**: a blueprint book with a heated page for every step of a line. Each page says what it takes, what it gives and how much heat it needs; you join the pages and your own heat pipe. Single pages are tested on the planet itself.
 - **Oil and molten metal**: refineries with all three products, and foundries fed from pipes or from ore melted with calcite, on any planet.
-- **Lamps and roboports**: added to a finished layout when you switch them on; a layout with roboports is measured again.
-- **Knows the planets**: when a product cannot be made where your sources are, the page says so and offers sources that fit.
+- **Lamps and roboports**: added to a finished layout. Lamps are on from the start, roboports are a switch; a layout with roboports is measured again.
+- **Knows the planets**: when a product cannot be made where your sources are, the page says so and offers sources that fit. On Fulgora that is what recyclers make from scrap.
 - **Malls**: blocks that work on their own, one machine per product, chests with a slot limit, a bus of plates, and a time until every chest is full, measured in the game. Things made only on Vulcanus, Fulgora or Aquilo come on a page of their own for each planet.
 - **Saved layouts** with notes, settings and the log of the search, kept on your computer.
 - **Tests**: a fixed set of tasks (`benchmarks/suite/tasks.json`), each measured in the game with every version: area against the floor (the machines alone), rate measured against the plan, power. Run it with `python -m bp_studio.suite run`.

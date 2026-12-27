@@ -5,6 +5,7 @@ const SOURCES = ["selIron", "selCopper", "selWater", "selOil", "selPlastic"];
 const FIELDS = {
   modules: "selModules", panels: "chkSignposts", lamps: "chkLamps", roboports: "chkRoboports", weaving: "chkWeaving", long_shapes: "chkLong", auto_test: "chkAutoOracle", auto_save: "chkAutoSave", patience: "selPatience", limit: "selLimit", book: "chkBook",
   sound: "chkSound", notify: "chkNotify", tab_title: "chkTitle", ask_leave: "chkLeave", motion: "selMotion", wheel: "rngWheel", wheel_flip: "chkWheelFlip", auto_fit: "chkAutoFit", saves_sort: "selSaveSort", only_unlocked: "chkUnlocked", remember: "chkRemember",
+  heating: "selHeating",
 };
 const valueOf = id => el(id).type === "checkbox" ? el(id).checked : el(id).value;
 function pick(id, value) {

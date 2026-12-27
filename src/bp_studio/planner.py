@@ -61,6 +61,14 @@ PLANET_BASE_INPUTS: dict[str, set[str]] = {
     "vulcanus_molten_bus": {  # the raw planet, but molten metal comes in instead of lava
         "molten-iron", "molten-copper", "calcite", "coal", "tungsten-ore", "sulfuric-acid",
     },
+    # What recyclers make from scrap, sorted, and what comes out when some of it is recycled once more (gears -> iron plates,
+    # cable -> copper plates, concrete -> bricks, red circuits -> green ones and plastic). Fulgora has no ore, coal or crude
+    # oil; heavy oil is pumped from its sea, water is melted from the ice. Holmium plates are made from the ore
+    "fulgora_scrap_bus": {
+        "iron-gear-wheel", "solid-fuel", "concrete", "ice", "steel-plate", "battery", "stone", "advanced-circuit", "copper-cable",
+        "processing-unit", "low-density-structure", "holmium-ore",
+        "iron-plate", "copper-plate", "stone-brick", "electronic-circuit", "plastic-bar", "water", "heavy-oil",
+    },
     "nauvis_raw_ores": {
         "iron-ore", "copper-ore", "coal", "stone", "water", "petroleum-gas", "sulfuric-acid",
         "lubricant", "sulfur", "crude-oil",
@@ -97,9 +105,9 @@ PLANETS: dict[str, dict[str, float]] = {
 # resources, and the recipes). Everything else can be made where it is needed, or comes by rocket.
 ONLY_FROM: dict[str, str] = {"lava": "vulcanus", "ammoniacal-solution": "aquilo", "lithium-brine": "aquilo", "fluorine": "aquilo"}
 # Sources to offer instead of one that does not fit, the most usual first
-PRESETS_TO_OFFER = ("nauvis_main_bus", "vulcanus_molten_bus", "vulcanus_raw_planet")
+PRESETS_TO_OFFER = ("nauvis_main_bus", "vulcanus_molten_bus", "vulcanus_raw_planet", "fulgora_scrap_bus")
 # The planet a set of sources is named after. The main bus is also how plates and fluids are brought to another planet.
-HOME_OF = {"nauvis_main_bus": "nauvis", "nauvis_molten_bus": "nauvis", "nauvis_raw_ores": "nauvis", "vulcanus_raw_planet": "vulcanus", "vulcanus_molten_bus": "vulcanus"}
+HOME_OF = {"nauvis_main_bus": "nauvis", "nauvis_molten_bus": "nauvis", "nauvis_raw_ores": "nauvis", "vulcanus_raw_planet": "vulcanus", "vulcanus_molten_bus": "vulcanus", "fulgora_scrap_bus": "fulgora"}
 
 IRON_CASTINGS = {"iron-plate", "steel-plate", "iron-gear-wheel", "pipe"}
 COPPER_CASTINGS = {"copper-plate", "copper-cable"}
@@ -199,6 +207,8 @@ def _build_supply_rules(target_recipe: str, supply: SupplyChoices) -> tuple[set[
         overrides |= IRON_CASTINGS | COPPER_CASTINGS | FROM_LAVA | WATER_VULC | OIL_VULC
     elif supply.planet_preset == "nauvis_molten_bus":
         overrides |= IRON_CASTINGS | COPPER_CASTINGS
+    elif supply.planet_preset == "fulgora_scrap_bus":
+        overrides |= OIL_VULC - {"heavy-oil"}  # cracked from the heavy oil of the sea: there is no crude oil
 
     # Per-lineage overrides chosen interactively by user
     if supply.iron_source != "auto":

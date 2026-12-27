@@ -411,6 +411,26 @@ console.log(JSON.stringify([
         _has(lang, "wl_skip", "wl_replaces", "wl_replaced", "wl_undo")
 
 
+def test_a_report_has_the_address_of_the_settings() -> None:
+    # 1.5.6: report.js called a function that share.js no longer had, and the window never opened
+    assert "${linkAddress()}" in _read("report.js")
+    code = """
+const LINK = "https://example.org/", linkPage = () => LINK, linkText = () => "set=1&end=1", location = {};
+""" + re.search(r"^const linkAddress = .*$", _read("share.js"), re.M)[0] + "\nconsole.log(JSON.stringify(linkAddress()));"
+    assert _node(code) == "https://example.org/#set=1&end=1"
+
+
+def test_on_a_phone_a_finger_scrolls_and_no_window_leaves_the_screen() -> None:
+    css = _read("app.css")
+    assert re.search(r"body\.mode-mall #bpCanvas \{ touch-action: pan-y", css)
+    assert re.search(r"@media \(pointer: coarse\) \{ \.ml-src \{ touch-action: pan-y", css)
+    assert re.search(r'pointerType === "touch"\) return;', _read("mall.js"))  # a swipe must not paint the sources
+    low = css.split("@media (max-width: 760px), (max-height: 520px) {\n    .layers")[1].split("\n  }")[0]
+    assert "overflow-y: auto" in low and "#dlgChart { max-height: calc(100dvh - 72px)" in low
+    assert re.search(r"@media \(max-height: 460px\) and \(max-width: 760px\) \{\s*\.stage \.view \{ opacity: 0", css)
+    assert re.search(r"html \{ height: 100%; overflow: hidden", css)
+
+
 def test_a_phone_lying_down_and_a_small_tablet() -> None:
     css = _read("app.css")
     low = css.split("/* ---- Low windows:")[1]
@@ -419,7 +439,7 @@ def test_a_phone_lying_down_and_a_small_tablet() -> None:
     assert re.search(r"#copyMenu \{ position: fixed", low)
     phone = css.split("/* ---- Phones:")[1]
     assert re.search(r"\.split > \.btn:first-child \{[^}]*white-space: normal", phone)  # "Copied" is not cut
-    assert re.search(r"\.notes \.planet-note p \{[^}]*max-height", phone)  # notes fold
+    assert ".notes { max-height" not in phone and re.search(r"\.rail-actions \{ position: sticky", phone)  # notes are read whole: the panel scrolls, its buttons stay
     code = _part("results.js", "the room beside a drawing") + """
 console.log(JSON.stringify([414 < NARROW_PX, 528 < NARROW_PX]));
 """

@@ -14,7 +14,20 @@
   "from_out": "de l'extérieur",
   "to_blocks": "→ {n}",
   "to_goal": "objectif",
-  "away": "à évacuer"
+  "away": "à évacuer",
+  "page": "Aquilo, page {n}/{of} : {item}",
+  "heat": "Chaleur {mw} MW : caloduc à 200° ou plus au bout gauche de la rangée {rows}.",
+  "in": "Entrées :",
+  "out": "Sorties :",
+  "from_page": "de la page {n}",
+  "from_pump": "des pompes",
+  "bring": "à apporter, pas de page",
+  "to_pages": "→ page {n}",
+  "spare": "à évacuer, sinon arrêt",
+  "rest": "évacuer le reste",
+  "lanes": "Un tapis, deux voies : {things}",
+  "heat_book": "Aquilo, {n} pages des matières premières à {goal}. Vous reliez les pages avec tapis et tuyaux. Chaleur totale {mw} MW : au moins {towers} tour(s) de chauffage.",
+  "no_page": "À apporter tout prêt (pas de page) :"
  },
  "mall": {
   "made": "fabriqué ici",

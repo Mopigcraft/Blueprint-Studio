@@ -501,6 +501,8 @@ const IN_PIPES = new Set(["storage-tank", "pump"]);  // things among the pipes w
 function portBadges(ctx, v, cols, px) {
   ctx.font = PORT_FONT;
   const narrow = el("bpCanvas").clientWidth < NARROW_PX;
+  // The pipes of a mall say only the name of their fluid: on a phone its picture is enough, or the names cover the drawing
+  const nameOnly = r => narrow && r.e.icon_type === "fluid" && r.rate === null && !/\d/.test(r.text);
   const lines = (n, fluid) => `${n} ${plural(n, fluid ? "pipe_forms" : "belt_forms")}`;
   const groups = new Map();
   for (const e of v.entities) {
@@ -548,7 +550,7 @@ function portBadges(ctx, v, cols, px) {
       const icons = rows.length === 1 && rows[0].e.icons ? rows[0].e.icons : null;
       // "iron-plate|copper-plate": one belt with a thing of its own on each lane, both have to be brought
       const pair = !icons && g.item.includes("|") ? [...new Set(g.item.split("|").filter(Boolean))] : null;
-      const text = icons ? "" : rows.length > 1 ? `${fmtNum(sum, 1)}/s${narrow ? "" : `, ${lines(rows.length, rows[0].e.icon_type === "fluid")}`}` : narrow ? rows[0].text.split(" = ")[0] : rows[0].text;
+      const text = icons || rows.every(nameOnly) ? "" : rows.length > 1 ? `${fmtNum(sum, 1)}/s${narrow ? "" : `, ${lines(rows.length, rows[0].e.icon_type === "fluid")}`}` : narrow ? rows[0].text.split(" = ")[0] : rows[0].text;
       const sign = g.out ? 34 : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + (narrow ? 6 : 14) + 18 + (pair ? 20 * (pair.length - 1) : 0);
       badges.push({
         short: g.out && g.item === v.made?.item ? v.made.short : "",

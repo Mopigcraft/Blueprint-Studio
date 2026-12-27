@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from bp_studio.heat import towers
 from bp_studio.models import BlueprintVariant, StudioConfig
 from bp_studio.oracle import _detect_io_ports
 from bp_studio.sections import Section
@@ -30,6 +31,19 @@ TEXT = {
         "to_blocks": "→ {n}",
         "to_goal": "cel",
         "away": "wywieź",
+        "page": "Akwilo, strona {n}/{of}: {item}",
+        "heat": "Ciepło {mw} MW: rura cieplna min. 200° do lewego końca rzędu {rows}.",
+        "in": "Wejścia:",
+        "out": "Wyjścia:",
+        "from_page": "ze str. {n}",
+        "from_pump": "z pomp",
+        "bring": "przywieź, brak strony",
+        "to_pages": "→ str. {n}",
+        "spare": "odbierz, inaczej stanie",
+        "rest": "resztę odbierz",
+        "lanes": "Jedna taśma, dwa pasy: {things}",
+        "heat_book": "Akwilo, {n} stron od surowców do {goal}. Strony łączysz sam taśmami i rurami. Ciepło razem {mw} MW, wież grzewczych co najmniej: {towers}.",
+        "no_page": "Przywieź gotowe (brak strony):",
     },
     "en": {
         "book": "A factory of {n} blocks: {goal}. Build them in the order of their numbers; you lay the belts between them. Inputs and outputs: tile (x,y) from the top left corner.",
@@ -47,6 +61,19 @@ TEXT = {
         "to_blocks": "→ {n}",
         "to_goal": "goal",
         "away": "take away",
+        "page": "Aquilo, page {n}/{of}: {item}",
+        "heat": "Heat {mw} MW: a heat pipe of 200°+ to the left end of row {rows}.",
+        "in": "In:",
+        "out": "Out:",
+        "from_page": "from page {n}",
+        "from_pump": "from pumps",
+        "bring": "bring it, no page",
+        "to_pages": "→ page {n}",
+        "spare": "take away or it stops",
+        "rest": "take away the rest",
+        "lanes": "One belt, two lanes: {things}",
+        "heat_book": "Aquilo, {n} pages from raw things to {goal}. You join the pages with belts and pipes. Heat in all {mw} MW: at least {towers} heating tower(s).",
+        "no_page": "Bring ready (no page):",
     },
 }
 TEXT = words.section("book", TEXT)
@@ -139,9 +166,47 @@ def block_label(b: dict[str, Any]) -> str:
     return f"{b['number']}. {_icon(b['item'], b.get('kind', 'item'))} ×{b['copies']} {b['width']}x{b['height']}"
 
 
+# Fluids that Aquilo gives at a pump
+PUMPED = frozenset({"ammoniacal-solution", "lithium-brine", "fluorine", "ammonia", "crude-oil"})
+
+
+def _page_text(b: dict[str, Any], count: int, t: dict[str, str], lang: str) -> str:
+    """A heated page for Aquilo (`aquilo_book`): the step, the heat, what comes in from which page, what leaves."""
+    size = f"{b['copies']}× {b['width']}x{b['height']}" if b["copies"] > 1 else f"{b['width']}x{b['height']}"
+    head = [
+        t["page"].format(n=b["number"], of=count, item=f"{_icon(b['item'], b.get('kind', 'item'))} {size}"),
+        t["heat"].format(mw=_num(b["heat_mw"], lang), rows=", ".join(map(str, b["heat_rows"]))),
+    ]
+    rows: list[tuple[str, str]] = [(t["in"], "")]
+    lanes: dict[tuple, list[str]] = {}
+    for x in b["needs"]:
+        if x.get("missing"):
+            where = t["bring"]
+        elif x["from"]:
+            where = t["from_page"].format(n=x["from"])
+        else:
+            where = t["from_pump"] if x["name"] in PUMPED else t["from_out"]
+        rows.append((f"{_icon(x['name'], x['kind'])} {_num(x['need'], lang)}/s {where}", _tile(x)))
+        if x["kind"] == "item" and x["tiles"]:
+            lanes.setdefault(tuple(x["tiles"][0]), []).append(_icon(x["name"], x["kind"]))
+    rows.append((t["out"], ""))
+    for g in b["gives"]:
+        if g["to"]:
+            where = t["to_pages"].format(n=", ".join(map(str, g["to"])))
+            if g.get("rest"):  # more than those pages take: a pipe or a belt that backs up stops this page
+                where += f" ({t['rest']})"
+        else:
+            where = t["to_goal"] if b["last"] and g["name"] == b["item"] else t["spare"]
+        rows.append((f"{_icon(g['name'], g['kind'])} {_num(g['per_copy'] * b['copies'], lang)}/s {where}", _tile(g)))
+    shared = [t["lanes"].format(things=" ".join(names)) for names in lanes.values() if len(names) > 1]
+    return _fit(head + [a + tile for a, tile in rows] + shared, head + [a for a, _ in rows] + shared)
+
+
 def block_text(b: dict[str, Any], count: int, lang: str = "en") -> str:
     """The description of one block in the game: icons instead of names, so that it fits the limit of the game."""
     t = TEXT.get(lang, TEXT["en"])
+    if "heat_mw" in b:
+        return _page_text(b, count, t, lang)
     w, h = b["width"], b["height"]
     size = t["copies"].format(k=b["copies"], w=w, h=h) if b["copies"] > 1 else t["copy"].format(w=w, h=h)
     head = [
@@ -166,16 +231,24 @@ def book_text(blocks: list[dict[str, Any]], cfg: StudioConfig, lang: str = "en")
     """The description of the whole book: what it makes, the order, and everything that comes from outside."""
     t = TEXT.get(lang, TEXT["en"])
     goal = f"{_icon(blocks[-1]['item'], blocks[-1].get('kind', 'item'))} {_num(cfg.target_items_per_sec, lang)}/s" if blocks else ""
-    lines = [t["book"].format(n=len(blocks), goal=goal)]
+    heated = bool(blocks) and "heat_mw" in blocks[-1]
+    if heated:
+        mw = sum(b["heat_mw"] for b in blocks)
+        lines = [t["heat_book"].format(n=len(blocks), goal=goal, mw=_num(mw, lang), towers=towers(mw))]
+    else:
+        lines = [t["book"].format(n=len(blocks), goal=goal)]
     outside: dict[str, float] = {}
+    missing: dict[str, float] = {}
     for b in blocks:
         for x in b["needs"]:
             if not x["from"]:
+                into = missing if x.get("missing") else outside
                 key = _icon(x["name"], x["kind"])
-                outside[key] = outside.get(key, 0.0) + x.get("need", x["per_copy"] * b["copies"])
-    if outside:
-        lines.append(t["outside"])
-        lines += [f"{k} {_num(v, lang)}/s" for k, v in outside.items()]
+                into[key] = into.get(key, 0.0) + x.get("need", x["per_copy"] * b["copies"])
+    for head, things in ((t["no_page"] if heated else "", missing), (t["outside"], outside)):
+        if things:
+            lines.append(head)
+            lines += [f"{k} {_num(v, lang)}/s" for k, v in things.items()]
     return _fit(lines, lines)
 
 
@@ -187,7 +260,7 @@ def bundle(sim: Any, lang: str = "en") -> dict[str, Any]:
     blocks = list(sim.book or [])
     variants = list(sim.variants)
     own = [(sim.block_cfgs.get(v.variant_id, c), block_text(b, len(blocks), lang)) for v, b in zip(variants, blocks)]
-    label = f"{c.target_recipe} {c.target_items_per_sec:g}/s, {len(blocks)} blocks"
+    label = f"{c.target_recipe} {c.target_items_per_sec:g}/s, {len(blocks)} {'pages' if blocks and 'heat_mw' in blocks[0] else 'blocks'}"
     return {
         "blocks": blocks,
         "string": export_book_string(variants, c, label, book_text(blocks, c, lang), own),

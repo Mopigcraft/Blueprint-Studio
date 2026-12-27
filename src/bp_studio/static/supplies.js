@@ -472,6 +472,7 @@ function buildStudioConfig() {
     add_io_signposts: el("chkSignposts").checked,
     add_lamps: el("chkLamps").checked,
     add_roboports: el("chkRoboports").checked,
+    aquilo_heating: el("selHeating").value,
     time_limit_sec: 120.0, cpu_workers: parseInt(el("rngWorkers").value, 10),
   };
 }

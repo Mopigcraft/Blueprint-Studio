@@ -203,6 +203,7 @@ class ContinuousSimJob:
         self.phase: str = "Initializing continuous 2D VLSI engine..."
         self.error: str = ""
         self.stop_requested = False
+        self.no_heating = ""  # heating was wanted and there are no heated rows for the order: why (`aquilo.why_not`)
         self.started_at = time.perf_counter()
         self.modules_from = self.started_at  # the time limit of the modules counts from here: parts may have used it up
         self.elapsed_sec = 0.0

@@ -338,7 +338,7 @@ async function pollSimulation() {
     }
     const short = top ? shortOf(data, top) : "";
     const result = top ? ` ${t("sim_done_best")} ${fieldsOf(top.area)}, ${short === "none" ? t("seal_none") : `${perSec(rateOf(data, top))}${short ? ` (${fill(t("best_slow"), {g: fmtNum(goalOf(data, top), 2)})})` : ""}`}.` : "";
-    const blocks = data.book ? ` ${fill(t("bk_done"), {n: data.book.length})}` : "";
+    const blocks = data.book ? ` ${fill(t(heatedBook(data) ? "aq_done" : "bk_done"), {n: data.book.length})}` : "";
     if (data.status === "stopped") tabTitle(); else searchOver(`${t("title_ready")}${blocks ? `:${blocks}` : top ? `: ${fieldsOf(top.area)}` : ""}`);
     setStatus(`${t(data.status === "stopped" ? "sim_done_stop" : "sim_done_conv")} ${fmtNum(data.elapsed_sec)} s.${blocks || result}`);
   } catch (err) {

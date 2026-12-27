@@ -14,7 +14,20 @@
   "from_out": "来自外部",
   "to_blocks": "→ {n}",
   "to_goal": "目标",
-  "away": "运走"
+  "away": "运走",
+  "page": "玄冥星 第{n}/{of}页: {item}",
+  "heat": "热量 {mw} MW：将200°以上的导热管接到第{rows}排左端。",
+  "in": "输入：",
+  "out": "输出：",
+  "from_page": "来自第{n}页",
+  "from_pump": "来自泵",
+  "bring": "需自带（无页面）",
+  "to_pages": "→第{n}页",
+  "spare": "需运走，否则停机",
+  "rest": "余量需运走",
+  "lanes": "一条传送带两条车道：{things}",
+  "heat_book": "玄冥星，从原料到{goal}共{n}页。页面之间由你用传送带和管道连接。总热量 {mw} MW：至少{towers}座加热塔。",
+  "no_page": "需自带成品（无页面）："
  },
  "mall": {
   "made": "本地生产",

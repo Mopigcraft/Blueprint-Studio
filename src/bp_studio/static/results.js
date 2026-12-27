@@ -1,6 +1,8 @@
 // The results: cards, details and the measure in Factorio; then moving over the drawing with the view and the keys.
+// A book of heated pages for Aquilo, one for every step of a line (`aquilo_book.py`); its pages carry their heat
+const heatedBook = sim => !!(sim && sim.book && sim.book[0].heat_mw != null);
 // What a block of a book takes and gives, with the blocks it is joined to
-function blockLines(b) {
+function blockLines(b, heated) {
   const box = document.createElement("div"), takes = document.createElement("small"), gives = document.createElement("small");
   box.className = "block-io";
   const list = (row, label, items, where) => {
@@ -8,11 +10,13 @@ function blockLines(b) {
     items.forEach((x, i) => {
       if (i) row.append(", ");
       const rate = x.need ?? (x.name === b.item ? b.total : x.per_copy * b.copies);
-      row.append(makeIcon(x.name), ` ${fmtNum(rate, 1)}/s ${where(x)}`);
+      row.append(makeIcon(x.name), ` ${fmtNum(rate, rate < .1 ? 3 : 1, 1)}/s ${where(x)}`);
     });
   };
-  list(takes, "bk_in", b.needs, x => x.from ? fill(t("bk_from"), {n: x.from}) : t("bk_out"));
-  list(gives, "bk_gives", b.gives, x => x.to.length ? fill(t("bk_to"), {n: x.to.join(", ")}) : b.last && x.name === b.item ? t("bk_goal") : t("bk_away"));
+  const outside = x => heated && x.missing ? t("aq_bring") : heated && PUMPED.includes(x.name) ? t("aq_pumps") : t("bk_out");
+  list(takes, "bk_in", b.needs, x => x.from ? fill(t(heated ? "aq_from" : "bk_from"), {n: x.from}) : outside(x));
+  list(gives, "bk_gives", b.gives, x => x.to.length ? fill(t(heated ? "aq_to" : "bk_to"), {n: x.to.join(", ")}) + (x.rest ? ` (${t("aq_rest")})` : "")
+    : b.last && x.name === b.item ? t("bk_goal") : t(heated ? "aq_spare" : "bk_away"));
   box.append(takes, gives);
   return box;
 }
@@ -28,16 +32,36 @@ function repeatNote(r) {
 // A book of blocks: how to use it, and the whole book with its instructions in one copy
 function bookNote(sim) {
   if (!sim.book) return [];
+  if (heatedBook(sim)) return lineNote(sim.book);
   const how = document.createElement("p"), copy = document.createElement("button");
   how.className = "book-how"; how.textContent = fill(t("bk_how"), {n: sim.book.length});
   copy.type = "button"; copy.className = "btn soft"; copy.textContent = t("bk_copy");
   copy.onclick = () => copyText(copy, bookString, noteCopy);
   return [how, copy];
 }
+// The whole line at a glance: the pages, the room and the heat they take, and what has no page
+function lineNote(book) {
+  const line = (cls, text) => { const p = document.createElement("p"); p.className = cls; p.textContent = text; return p; };
+  const tiles = book.reduce((n, b) => n + b.width * b.height * b.copies, 0), mw = book.reduce((n, b) => n + b.heat_mw, 0);
+  const missing = [...new Set(book.flatMap(b => b.needs.filter(x => x.missing).map(x => x.name)))];
+  return [line("book-how", fill(t("aq_how"), {n: book.length})),
+    line("book-sum", fill(t("aq_all"), {tiles: fmtNum(tiles), mw: fmtNum(mw, 1), towers: Math.ceil(mw / 40 - 1e-9)})),
+    ...(missing.length ? [line("book-how book-missing", fill(t("aq_missing"), {things: missing.map(itemName).join(", ")}))] : [])];
+}
+// A heated book is copied whole; the page that is shown can still be copied alone, from the menu
+function labelCopy(heated) {
+  const btn = el("btnCopyBp"), words = t(heated ? "aq_copy_book" : "btn_copy_bp");
+  if (btn.usual === undefined) btn.textContent = words; else btn.usual = words;
+  const one = el("copyMenu").querySelector('[data-copy="string"]');
+  one.querySelector("span").textContent = t(heated ? "aq_copy_page" : "cp_string");
+  one.querySelector("small").textContent = t(heated ? "aq_copy_page_d" : "cp_string_d");
+  el("copyMenu").querySelector('[data-copy="book"]').classList.toggle("hidden", heated);
+}
 function renderResultHead() {
   const box = el("resultHead"), sim = shownSim();
   const shown = !!(sim && sim.target_recipe && sim.variants && sim.variants.length);
   box.classList.toggle("hidden", !shown);
+  labelCopy(shown && heatedBook(sim));
   if (!shown) return;
   const rec = catalog && catalog.recipes.find(r => r.name === sim.target_recipe);
   const name = document.createElement("b"); name.textContent = rec ? recName(rec) : sim.target_recipe;
@@ -213,8 +237,8 @@ function renderActiveSim(autoFit = true) {
       sub.textContent = `${block.copies > 1 ? `${block.copies}× ` : ""}${v.tile_width}×${v.tile_height}, ${perSec(m ? m.rate * block.copies : block.total)} ${t("bk_total")}`;
     }
     c.append(head, sub);
-    if (block) c.append(blockLines(block));
-    if (v.algorithm) c.append(algoLabel(v.algorithm));
+    if (block) c.append(blockLines(block, heatedBook(rd)));
+    if (v.algorithm && !v.heat_inputs?.length) c.append(algoLabel(v.algorithm));  // heated rows are made by rule, by no search
     const real = oById[v.variant_id] ? oById[v.variant_id].real_items_per_sec : v.real_items_per_sec;
     // What the real game measured stands out; a rate the program only worked out does not look the same
     const seal = document.createElement("span"), worked = real == null ? v.simulated_items_per_sec : null;
@@ -284,8 +308,12 @@ function renderActiveSim(autoFit = true) {
   const product = (rd.book || []).find(b => b.variant_id === av.variant_id)?.item || catalog?.recipes.find(r => r.name === rd.target_recipe)?.product;
   av.made = made ? {rate: made.rate, item: product, short} : null;
   if (notedFor !== `${av.variant_id} ${short}` && !(rd.book && rd.variants.some(x => `${x.variant_id} ${shortOf(rd, x)}` === notedFor))) showNote("copyNote", []);
+  const page = heatedBook(rd) && rd.book.find(b => b.variant_id === av.variant_id);
+  const heatWords = {mw: fmtNum(av.heat_mw, 1), towers: Math.ceil(av.heat_mw / 40), rows: (av.heat_inputs || []).map(h => h[1] + 1).join(", ")};
   showNote("aquiloNote", av.heat_inputs?.length
-    ? [fill(t("aquilo_heated"), {mw: fmtNum(av.heat_mw, 1), towers: Math.ceil(av.heat_mw / 40), rows: av.heat_inputs.map(h => h[1] + 1).join(", ")})]
+    ? [page ? fill(t("aq_page"), {...heatWords, n: page.number, of: rd.book.length}) : fill(t("aquilo_heated"), heatWords),
+       ...(av.path_tagline.includes("without modules") ? [t("aquilo_no_modules")] : [])]
+    : rd.no_heating ? [t(`aquilo_${rd.no_heating}`), t("aquilo_cold")]
     : onAquilo(av) ? [t("aquilo_cold")] : []);
   renderLoopNote();
   renderMadeBy(av);

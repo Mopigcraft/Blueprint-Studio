@@ -85,9 +85,13 @@ local function build(p, index)
   for _, port in ipairs(p.ports) do
     local x, y = ox + port.x + 0.5, oy + port.y + 0.5
     if port.kind == "fluid" then
-      local ip = surf.create_entity{name = "infinity-pipe", position = {x + port.dx, y + port.dy}, force = "player"}
-      ip.set_infinity_pipe_filter{name = port.name, percentage = 1, mode = "at-least"}
-      if port.per_sec == 0 then s.supply[#s.supply + 1] = ip end
+      if port.once then  -- poured in once: no more than the page says
+        s.pour = {pipe = surf.find_entities_filtered{position = {x, y}, type = {"pipe", "pipe-to-ground"}}[1], name = port.name, left = port.once}
+      else
+        local ip = surf.create_entity{name = "infinity-pipe", position = {x + port.dx, y + port.dy}, force = "player"}
+        ip.set_infinity_pipe_filter{name = port.name, percentage = 1, mode = "at-least"}
+        if port.per_sec == 0 then s.supply[#s.supply + 1] = ip end
+      end
     else
       local belt = surf.find_entities_filtered{position = {x, y}, type = "transport-belt"}[1]
       if port.mix then  -- each thing comes at its own rate; what finds no room on the belt waits and is counted
@@ -161,6 +165,7 @@ script.on_event(defines.events.on_tick, function(ev)
   local t = ev.tick
   -- Every tick: with pauses a fast belt would get gaps, and the plant would look too weak
   for _, s in ipairs(state) do
+    if s.pour and s.pour.left > 0 then s.pour.left = s.pour.left - s.pour.pipe.insert_fluid{name = s.pour.name, amount = s.pour.left} end
     for _, m in ipairs(s.mixed) do
       m.due = m.due + m.rate / 60
       for lane = 1, 2 do
@@ -227,7 +232,8 @@ def measure_plants(
         warm, kick = warm + late, kick + late
     payload = [
         {
-            "width": p.variant.tile_width, "height": p.variant.tile_height, "watts": p.planned_mw * 1e6, "ports": p.ports,
+            "width": p.variant.tile_width, "height": p.variant.tile_height, "watts": p.planned_mw * 1e6,
+            "ports": [{**q, "once": p.first_start[q["name"]]} if q["kind"] == "fluid" and q["name"] in p.first_start else q for q in p.ports],
             "blueprint": blueprint_of(p), "count": len(p.variant.entities), "planet": p.planet, "grid": bool(p.block),
         }
         for p in plants

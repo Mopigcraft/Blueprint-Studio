@@ -75,6 +75,9 @@ FUSION_BASE_MW = 100.0
 FUSION_GEN_MW = 50.0
 FUSION_OWN_MW = 10.0  # what a running reactor takes from the network
 FUSION_CELL_MJ = 40_000.0
+# Cold fluoroketone poured in once, for each generator. It goes round and none is used up. Measured in Factorio 2.1: 14 to 18
+# for each generator give full power (513 in a plant of 1352 MW, 1555 in one of 5260 MW), 9 do not. Full pipes hold over ten times more.
+FUSION_COOLANT = 40.0
 CRYO_MW = 1.5
 COOLED_PER_SEC = 4.0  # one cryogenic plant without modules
 
@@ -683,7 +686,7 @@ def _fusion(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
     generators = int(fusion_mw(reactors) / FUSION_GEN_MW)  # a reactor cannot be halved: as many as it feeds
     g, _plants = _fusion_block(reactors, generators)
     g.join_poles()
-    volume = 100.0 * sum(e.name in ("pipe", "pipe-to-ground") and e.fluid_name == "fluoroketone-cold" for e in g.things) + 1000.0 * reactors
+    volume = 100.0 * math.ceil(max(500.0, FUSION_COOLANT * generators) / 100)
     return g, _fusion_net(reactors), {"fusion-power-cell": float(reactors), "fluoroketone-cold": volume, "electricity_mw": reactors * FUSION_OWN_MW}, 1
 
 

@@ -1,5 +1,11 @@
 """Heated rows for Aquilo, made by rule: the last step of a product, fed with ready things from outside.
 
+Two shapes. The one drawn below takes up to two solid ingredients on one belt; it is what the six products of Aquilo were
+measured with. What does not fit it gets the tall one (`_build_tall`): up to two belts above the machines (up to four
+solid things), and the fluids come up from below through short pipe tunnels. With two fluids from below the machines
+stand a tile further apart, so that a column of heat gets down between them to the second run. No more than two arms stand side by side
+above a machine there: a third one in the middle would have no heat next to it.
+
 There everything that takes heat freezes without a heat pipe within one tile (diagonals counted). A row of machines,
 top to bottom, with a column of heat pipes east of every machine that goes down to the pipes along the bottom:
 
@@ -37,8 +43,8 @@ from bp_studio.models import (
 from bp_studio.planner import DagSolution, StagePlan, estimate_power_mw, solve_production_dag
 
 N, E, S, W = Direction21.NORTH, Direction21.EAST, Direction21.SOUTH, Direction21.WEST
-# The last step of these is made; their ingredients come ready from outside
-RECIPES = ("cryogenic-science-pack", "fluoroketone", "fluoroketone-cooling", "lithium", "lithium-plate", "ammonia-rocket-fuel")
+# Not made this way: the chamber eats nutrients, the refinery gives three fluids, the silo is nine tiles wide
+NO_ROWS = ("biochamber", "captive-spawner", "oil-refinery", "rocket-silo", "recycler", "crusher")
 MOST_TILES = 80  # a row no wider than this: the far end of it has to stay warm
 MOST_ROWS = 8
 LONG = "long-handed-inserter"
@@ -68,15 +74,33 @@ class _Plan:
     arms_out: list[int]
 
 
-def wanted(cfg: StudioConfig) -> bool:
-    """Is this an order that is made as heated rows? One of the recipes, in a factory that stands on Aquilo."""
-    if cfg.target_recipe not in RECIPES:
-        return False
+@dataclass
+class _Tall(_Plan):
+    """The tall shape: which things ride on which belt, and where the arms stand."""
+
+    belts: list[list[tuple[str, float]]]  # B1 (far, long arms), B2 (next to the arms); at most two things each
+    arms_far: list[int]
+    arms_near: list[int]
+
+
+def asked(cfg: StudioConfig) -> bool:
+    """Does the player want heating here? "auto": when the factory can only stand on Aquilo."""
+    if cfg.aquilo_heating != "auto":
+        return cfg.aquilo_heating == "yes"
     try:
         dag = solve_production_dag(cfg)
     except Exception:
         return False
     return heat.on_aquilo([s.recipe.name for s in dag.stages], dag.raw_inputs_per_sec)
+
+
+def why_not(cfg: StudioConfig) -> str:
+    """Why there are no heated rows for this order, as a key for the page."""
+    from bp_studio.planner import planets_for
+
+    if heat.AQUILO not in planets_for([cfg.target_recipe]):
+        return "not_there"
+    return "no_shape"
 
 
 def _last_step(cfg: StudioConfig) -> tuple[StudioConfig, DagSolution]:
@@ -92,6 +116,24 @@ def _ports(machine: str, recipe: str, direction: Direction21, side: str) -> dict
         if k in fluids:
             out[fluids[k]].append(x)
     return {f: sorted(xs) for f, xs in out.items()}
+
+
+def _turned(machine: str, recipe: str, fluids: list[str], liquid: list[str], edge: int = -1, leaves: int | None = None) -> Direction21:
+    """The way the machine has to look so that every fluid comes in from the north (`edge` -1) or the south (the
+    machine's height), and the made one leaves to the south, or to the north when `leaves` is -1."""
+    if not fluids and not liquid:
+        return N
+    size = MACHINES[machine].width
+    leaves = size if leaves is None else leaves
+    ins, outs = port_fluids(recipe, "input"), port_fluids(recipe, "output")
+    for d in (N, S, E, W):
+        at = {ins[k] for k, (_, y, _) in enumerate(get_fluidbox_ports(machine, 0, 0, d.value, "input")) if y == edge and k in ins}
+        if not set(fluids) <= at:
+            continue
+        if liquid and not any(y == leaves and outs.get(k) == liquid[0] for k, (_, y, _) in enumerate(get_fluidbox_ports(machine, 0, 0, d.value, "output"))):
+            continue
+        return d
+    raise _No
 
 
 def _inlets(machine: str, recipe: str, direction: Direction21, fluids: list[str]) -> list[list[tuple[str, int]]]:
@@ -114,7 +156,7 @@ def _plans(cfg: StudioConfig) -> tuple[list[_Plan], StudioConfig, DagSolution]:
     s = dag.stages[-1]
     machine, recipe = s.machine.name, s.recipe.name
     spec = MACHINES[machine]
-    if len(dag.stages) != 1 or spec.width != spec.height or spec.width not in (3, 5):
+    if len(dag.stages) != 1 or spec.width not in (3, 5):
         raise _No
     fluids = [n for n, _, k in s.recipe.ingredients if k == "fluid"]
     items = [(i, r) for i, r in s.item_inputs_each]
@@ -125,8 +167,7 @@ def _plans(cfg: StudioConfig) -> tuple[list[_Plan], StudioConfig, DagSolution]:
     two = len(fluids) == 2
     if two and not items:
         raise _No
-    # The plants take their fluids from the north; only the cryogenic plant has to be turned for that
-    direction = S if machine == "cryogenic-plant" else N
+    direction = _turned(machine, recipe, fluids, liquid)
     fluid_out = (liquid[0], _ports(machine, recipe, direction, "output")[liquid[0]][0]) if liquid else None
 
     each = s.output_per_sec_each
@@ -158,6 +199,69 @@ def _plans(cfg: StudioConfig) -> tuple[list[_Plan], StudioConfig, DagSolution]:
         if need_in <= len(arms_in):
             plans.append(_Plan(s, machine, direction, items, fluid_in, fluid_out, made[0] if made else "", each,
                                math.ceil(count / rows) * rows, rows, arms_in[:need_in], free[:need_out]))
+    return plans, one, dag
+
+
+def _most(rate: float, lane: float) -> float:
+    return math.floor(lane / rate + 1e-9) if rate > 0 else math.inf
+
+
+def _tall_plans(cfg: StudioConfig) -> tuple[list[_Tall], StudioConfig, DagSolution]:
+    if not cfg.allow_long_inserters or not cfg.allow_logistics or cfg.module_preset == ModulePreset.QUALITY_GRIND or gap_pole(cfg.pole_type) is None:
+        raise _No
+    one, dag = _last_step(cfg)
+    s = dag.stages[-1]
+    machine, recipe = s.machine.name, s.recipe.name
+    spec = MACHINES[machine]
+    fluids = [n for n, _, k in s.recipe.ingredients if k == "fluid"]
+    items = sorted(s.item_inputs_each, key=lambda i: -i[1])
+    made = [n for n, _, k in s.recipe.results if k == "item"]
+    liquid = [n for n, _, k in s.recipe.results if k == "fluid"]
+    if len(dag.stages) != 1 or spec.width != spec.height or len(fluids) > 2 or len(items) > 4 or len(made) > 1 or len(liquid) > 1:
+        raise _No
+    if fluids and liquid and items:
+        raise _No  # both would need the rows below, and the belt has the rows above
+    # The fluids come from below here; without any, a fluid made leaves below as in the flat shape, else above
+    direction = _turned(machine, recipe, fluids, liquid, spec.height if fluids else -1, -1 if fluids else spec.height)
+    # From the busiest: next to the arms (the faster ones), then the far belt
+    belts = [[], items] if len(items) <= 2 else [items[2:], items[:2]]
+    belt = BELTS[cfg.belt_tier].items_per_sec
+    size = spec.width
+    pole = gap_pole(cfg.pole_type)
+    reach = (pole.supply_area_size - 1) // 2
+    long = inserter_speed(LONG, cfg) * BUSY
+    short = inserter_speed(cfg.inserter_tier, cfg) * BUSY
+    slots = [x for x in ARM_AT if x < size and x < reach]
+    need_out = math.ceil(s.output_per_sec_each / long - 1e-9) if made else 0
+    need_far = math.ceil(sum(r for _, r in belts[0]) / long - 1e-9) if belts[0] else 0
+    need_near = math.ceil(sum(r for _, r in belts[1]) / short - 1e-9) if belts[1] else 0
+    if need_far + need_near > 2 or need_out > len(slots):
+        raise _No
+    head = 5
+    per_row = (MOST_TILES - head - 1) // (size + 2 + (len(fluids) == 2))
+    count = math.ceil(cfg.target_items_per_sec / s.output_per_sec_each - 1e-9)
+    limits = [_most(rate, (belt if len(b) == 1 else belt / 2) * 0.98) for b in belts for _, rate in b]
+    limits += [_most(s.output_per_sec_each, belt / 2 * BUSY)] if made else []
+    most = min([per_row, *limits])
+    if most < 1:
+        raise _No
+    rows = math.ceil(count / most)
+    if rows > MOST_ROWS:
+        raise _No
+    above = slots[:2]  # side by side: (1, 0)
+    ports = _ports(machine, recipe, direction, "input")
+    ways: list[list[tuple[str, int]]] = [[]]
+    for fluid in fluids:  # a port far to the east leaves the arms their tiles
+        ways = [[*w, (fluid, x)] for w in ways for x in sorted(ports.get(fluid, ()), reverse=True) if all(abs(x - other) >= 2 for _, other in w)]
+    plans = []
+    for way in ways:
+        out = [x for x in slots if x not in {x for _, x in way}]
+        if need_out > len(out):
+            continue
+        fluid_out = (liquid[0], _ports(machine, recipe, direction, "output")[liquid[0]][0]) if liquid else None
+        plans.append(_Tall(s, machine, direction, items, way, fluid_out, made[0] if made else "", s.output_per_sec_each,
+                           math.ceil(count / rows) * rows, rows, [], out[:need_out], belts,
+                           above[:need_far], above[need_far:need_far + need_near]))
     return plans, one, dag
 
 
@@ -291,6 +395,137 @@ def _build(plan: _Plan, cfg: StudioConfig, rates: dict[str, float]) -> _Rows:
     for y in range(len(names) * plan.rows):
         if names[y % len(names)] in ("T", "H", "K", "A", "F", "M", "O", "R"):  # pipes across, and beside arms and pipes
             heat_tiles += [(x, y) for x in range(width)]
+    return _finish(g, starts, heat_tiles, width, len(names) * plan.rows, ends, pole)
+
+
+def _build_tall(plan: _Tall, cfg: StudioConfig, rates: dict[str, float]) -> _Rows:
+    """Top to bottom, for two belts above and two fluids (the rows that are not needed are left out):
+
+        H  heat pipes across
+        B1 >> items >>            long arms
+        B2 >> items >>            short arms
+        A  arms, heat beside
+        m  [machine] |
+        O  == fluid out ==        only without fluids in
+        R  long arms out, and the mouths of the tunnels that bring the fluids up
+        K  heat pipes across
+        P  >> items out >>
+        U  heat pipes across      from here only with fluids in
+        S  heat pipes across, and the far mouths of the tunnels
+        F1 == first fluid ==
+        T  the mouths of the second fluid's tunnels      from here only with two fluids
+        F2 == second fluid ==
+        V  heat pipes across
+    """
+    spec = MACHINES[plan.machine]
+    size, n = spec.width, len(plan.fluids_in)
+    belt = BELTS[cfg.belt_tier]
+    pole = gap_pole(cfg.pole_type)
+    per_row = plan.count // plan.rows
+    spine, head = 2, 5
+    wide = n == 2  # the second run of fluid needs the heat of the columns, which its tunnel mouths would else not get
+    xs = [head + k * (size + 2 + wide) for k in range(per_row)]
+    cols = [x + size + wide for x in xs]
+    width = cols[-1] + 2
+    far, near = plan.belts
+    over = bool(n and plan.fluid_out)  # fluids come from below, so the made one leaves above; there are no belts then
+    names = ["H"] + (["B1"] if far else []) + (["B2"] if near else []) + (["O"] if over else ["A"]) + ["m"] * size
+    names += ["O"] if plan.fluid_out and not over else []
+    names += ["R", "K", "P"] if plan.item_out else ["R", "K"] if n else ["K"]
+    names += ["U", "S", "F1"] if n else []
+    names += ["T", "F2", "V"] if n == 2 else []
+    block = {r: names.index(r) for r in names}
+    g = _Ground()
+    ends: list[tuple[str, str, tuple[int, int], float]] = []
+    heat_tiles: list[tuple[int, int]] = []
+    modules = {plan.stage.machine_module: spec.module_slots} if plan.stage.machine_module else {}
+
+    def belt_run(y: int, last: int, role: str, x: int = 0) -> None:
+        while x <= last:
+            if x + 1 == spine or x + 1 in cols:  # under the heat on its way down
+                g.put(belt.underground_name, x, y, E, role=role, io_type="input")
+                g.put(belt.underground_name, x + 2, y, E, role=role, io_type="output")
+                x += 3
+            else:
+                g.put(belt.belt_name, x, y, E, role=role)
+                x += 1
+
+    for row in range(plan.rows):
+        at = {r: row * len(names) + k for r, k in block.items()}
+        m0 = at["m"]
+        for x, col in zip(xs, cols):
+            g.put(plan.machine, x, m0, plan.direction, size=size, recipe=plan.stage.recipe.name, modules=dict(modules), quality=cfg.quality)
+            for y in (m0, m0 + size - 1):
+                g.put(pole.name, x - 1, y, role="pole")
+            for k, (_, port) in enumerate(plan.fluids_in):  # up from the run, under the belt out
+                g.put("pipe-to-ground", x + port, at["R"], N, role="pipe")
+                g.put("pipe-to-ground", x + port, at["S" if k == 0 else "T"], S, role="pipe")
+            for dx in plan.arms_far:
+                g.put(LONG, x + dx, at["A"], N, role="inserter", quality=cfg.quality)
+            for dx in plan.arms_near:
+                g.put(cfg.inserter_tier, x + dx, at["A"], N, role="inserter", quality=cfg.quality)
+            for dx in plan.arms_out:
+                g.put(LONG, x + dx, at["R"], N, role="inserter", quality=cfg.quality)
+            heat_tiles += [(col, y) for y in range(at["H"], at["V" if wide else "K"] + 1)]
+            if wide:
+                heat_tiles += [(x + size, y) for y in range(m0, m0 + size)]
+        heat_tiles += [(spine, y) for y in range(at["H"], at["V" if n == 2 else "S" if n else "K"] + 1)]
+        stubs = [{x + port for x in xs} for _, port in plan.fluids_in]
+        for k, (fluid, port) in enumerate(plan.fluids_in):
+            y = at["F1" if k == 0 else "F2"]
+            _pipe_run(g, y, xs[-1] + port, {spine} | (set(cols) if wide else set()), stubs[k])
+            ends.append((fluid, "fluid", (0, y), rates[fluid]))
+        if plan.fluid_out:
+            fluid, port = plan.fluid_out
+            y, x = at["O"], xs[0] + port
+            while x < width:
+                if x + 1 in cols:
+                    g.put("pipe-to-ground", x, y, W, role="pipe")
+                    g.put("pipe-to-ground", x + 2, y, E, role="pipe")
+                    x += 3
+                else:
+                    g.put("pipe", x, y, role="pipe")
+                    x += 1
+            ends.append((fluid, "fluid", (width - 1, y), rates[fluid]))
+        for name, things, arms in (("B1", far, plan.arms_far), ("B2", near, plan.arms_near)):
+            if things:
+                belt_run(at[name], xs[-1] + max(arms), "in_belt")
+                ends.append(("|".join(i for i, _ in things), "item", (0, at[name]), sum(rates[i] for i, _ in things)))
+        if plan.item_out:
+            if wide:
+                belt_run(at["P"], width - 1, "out_belt", xs[0] + min(plan.arms_out))
+            else:
+                for x in range(xs[0] + min(plan.arms_out), width):
+                    g.put(belt.belt_name, x, at["P"], E, role="out_belt")
+            ends.append((plan.item_out, "item", (width - 1, at["P"]), rates[plan.item_out]))
+
+    _link_poles(g, names, plan.rows, head, pole, size)
+    across = ("H", "A", "R", "K", "U", "S", "T", "V")
+    for y in range(len(names) * plan.rows):
+        if names[y % len(names)] in across:
+            heat_tiles += [(x, y) for x in range(width)]
+    starts = [(0, row * len(names)) for row in range(plan.rows)]
+    return _finish(g, starts, heat_tiles, width, len(names) * plan.rows, ends, pole)
+
+
+def _link_poles(g: _Ground, names: list[str], rows: int, head: int, pole, size: int) -> None:
+    """The poles beside the machines of one block are out of reach of the next block's: more of them on the way down, in
+    the pole column, in rows where a heat pipe can be done without."""
+    x = head - 1
+    spare = ("A", "R", "K", "P", "U", "S", "T")
+    for row in range(1, rows):
+        y, goal = (row - 1) * len(names) + names.index("m") + size - 1, row * len(names) + names.index("m")
+        while goal - y > pole.wire_reach:
+            free = [t for t in range(y + 1, y + int(pole.wire_reach) + 1) if names[t % len(names)] in spare and (x, t) not in g.at]
+            if not free:
+                raise _No
+            y = free[-1]
+            g.put(pole.name, x, y, role="pole")
+
+
+def _finish(g: _Ground, starts: list[tuple[int, int]], heat_tiles: list[tuple[int, int]], width: int, height: int,
+            ends: list[tuple[str, str, tuple[int, int], float]], pole) -> _Rows:
+    """Lays the heat pipes on what is still free, drops the ones no input reaches, and checks heat and power."""
     for x, y in dict.fromkeys(heat_tiles):
         if (x, y) not in g.at:
             g.put("heat-pipe", x, y, role="heat")
@@ -308,7 +543,7 @@ def _build(plan: _Plan, cfg: StudioConfig, rates: dict[str, float]) -> _Rows:
     if heat.cold(entities):
         raise _No
     _check_power(entities, pole)
-    return _Rows(entities, width, len(names) * plan.rows, starts, ends)
+    return _Rows(entities, width, height, starts, ends)
 
 
 def _check_power(entities: list[PlacedEntity], pole) -> None:
@@ -333,14 +568,16 @@ def _variant(plan: _Plan, cfg: StudioConfig, one: StudioConfig, dag: DagSolution
     s, per_row = plan.stage, plan.count // plan.rows
     belt = BELTS[cfg.belt_tier].items_per_sec
     # Full rows may hold more machines than the order needs, and then a lane, not the machines, says how much comes out
-    lane = belt if len(plan.items_in) == 1 else belt / 2
-    lanes = [(rate, lane) for _, rate in plan.items_in] + ([(plan.out_per_sec, belt / 2)] if plan.item_out else [])
+    tall = isinstance(plan, _Tall)
+    belts = plan.belts if tall else [plan.items_in]
+    lanes = [(rate, belt if len(b) == 1 else belt / 2) for b in belts for _, rate in b]
+    lanes += [(plan.out_per_sec, belt / 2)] if plan.item_out else []
     fed = min([1.0, *(most / (rate * per_row) for rate, most in lanes)])
     capacity = plan.count * plan.out_per_sec * fed
     scale = capacity / one.target_items_per_sec
     raw = {i: round(r * scale, 4) for i, r in dag.raw_inputs_per_sec.items()}
     spare = {i: round(r * scale, 4) for i, r in dag.byproducts_per_sec.items()}
-    rows = _build(plan, cfg, {name: flow / plan.rows for name, flow in {**raw, **spare, s.recipe.results[0][0]: capacity}.items()})
+    rows = (_build_tall if tall else _build)(plan, cfg, {name: flow / plan.rows for name, flow in {**raw, **spare, s.recipe.results[0][0]: capacity}.items()})
     entities = rows.entities
     at = {(e.x, e.y): e for e in entities}
     entries: dict[str, list[tuple[int, int]]] = defaultdict(list)
@@ -354,7 +591,7 @@ def _variant(plan: _Plan, cfg: StudioConfig, one: StudioConfig, dag: DagSolution
         raise _No
     machines = [e for e in entities if e.role == "primary"]
     power = estimate_power_mw(entities, [0] * len(machines), cfg)
-    load = max(sum(r for _, r in plan.items_in) * per_row, plan.out_per_sec * per_row if plan.item_out else 0.0) * fed / belt * 100.0
+    load = max([sum(r for _, r in b) * per_row for b in belts] + [plan.out_per_sec * per_row if plan.item_out else 0.0]) * fed / belt * 100.0
     report = StageReport(
         stage_index=1, item_name=s.item_name, recipe_name=s.recipe.name, machine_name=s.machine.name,
         required_per_sec=round(cfg.target_items_per_sec, 3), actual_per_sec=round(capacity, 3),
@@ -380,14 +617,28 @@ def description(v: BlueprintVariant) -> str:
 
 
 def rows_for(cfg: StudioConfig) -> BlueprintVariant | None:
-    """The heated rows that make this order; None when it cannot be built this way."""
-    try:
-        plans, one, dag = _plans(cfg)
-    except _No:
+    """The heated rows that make this order; None when it cannot be built this way. The flat shape first, then the tall
+    one; and the same without modules when the fast machines would take more than the arms carry."""
+    from bp_studio.planner import planets_for
+
+    if heat.AQUILO not in planets_for([cfg.target_recipe]):
         return None
-    for plan in plans:
-        try:
-            return _variant(plan, cfg, one, dag)
-        except _No:
-            continue
+    tries = [cfg] if cfg.module_preset in (ModulePreset.NONE, ModulePreset.QUALITY_GRIND) else [cfg, cfg.model_copy(update={"module_preset": ModulePreset.NONE})]
+    for asked_as in tries:
+        for planned in (_plans, _tall_plans):
+            try:
+                plans, one, dag = planned(asked_as)
+            except _No:
+                continue
+            s = dag.stages[-1]
+            if s.machine.name in NO_ROWS or s.waste:
+                return None
+            for plan in plans:
+                try:
+                    v = _variant(plan, asked_as, one, dag)
+                except _No:
+                    continue
+                if asked_as is not cfg:
+                    v.path_tagline += ", without modules"
+                return v
     return None

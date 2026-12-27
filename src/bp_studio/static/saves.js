@@ -79,7 +79,7 @@ async function bookString() {
   const r = await fetch(`/api/sim/${currentSim.sim_id}/book?lang=${currentLang}`);
   return r.ok ? (await r.json()).book_string : "";
 }
-el("btnCopyBp").onclick = e => { if (activeLayout()) copyText(e.target, shownString, noteCopy); };
+el("btnCopyBp").onclick = e => { if (activeLayout()) copyText(e.target, heatedBook(shownSim()) ? bookString : shownString, noteCopy); };
 el("btnCopyBook").onclick = e => { if (activeLayout()) copyText(e.target, bookString, noteCopy); };
 el("copyMenu").onclick = ev => {
   const what = ev.target.closest("[data-copy]"), btn = el("btnCopyBp");
@@ -291,6 +291,7 @@ async function applySettings(req) {
   setRate(rate);
   speedSet.clear(); (c.speed_recipes || []).forEach(n => speedSet.add(n));
   if (has("selTile", c.tile_mode)) el("selTile").value = c.tile_mode;
+  el("selHeating").value = c.aquilo_heating || "auto";  // saved before 1.5.6: there was no such setting
   if (has("selModules", req.modules)) el("selModules").value = req.modules;
   const ores = c.supply.planet_preset === "nauvis_raw_ores";  // an older choice: the same as the main bus with ores as the source
   el("selPlanetPreset").value = ores ? "nauvis_main_bus" : c.supply.planet_preset;

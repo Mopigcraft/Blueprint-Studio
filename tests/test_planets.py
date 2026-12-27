@@ -13,7 +13,7 @@ from bp_studio.graph import drawing_extras, production_graph
 from bp_studio.models import BeaconStrategy, BlueprintVariant, Direction21, PlacedEntity, StudioConfig, SupplyChoices
 from bp_studio.oracle import game_notes, oracle_available, reaches_rate, surface_for, verify_variants_in_factorio
 from bp_studio.planner import (
-    HOME_OF, ONLY_FROM, PLANETS, inspect_recipe_supply, on_one_planet, planet_conflict, planet_note, planets_for, settled,
+    HOME_OF, ONLY_FROM, PLANET_BASE_INPUTS, PLANETS, inspect_recipe_supply, on_one_planet, planet_conflict, planet_note, planets_for, settled,
     solve_production_dag,
 )
 from bp_studio.rows_engine import _build_variant_from_params
@@ -139,7 +139,7 @@ def test_second_fluid_of_a_cryogenic_plant_has_the_last_inlet() -> None:
 def test_a_source_of_another_planet_is_told_and_a_better_one_offered(recipe: str, planet: str, fluids: list[str]) -> None:
     found = planet_conflict(recipe, SupplyChoices(planet_preset="vulcanus_raw_planet"))
     assert found and found["planets"] == [planet] and found["missing"] == fluids
-    assert found["preset"] == "nauvis_main_bus" and not found["vulcanus_sources"]
+    assert found["preset"] == ("fulgora_scrap_bus" if planet == "fulgora" else "nauvis_main_bus") and not found["vulcanus_sources"]
     assert planet_conflict(recipe, SupplyChoices(planet_preset=found["preset"])) is None
 
 
@@ -200,7 +200,17 @@ def test_every_language_has_the_words_of_the_warning(path: Path) -> None:
     assert all(f"{planet}: " in line for planet in PLANETS)
 
 
-SOURCES = ["nauvis_main_bus", "nauvis_molten_bus", "vulcanus_raw_planet", "vulcanus_molten_bus", "nauvis_raw_ores", "exact", "direct_only"]
+def test_scrap_of_fulgora_feeds_a_factory_there() -> None:
+    """Only what recyclers give, the sea and the ice come in: no ore but holmium, no coal, no crude oil."""
+    supply = SupplyChoices(planet_preset="fulgora_scrap_bus")
+    for name in ("electromagnetic-science-pack", "supercapacitor", "electromagnetic-plant", "recycler", "accumulator", "sulfuric-acid", "rocket-part"):
+        p = inspect_recipe_supply(name, supply)
+        assert set(p["preview_external_inputs"]) <= PLANET_BASE_INPUTS["fulgora_scrap_bus"], name
+        assert not {"iron-ore", "copper-ore", "coal", "crude-oil"} & set(p["preview_external_inputs"]), name
+        assert p["planet_conflict"] is None and (not p["planet_note"] or p["planet_note"]["here"]), name
+
+
+SOURCES = ["fulgora_scrap_bus", "nauvis_main_bus", "nauvis_molten_bus", "vulcanus_raw_planet", "vulcanus_molten_bus", "nauvis_raw_ores", "exact", "direct_only"]
 
 
 def _bound_recipes() -> list[str]:

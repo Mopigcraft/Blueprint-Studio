@@ -8,7 +8,7 @@ import time
 from typing import Any
 import uuid
 
-from bp_studio import __version__, aquilo, heat, saves
+from bp_studio import __version__, aquilo, aquilo_book, heat, saves
 from bp_studio.assemble import wrong_pole
 from bp_studio.auditor import audit_variant
 from bp_studio.bus import preview
@@ -568,10 +568,15 @@ class StudioSessionManager(ModuleSearch, Joining):
     def _run_heated(self, sim: ContinuousSimJob, whole: StudioConfig) -> bool:
         """Aquilo: rows with heat pipes, made by rule for some products (`aquilo.py`). True = done here. Only the game
         knows heat, so without it the rows are shown untested."""
-        if sim.is_part or not aquilo.wanted(whole):
+        if sim.is_part or not aquilo.asked(whole):
             return False
+        line = aquilo_book.line_for(whole)
+        if line is not None:
+            self._heated_book(sim, whole, line)
+            return True
         v = aquilo.rows_for(whole)
         if v is None:
+            sim.no_heating = aquilo.why_not(whole)
             sim.log("No heated rows fit these settings: the usual layouts follow, without heating.")
             return False
         sim.step("whole")
@@ -589,6 +594,59 @@ class StudioSessionManager(ModuleSearch, Joining):
             sim.log("Not tested: only the game knows heat.")
         self._finish_made_by_rule(sim)
         return True
+
+    def _heated_book(self, sim: ContinuousSimJob, whole: StudioConfig, line: aquilo_book.Line) -> None:
+        """A whole line for Aquilo: one heated page for every step, as a book (`aquilo_book.py`). Every page is tested
+        on the planet by itself."""
+        sim.step("whole")
+        for name in sim.algorithms:
+            sim.skip(name, "not_needed")
+        mw = sum(b["heat_mw"] for b in line.blocks)
+        sim.log(f"Heated pages for Aquilo, one for every step: {len(line.blocks)} pages, {mw:.1f} MW of heat in all "
+                f"({heat.towers(mw)} heating tower(s)).")
+        if line.missing:
+            sim.log(f"No page, bring ready: {', '.join(line.missing)}.")
+        pages = []
+        for v in line.pages:
+            one = line.configs[v.variant_id]
+            label = v.path_name
+            v = self._described(sim, v, one)
+            v.path_name = label
+            pages.append(v)
+        with sim.lock:
+            sim.book, sim.block_cfgs, sim.variants = line.blocks, line.configs, pages
+            sim.version += 1
+        if sim.req.auto_verify_oracle and oracle_available() and not judge.alone() and not sim.stop_requested:
+            self._test_heated_book(sim, whole)
+        else:
+            sim.log("Not tested: only the game knows heat.")
+        self._finish_made_by_rule(sim)
+
+    @staticmethod
+    def _test_heated_book(sim: ContinuousSimJob, whole: StudioConfig) -> None:
+        with sim.lock:
+            sim.status = "verifying"
+            sim.step("test")
+            sim.phase = "Checking in real Factorio..."
+            pages, own = list(sim.variants), dict(sim.block_cfgs)
+        ticks = max(PROOF_TICKS, *(ticks_for_rate(v.items_per_sec) for v in pages))
+        rep = verify_variants_in_factorio(pages, whole, measure_ticks=ticks, timeout_sec=600.0, own=own, stop=lambda: sim.stop_requested)
+        for line in [*game_notes(rep), *([f"Factorio could not check the pages: {rep['error']}"] if rep.get("error") and not sim.stop_requested else [])]:
+            sim.log(line)
+        got = {r["variant_id"]: r for r in rep["results"]}
+        with sim.lock:
+            for b, v in zip(sim.book or [], pages):
+                r = got.get(v.variant_id)
+                if r is None:
+                    continue
+                v.real_items_per_sec = r["real_items_per_sec"]
+                b["real"] = round(r["real_items_per_sec"] * b["copies"], 3)
+                sim.log(f"Page {b['number']} ({b['item']}): {r['real_items_per_sec']}/s of {v.items_per_sec}/s planned"
+                        + (f", coldest heat pipe {r['heat_min']} degrees." if not r.get("frozen") and r.get("heat_min") is not None else "."))
+                aim = own[v.variant_id].target_items_per_sec  # what the line needs of this page, not all it could make
+                sim.note_test(v.area, r["real_items_per_sec"], aim, reaches_rate(r["real_items_per_sec"], aim, own[v.variant_id].target_recipe))
+            sim.oracle_report = rep
+            sim.version += 1
 
     @staticmethod
     def _test_made_by_rule(sim: ContinuousSimJob, whole: StudioConfig, v: BlueprintVariant) -> None:

@@ -308,6 +308,7 @@ def api_catalog() -> dict[str, Any]:
             {"id": "nauvis_molten_bus", "label": "Nauvis Molten Bus (Molten Iron & Copper, Usual Water & Oil)"},
             {"id": "vulcanus_raw_planet", "label": "Vulcanus 100% Raw Planet (Lava, Calcite, Coal, Tungsten, Acid)"},
             {"id": "vulcanus_molten_bus", "label": "Vulcanus Molten Bus (Molten Iron & Copper Pipes)"},
+            {"id": "fulgora_scrap_bus", "label": "Fulgora Scrap Bus (Everything Recyclers Give, Heavy Oil, Water)"},
             {"id": "direct_only", "label": "Direct Recipe Only (Single Stage, Supply Exact Ingredients)"},
             {"id": "exact", "label": "Only the Chosen Inputs (as in the Ranking)"},
         ],
@@ -609,17 +610,20 @@ def _full_belts(payload: dict[str, Any]) -> Any:
 
 
 def _plant_view(p: Any) -> dict[str, Any]:
+    from bp_studio.heat_power import COLD
+
     view = _serialize_variant(p.variant, p.config)
     if getattr(p, "top_up", ""):  # taken only as far as the surplus falls short, so the picture says from nothing to this much
         for e in view["entities"]:
             if e["icon_name"] == p.top_up:  # type: ignore[attr-defined]
-                e["text"] = f"0-{e['text']}" if e["flow_per_sec"] else "0/s"
+                e["text"] = (f"0-{e['text']}" if e["flow_per_sec"] else "0/s") + f" (< {COLD}°)"
     ends = {(q["x"], q["y"]): q["way"] for q in p.ports}
     for e in view["entities"]:
         if e["icon_name"]:
             e["port"] = ends.get((e["x"], e["y"]))
-            if not e["flow_per_sec"] and e["text"] != "0/s":
-                e["text"] = None  # filled once, then nothing flows in
+            if not e["flow_per_sec"] and not (e["text"] or "").startswith("0/s"):
+                once = getattr(p, "first_start", {}).get(e["icon_name"])  # filled once, then nothing flows in
+                e["text"] = f"{once:,.0f}".replace(",", " ") if once and e["port"] == "in" else None
     return view
 
 
@@ -821,6 +825,7 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         "min_improve_pct": sim.req.min_improve_pct,
         "objective": sim.req.objective,
         "target_recipe": sim.req.config.target_recipe,
+        "no_heating": sim.no_heating,  # heating was wanted and no heated layout can be made: why
         "target_items_per_sec": sim.req.config.target_items_per_sec,
         "cpu_workers": sim.req.config.cpu_workers,
         "placement_evals": pl_evals,

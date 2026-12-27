@@ -7,7 +7,7 @@ import math
 import pytest
 
 from bp_studio.catalog import RECIPES
-from bp_studio.mall import PRESETS, MallProduct, MallRequest, build, sources, suggest, table, verify
+from bp_studio.mall import PLATES, PRESETS, MallProduct, MallRequest, build, sources, suggest, table, verify
 from bp_studio.oracle import oracle_available
 from bp_studio.rivals import blueprints, decode
 
@@ -137,6 +137,16 @@ def test_every_machine_and_inserter_has_power_and_poles_are_joined():
     wired = {w[0] for w in whole["wires"]} | {w[2] for w in whole["wires"]}
     numbers = {e["entity_number"] for e in whole["entities"] if e["name"] == "small-electric-pole"}
     assert numbers <= wired
+
+
+def test_ingredients_go_from_plates_to_what_is_made_of_them():
+    names = [r["item"] for r in table(_early())]
+    at = {n: k for k, n in enumerate(names)}
+    assert names[:2] == ["iron-plate", "copper-plate"]
+    assert at["steel-plate"] < at["iron-gear-wheel"] < at["electronic-circuit"]
+    for n in names:  # nothing stands above what it is made of
+        for m, _a, _k in RECIPES[n].ingredients if n in RECIPES and n not in PLATES else ():
+            assert at.get(m, -1) < at[n], (m, n)
 
 
 def test_ingredient_table_lists_choices():

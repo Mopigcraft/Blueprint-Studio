@@ -23,7 +23,8 @@ import uuid
 from bp_studio import chunking, fuel_factory, heat, heat_power, mall, mall_stations, own, own_job, own_more, platforms, power_plants, simulator, smelting, tech_filter
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
-from bp_studio.exporter import export_blueprint_string
+from bp_studio.book import block_text, book_text
+from bp_studio.exporter import export_blueprint_string, export_book_string
 from bp_studio.judge import STRICT, alone, checked
 from bp_studio.egg_farm import FARM_BEFORE, farm_words, is_egg_farm
 from bp_studio.loops import first_fill, self_feeding
@@ -72,7 +73,7 @@ FACTORY_ARGS: dict[str, Any] = {
                        minimum=0.0001, maximum=240),
     "supply": _s("string", "What comes into the factory ready-made. nauvis_main_bus (default): plates, plastic and fluids; "
                  "nauvis_molten_bus: molten iron and copper in pipes, cast in foundries, on any planet; nauvis_raw_ores: ores; direct_only: only the direct ingredients of the recipe; exact: only external_items; "
-                 "the vulcanus_* values: Vulcanus sources.", enum=_choices(SupplyChoices, "planet_preset")),
+                 "the vulcanus_* values: Vulcanus sources; fulgora_scrap_bus: what recyclers make from scrap, heavy oil and water.", enum=_choices(SupplyChoices, "planet_preset")),
     "external_items": _s("array", "Items or fluids that arrive from outside and are not crafted on site (with supply=exact: the full list).",
                          items={"type": "string", "maxLength": 80}, maxItems=30),
     "modules": _s("string", "Module and beacon set. The default max_prod_speed_beacons is END GAME (tier 3 modules and beacons): "
@@ -103,6 +104,8 @@ FACTORY_ARGS: dict[str, Any] = {
     "copper_source": _s("string", "The same for copper.", enum=_choices(SupplyChoices, "copper_source")),
     "add_roboports": _s("boolean", "Default false. true: roboports with power, joined into one network over the whole layout; it may grow by a strip of 4 tiles."),
     "add_lamps": _s("boolean", "Default false. true: small lamps on free tiles that have power."),
+    "aquilo_heating": _s("string", "Heat pipes for Aquilo. auto (default): when the product can only be made there. yes: the factory will stand on Aquilo. "
+                         "no: none. A heated line with several steps comes as a book, one heated page for every step, joined by the player.", enum=["auto", "yes", "no"]),
 }
 MAX_ENTITIES = _s("integer", "The most entities your way of building places at once (bridges to the game often allow 300). A bigger layout also comes "
                   "as `chunks`: pieces with their offset, to be built one after another.", minimum=50, maximum=5000)
@@ -222,6 +225,7 @@ def _config(args: dict[str, Any], threads: int) -> tuple[StudioConfig, tech_filt
         ("modules", "module_preset"), ("belt", "belt_tier"), ("inserter", "inserter_tier"), ("pole", "pole_type"), ("quality", "quality"),
         ("beacon_strategy", "beacon_strategy"), ("allow_belt_weaving", "allow_belt_weaving"), ("allow_long_inserters", "allow_long_inserters"),
         ("add_roboports", "add_roboports"), ("add_lamps", "add_lamps"),
+        ("aquilo_heating", "aquilo_heating"),
     ) if name in args}
     cfg = StudioConfig(target_recipe=args["recipe"], target_items_per_sec=args["rate_per_sec"], supply=supply,
                        machines=MachinePreferences(**machines), cpu_workers=threads, **{**gear, **asked})
@@ -699,6 +703,8 @@ class Studio:
             out["best"]["note"] = "still searching; may change"
         if include if include is not None else over:
             out["blueprint"] = export_blueprint_string(v, own_cfg)
+        if over and sim.book and "heat_mw" in sim.book[0]:
+            out |= _heated_steps(sim, include is not False)
         if over:
             materials, modules = _materials(v, cfg)
             out["best"]["materials"] = materials
@@ -895,6 +901,29 @@ def _side(side: dict[str, Any], full: bool) -> dict[str, Any]:
     return out
 
 
+def _heated_steps(sim: Any, include: bool) -> dict[str, Any]:
+    """A whole line for Aquilo: every page with its blueprint, and the book of them all. `blueprint` of the answer is
+    then the book."""
+    with sim.lock:
+        blocks, pages, own, cfg = list(sim.book), list(sim.variants), dict(sim.block_cfgs), sim.req.config
+    texts = [block_text(b, len(blocks)) for b in blocks]
+    mw = sum(b["heat_mw"] for b in blocks)
+    missing = sorted({x["name"] for b in blocks for x in b["needs"] if x.get("missing")})
+    steps = [{
+        "page": b["number"], "item": b["item"], "per_sec": b["total"], "measured_per_sec": b["real"], "copies": b["copies"],
+        "width": b["width"], "height": b["height"], "heat_mw": b["heat_mw"], "heat_comes_in": [{"x": x, "y": y} for x, y in v.heat_inputs],
+        "takes": [{"item": x["name"], "per_sec": x["need"], "from_page": x["from"], **({"no_page_bring_it": True} if x["missing"] else {})} for x in b["needs"]],
+        **({"blueprint": export_blueprint_string(v, own[v.variant_id], text)} if include else {}),
+    } for b, v, text in zip(blocks, pages, texts)]
+    return {
+        "steps": steps, "heat_mw_in_all": round(mw, 2), "heating_towers_at_least": heat.towers(mw), "bring_ready": missing,
+        **({"blueprint": export_book_string(pages, cfg, f"{cfg.target_recipe} {cfg.target_items_per_sec:g}/s, {len(blocks)} pages",
+                                            book_text(blocks, cfg), [(own[v.variant_id], text) for v, text in zip(pages, texts)])} if include else {}),
+        "tell_the_player": "Aquilo: one heated blueprint for every step, together as a book (blueprint). Build them in the order of "
+        "the pages and join them with belts and pipes yourself. Bring a heat pipe of 200 degrees or more to each heat_comes_in.",
+    }
+
+
 def _variant_summary(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]:
     target = cfg.target_items_per_sec
     if v.real_items_per_sec is not None:
@@ -917,7 +946,7 @@ def _variant_summary(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]:
         **({"heating": {
             "heat_mw": v.heat_mw, "heating_towers": heat.towers(v.heat_mw),
             "heat_comes_in": [{"x": x, "y": y} for x, y in v.heat_inputs],
-            "tell_the_player": "Heated for Aquilo, the last step only: the ingredients come ready from outside. Bring a heat pipe of 200 degrees or more to each tile of heat_comes_in. The blueprint lays the concrete.",
+            "tell_the_player": "Heated for Aquilo. One step of a line: what it takes comes ready from outside or from its other pages. Bring a heat pipe of 200 degrees or more to each tile of heat_comes_in. The blueprint lays the concrete.",
         }} if v.heat_inputs else {}),
     }
 

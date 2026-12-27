@@ -199,16 +199,21 @@
       <section class="shape">
         <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="hint" data-i18n="speed_note"></span></div>
         <div class="cols">
-          <label class="field"><span data-i18n="tile_axis"></span><select id="selTile"></select></label>
+          <label class="field"><span data-i18n="tile_axis"></span><select id="selTile"></select><span class="hint" data-i18n="tile_note"></span></label>
           <label class="field"><span data-i18n="mod_lbl"></span><select id="selModules">
             <option value="row" data-i18n="mod_row"></option>
             <option value="puzzle" data-i18n="mod_puzzle"></option>
             <option value="tower" data-i18n="mod_tower"></option>
             <option value="repeat" data-i18n="mod_repeat"></option>
-          </select></label>
+          </select><span class="hint" data-i18n="mod_note"></span></label>
         </div>
+        <label class="field"><span data-i18n="heating_lbl"></span><select id="selHeating">
+          <option value="auto" data-i18n="heating_auto"></option>
+          <option value="yes" data-i18n="heating_yes"></option>
+          <option value="no" data-i18n="heating_no"></option>
+        </select><span class="hint" data-i18n="heating_note"></span></label>
         <label class="tick"><input id="chkSignposts" type="checkbox" checked/> <span data-i18n="icon_panels"></span></label>
-        <label class="tick" data-i18n-title="add_lamps_tip"><input id="chkLamps" type="checkbox"/> <span data-i18n="add_lamps"></span></label>
+        <label class="tick" data-i18n-title="add_lamps_tip"><input id="chkLamps" type="checkbox" checked/> <span data-i18n="add_lamps"></span></label>
         <label class="tick" data-i18n-title="add_roboports_tip"><input id="chkRoboports" type="checkbox"/> <span data-i18n="add_roboports"></span></label>
         <label class="tick"><input id="chkWeaving" type="checkbox" checked/> <span data-i18n="belt_weaving"></span></label>
         <label class="tick" data-i18n-title="long_shapes_tip"><input id="chkLong" type="checkbox"/> <span data-i18n="long_shapes"></span></label>
@@ -537,7 +542,7 @@
             <button class="pw-kind" type="button" data-kind="lightning"><i data-icon="lightning-collector"></i><span data-i18n="pw_lightning"></span></button>
           </div></div>
         <p id="pwKindWhat" class="ml-muted"></p>
-        <div id="pwPlanetBox" class="ow-field ow-fold folded"><span class="pw-label"><label for="pwPlanet" data-i18n="pw_planet"></label><button id="pwSunTip" class="btn icon" type="button" data-i18n-title="pw_tip" data-i18n-label="pw_tip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><select id="pwPlanet"><option value="nauvis"></option><option value="vulcanus"></option><option value="gleba"></option><option value="fulgora"></option><option value="aquilo" disabled></option></select></div>
+        <div id="pwPlanetBox" class="ow-field ow-fold ow-tall folded"><span class="pw-label"><label for="pwPlanet" data-i18n="pw_planet"></label><button id="pwSunTip" class="btn icon" type="button" data-i18n-title="pw_tip" data-i18n-label="pw_tip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><select id="pwPlanet"><option value="nauvis"></option><option value="vulcanus"></option><option value="gleba"></option><option value="fulgora"></option><option value="aquilo" disabled></option></select></div>
         <div id="pwBlockBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_shape"></span><div id="pwBlock" class="pw-kinds" role="group" data-i18n-label="pw_shape"></div><small id="pwBlockWhat"></small></div>
         <div id="pwBurnBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_burn"></span><div id="pwBurn" class="pw-kinds" role="group" data-i18n-label="pw_burn"><button class="pw-kind" type="button" data-burn="0"><i data-icon="medium-electric-pole"></i><span data-i18n="pw_by_power"></span></button><button class="pw-kind" type="button" data-burn="1"><i data-icon="spoilage"></i><span data-i18n="pw_burn_on"></span></button></div></div>
         <div id="pwBurnItemsBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_burn_items"></span><div id="pwBurnItems"></div><small id="pwBurnSum"></small></div>

@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.5.7]
+**Aquilo**
+- A whole production line now comes as a blueprint book with one heated page for every step. You join the pages with belts and pipes, and your own heat pipe.
+- Each page says what it takes and from which page, what it gives, and how much heat it needs. What cannot be made on Aquilo is listed as something to bring.
+- Heated layouts for most things you can make there, not just six. A new setting, "Aquilo heating", turns them on or off.
+
+**Production line**
+- New source: Fulgora. The factory takes what recyclers make from scrap, heavy oil from the sea and water from the ice.
+- Lamps are on by default, and two fields in the settings now say what they do.
+
+**Mall**
+- Each tier of a building or module (assembler 1, 2, 3) stands next to the one before and takes it straight from its chest.
+- Ingredients are listed from plates to the most advanced parts.
+
+**Power plants**
+- No more flash of a strange drawing when you click quickly through the kinds of plants.
+- The fuel added to Gleba's surplus says when it is taken: only when a tower is colder than 800 degrees.
+- Fusion plants say how much cold fluoroketone to pour in, and where. You need it once, and far less than we said before.
+
+**Page**
+- On a phone the panel with the result scrolls as one, and notes are not cut any more.
+- "Report a problem" works again. In 1.5.6 it closed the options and opened nothing.
+- Many fixes on phones: one finger scrolls the page and two move the drawing (mall, own blueprint, power plants, platform), scrolling no longer changes the sources of a mall, and no list or window leaves the screen.
+
 ## [1.5.6]
 **Space platform**
 - New mode: a platform over Nauvis that makes 45 or 75 space science a minute from asteroid chunks, with the list of materials and rocket launches. Measured in the game.

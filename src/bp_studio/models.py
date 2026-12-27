@@ -76,6 +76,7 @@ class SupplyChoices(BaseModel):
         "nauvis_molten_bus",
         "vulcanus_raw_planet",
         "vulcanus_molten_bus",
+        "fulgora_scrap_bus",
         "nauvis_raw_ores",
         "exact",  # only `external_items` come in: the ranking gives us what a person's layout gets
     ] = "nauvis_main_bus"
@@ -120,6 +121,8 @@ class StudioConfig(BaseModel):
     add_io_signposts: bool = True  # Icon-only Factorio 2.1 display-panel (zero text!)
     add_lamps: bool = False  # Place small-lamps in free powered 1x1 tiles inside the bounding box
     add_roboports: bool = False  # Roboports in one powered network; the factory grows by a strip only when nothing inside is free
+    # Heat pipes in the layout, for Aquilo: "auto" = when the product can only be made there
+    aquilo_heating: Literal["auto", "yes", "no"] = "auto"
     time_limit_sec: float = Field(default=4.0, ge=0.5, le=300.0)
     cpu_workers: int = Field(default=8, ge=1, le=64)
 

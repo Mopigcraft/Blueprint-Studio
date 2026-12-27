@@ -170,7 +170,8 @@ window.addEventListener("mousemove", ev => {
       + (ent.icon_name ? `\n${t("tip_icon")}: ${itemName(ent.icon_name)}` : "")
       + (ent.text ? `\n${ent.text}` : "")
       + (ent.recipe ? `\n${t("tip_recipe")}: ${itemName(ent.recipe)}` : "")
-      + (mods ? `\n${t("tip_modules")}: ${mods}` : "");
+      + (mods ? `\n${t("tip_modules")}: ${mods}` : "")
+      + (ent.condition?.tower ? `\n${fill(t("tip_below"), {n: ent.condition.below})}` : "");
     tip.style.display = "block";
     tip.style.left = (ev.clientX + 12) + "px";
     tip.style.top = (ev.clientY + 12) + "px";
@@ -180,7 +181,8 @@ window.addEventListener("mousemove", ev => {
 });
 vp.addEventListener("mouseleave", () => { el("tooltip").style.display = "none"; });
 window.addEventListener("mouseup", () => { isPanning = false; });
-// Fingers send no mouse moves: one finger moves the drawing, two fingers also zoom it
+// Fingers send no mouse moves: one finger moves the drawing, two fingers also zoom it. Where the drawing stands on a page
+// that scrolls (mall, own, power, platform on a phone) one finger up or down belongs to the page (app.css, touch-action)
 const fingers = new Map();
 const between = () => {
   const [a, b = a] = [...fingers.values()];
@@ -206,6 +208,7 @@ vp.addEventListener("pointermove", ev => {
   el("tooltip").style.display = "none";
   keepInView();
 });
+vp.addEventListener("touchmove", ev => { if (ev.touches.length > 1 && ev.cancelable) ev.preventDefault(); }, {passive: false});  // two fingers: only the drawing
 for (const kind of ["pointerup", "pointercancel"]) vp.addEventListener(kind, ev => fingers.delete(ev.pointerId));
 
 const ready = init();

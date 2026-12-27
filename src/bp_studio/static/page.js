@@ -39,6 +39,7 @@ const ofGoal = (rd, v) => fill(t("rate_of"), {r: fmtNum(rateOf(rd, v), 2), g: fm
 // From the game's data: the recipes only Aquilo's pressure allows, and the fluids only Aquilo has or only its fluids give
 const AQUILO_RECIPES = ["fusion-reactor", "fusion-generator", "cryogenic-plant", "quantum-processor", "cryogenic-science-pack"];
 const AQUILO_FLUIDS = ["ammoniacal-solution", "lithium-brine", "fluorine", "ammonia"];
+const PUMPED = [...AQUILO_FLUIDS, "crude-oil"];  // what Aquilo gives at a pump
 const onAquilo = v => (v.stages || []).some(s => AQUILO_RECIPES.includes(s.recipe_name)) || Object.keys(v.raw_inputs_per_sec || {}).some(f => AQUILO_FLUIDS.includes(f));
 // ---- end of made on Aquilo ----
 // Under the copy buttons: what the reader has to know about the string just copied
@@ -55,10 +56,7 @@ function sayCopied(sim, v) {
 function showNote(id, lines) {
   if (lines.length) el(`${id}Text`).replaceChildren(...lines.map(x => { const s = document.createElement("span"); s.textContent = x; return s; }));
   el(id).classList.toggle("on", !!lines.length);
-  el(id).classList.remove("open");  // a new note starts folded (on a phone)
 }
-// On a phone a note takes two lines until it is tapped
-el("notes").addEventListener("click", e => { const note = e.target.closest(".planet-note"); if (note) note.classList.toggle("open"); });
 // After a copy from the panel: a book answers for its first block that falls short
 const noteCopy = () => {
   const sim = shownSim(), av = activeLayout();

@@ -107,7 +107,8 @@ def test_a_slow_machine_with_a_helper_sets_the_time() -> None:
     big = build(_req(EVERYTHING))
     turret = next(m for m in big["machines"] if m["recipe"] == "flamethrower-turret")
     assert any(m["helper"] and m["recipe"] == "engine-unit" for m in big["machines"]), "the engines come from a helper"
-    assert turret and abs(big["fill_minutes"] / 73.7 - 1) <= 0.2  # measured: the last chest full after 73.7 minutes
+    # measured 2026-12-27: the last chest full after 92.0 minutes (73.7 while robots brought the tiers for free)
+    assert turret and abs(big["fill_minutes"] / 92.0 - 1) <= 0.2
 
 
 @pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
@@ -497,3 +498,74 @@ def test_three_colours_of_belts_share_the_machines_that_make_gears() -> None:
     moved = [{**m, "puts": ["I14", m["puts"][1]]} if m is not heads[0] and m["puts"] else m for m in lay["machines"]]
     alone = {**lay, "machines": moved, "bus": [*lay["bus"], {"lanes": ["iron-gear-wheel", ""], "made": [True, False], "row": 14 - lay["cut"], "from": 0}]}
     assert run_minutes(req, alone) > 1.8 * said
+
+
+MODULES_TIERS = [f"{a}-module{s}" for a in ("speed", "efficiency", "productivity") for s in ("", "-2", "-3")]
+ASSEMBLERS = ["assembling-machine-1", "assembling-machine-2", "assembling-machine-3"]
+TIER_LISTS = {
+    "assemblers": ASSEMBLERS, "speed": MODULES_TIERS[:3], "modules": MODULES_TIERS, "assemblers-and-speed": ASSEMBLERS + MODULES_TIERS[:3],
+    "belts": PRESETS["belts"], "inserters": PRESETS["inserters"], "production": PRESETS["production"],
+    "all": EVERYTHING,
+}
+
+
+@pytest.mark.parametrize("name", TIER_LISTS)
+def test_every_tier_takes_from_the_chest_of_the_one_before(name: str) -> None:
+    """The mall's point: assembler 1 -> 2 -> 3 (modules, belts, inserters) stand side by side and each takes the one
+    before from its chest, also when it needs other things from requester chests (assembler 3: speed modules). Robots
+    carried those tiers before ("made here, but the chest of its machine cannot hand it over"). Yellow belt is a part
+    many products need: it rides the bus, the fast belt takes it from there."""
+    from bp_studio.mall import _family
+    from bp_studio.catalog import RECIPES
+
+    lay, cap = _captured(_req(TIER_LISTS[name], search_sec=0))
+    units = cap["units"]
+    by = {u.key: u for u in units}
+    listed = {u.recipe for u in units if u.kind == "product"}
+    seen = 0
+    for u in (u for u in units if u.kind == "product"):
+        for item, _a, kind in RECIPES[u.recipe].ingredients:
+            if kind == "item" and item in listed and _family(item) == _family(u.recipe):
+                seen += 1
+                assert item in u.lanes or (u.west is not None and by[u.west].recipe == item), (u.recipe, item, sorted(u.asks))
+    assert seen >= 2
+    assert not lay["notes"]
+    tiles = [t for e in lay["entities"] for t in _tiles(e)]
+    assert len(tiles) == len(set(tiles))
+
+
+@pytest.mark.parametrize("name", TIER_LISTS)
+def test_tier_machines_are_powered_and_nothing_runs_dry(name: str) -> None:
+    built = build(_req(TIER_LISTS[name], search_sec=0))
+    assert built["layout"] == "blocks" and not built.get("fell_back")
+    assert starving(built) == []
+    supply = (POLES["medium-electric-pole"].supply_area_size - 1) / 2
+    poles = [(e["x"], e["y"]) for e in built["entities"] if e["name"] == "medium-electric-pole"]
+    for e in built["entities"]:
+        if e["name"] in MACHINES or "inserter" in e["name"]:
+            half = 1.5 if e["name"] in MACHINES else 0.5
+            assert any(abs(e["x"] - px) < supply + half and abs(e["y"] - py) < supply + half for px, py in poles), (e["name"], e["x"], e["y"])
+
+
+def test_robots_bring_no_tier_that_stands_in_the_list() -> None:
+    """What robots still bring is said with its reason: the speed module for the assembler 3 maker (its one neighbour chest
+    holds the assembler 2), never a tier of the same family."""
+    out = build(_req(ASSEMBLERS + MODULES_TIERS[:3], search_sec=0))
+    got = {r["item"]: r for r in out["by_robots"]}
+    assert "assembling-machine-1" not in got and "assembling-machine-2" not in got and "speed-module-2" not in got
+    assert got["speed-module"]["why"] == "maker" and got["speed-module"]["for"] == ["assembling-machine-3"]
+
+
+@pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
+def test_tiers_hand_over_through_chests_in_the_game() -> None:
+    """Assembler 3 takes assembler 2 from the chest beside it and speed modules from a requester chest above it."""
+    req = _req(ASSEMBLERS)
+    res = verify(build(req), req.fill_minutes)
+    assert res["ok"] and res["all_full_min"] is not None, [m for m in res["machines"] if not m["ok"]]
+
+
+@pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
+def test_every_tier_of_belts_and_inserters_is_made_in_the_game() -> None:
+    req = _req(PRESETS["belts"] + PRESETS["inserters"])
+    res = verify(build(req), req.fill_minutes)
+    assert res["ok"] and res["all_full_min"] is not None, [m for m in res["machines"] if not m["ok"]]
