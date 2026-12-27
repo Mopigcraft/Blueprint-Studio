@@ -5,6 +5,7 @@ The program draws all of its words with JavaScript, and most crawlers (those of 
 - the title, the description and a short text in index.html (shown to people only when JavaScript is off);
 - guide/<language>/power.html and building.html: the tips about the game, with tables counted by the program;
 - guide/en/examples.html: the example blueprints with what the game measured, ready to copy;
+- guide/<language>/how.html: how a wish becomes a tested blueprint, with drawings (how_page.py);
 - sitemap.xml and llms.txt.
 """
 
@@ -18,6 +19,7 @@ import shutil
 
 from bp_studio.catalog import BELTS
 from bp_studio.power_plants import BOILER_MW, FUEL_MJ, solar_mw, solar_tiles
+import how_page
 
 ROOT = Path(__file__).resolve().parents[1]
 LANG = ROOT / "src" / "bp_studio" / "static" / "lang"
@@ -67,7 +69,8 @@ def _page(code: str, codes: list[str], name: str, title: str, about: str, body: 
     return (f'<!DOCTYPE html>\n<html lang="{code}"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>'
             f'<title>{escape(title)}</title><meta name="description" content="{escape(about)}"/><link rel="canonical" href="{here}"/>{others}'
             f'<script type="application/ld+json">{_json(data)}</script><style>{CSS}</style></head><body><main>'
-            f'<nav><a href="../../">Blueprint Studio</a>' + "".join(f'<a href="../{c}/{name}.html">{c}</a>' for c in codes if c != code) + "</nav>"
+            f'<nav><a href="../../">Blueprint Studio</a>' + ("" if name == "how" else f'<a href="how.html">{escape(how_page.load(code)["link"])}</a>')
+            + "".join(f'<a href="../{c}/{name}.html">{c}</a>' for c in codes if c != code) + "</nav>"
             f'<h1>{escape(title)}</h1>{body}<p><a class="go" href="../../">Blueprint Studio</a></p></main></body></html>\n')
 
 
@@ -122,7 +125,7 @@ def head(page: str) -> str:
     assert "<title>Blueprint Studio</title>" in page
     page = page.replace("<title>Blueprint Studio</title>", metas, 1)
     text = (f"<noscript><h1>{TITLE}</h1><p>{escape(WHAT)}</p><ul>" + "".join(f"<li>{escape(c)}</li>" for c in CAN)
-            + '</ul><p><a href="guide/en/power.html">Power guide: boilers per belt, solar ratios, reactors</a>, <a href="guide/en/building.html">belts, inserters, modules and beacons</a>, '
+            + '</ul><p><a href="guide/en/how.html">How it works</a>, <a href="guide/en/power.html">Power guide: boilers per belt, solar ratios, reactors</a>, <a href="guide/en/building.html">belts, inserters, modules and beacons</a>, '
             f'<a href="guide/en/examples.html">example blueprints measured in the game</a>, <a href="{REPO}">source code</a>. The program itself needs JavaScript.</p></noscript>\n')
     return re.sub(r"(<body[^>]*>\n?)", lambda m: m[1] + text, page, count=1)
 
@@ -151,14 +154,16 @@ def add_words(out: Path) -> list[str]:
         w, names = words(code), json.loads((ROOT / "web" / "data" / "names" / f"{code}.json").read_text(encoding="utf-8"))
         power = "Factorio power guide: boilers per belt, solar panel ratio, reactor layout" if code == "en" else f"Factorio 2.1 Space Age: {w['md_power']}"
         put(code, codes, "power", power, f"{w['tip_steam_row_t']}. {w['pw_tip']}. {w['tip_reactor_shape_t']}.", _power(w, names))
-        build = "Factorio building guide: belts, inserters, modules and beacons" if code == "en" else f"Factorio 2.1 Space Age: {w['tips_g_game']}"
+        build = "Factorio building guide: belts, inserters, modules and beacons" if code == "en" else f"Factorio 2.1 Space Age: {w['tips_g_prod']}"
         put(code, codes, "building", build, ". ".join(w[f"tip_{t}_t"] for t in BUILDING[:6]) + ".", "".join(_tip(w, t) for t in BUILDING))
+        how = how_page.load(code)
+        put(code, codes, "how", how["title"], how["about"], how_page.body(how, REPO))
     put("en", ["en"], "examples", "Factorio 2.1 Space Age example blueprints, each measured in the game",
         "Furnace rows, bioflux, foundries, Kovarex, a rocket silo and a mall: blueprint strings with the planned and the measured rate.", _examples())
     addresses = [SITE, *pages]
     (out / GOOGLE).write_text(f"google-site-verification: {GOOGLE}", encoding="utf-8")
     (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
                                      + "".join(f"<url><loc>{a}</loc></url>\n" for a in addresses) + "</urlset>\n", encoding="utf-8")
-    (out / "llms.txt").write_text(f"# Blueprint Studio\n\n> {WHAT}\n\n" + "".join(f"- {c}\n" for c in CAN) + f"\n## Pages\n- [The program]({SITE})\n- [Power guide]({SITE}guide/en/power.html)\n"
+    (out / "llms.txt").write_text(f"# Blueprint Studio\n\n> {WHAT}\n\n" + "".join(f"- {c}\n" for c in CAN) + f"\n## Pages\n- [The program]({SITE})\n- [How it works: from a wish to a tested blueprint]({SITE}guide/en/how.html)\n- [Power guide]({SITE}guide/en/power.html)\n"
                                   f"- [Building guide]({SITE}guide/en/building.html)\n- [Example blueprints with measured rates]({SITE}guide/en/examples.html)\n- [Source code, desktop version and MCP server]({REPO})\n", encoding="utf-8")
     return addresses

@@ -1,4 +1,8 @@
+import json
 import math
+from pathlib import Path
+import shutil
+import subprocess
 
 import pytest
 
@@ -51,10 +55,23 @@ def test_string_says_how_often_to_paste():
     assert blueprint_of(p).startswith("0") and p.variant.tile_width == p.variant.tile_height == 36
 
 
-@pytest.mark.parametrize("mw", [0.4, 1001, float("nan")])
+@pytest.mark.parametrize("mw", [0.4, 20_001, float("nan")])
 def test_out_of_range(mw):
     with pytest.raises(PlantError):
         lightning.build(mw)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_page_counts_accumulators_the_same_way_and_back() -> None:
+    """The page turns accumulators into megawatts by itself: never more than they carry, and nearly all of it."""
+    page = (Path(lightning.__file__).parent / "static" / "power.js").read_text(encoding="utf-8")
+    sums = "\n".join(line for line in page.splitlines() if line.startswith(("const pwAccFor", "const pwMwFrom")))
+    run = subprocess.run(["node", "-e", sums + "\nconsole.log(JSON.stringify([[0.5,1,7.3,20,48,333,1000].map(pwAccFor),[14,30,100,506,5000,25000].map(pwMwFrom)]))"],
+                         capture_output=True, text=True, check=True)
+    there, back = json.loads(run.stdout)
+    assert there == [lightning.needs(mw).accumulators for mw in (0.5, 1, 7.3, 20, 48, 333, 1000)]
+    for have, mw in zip((14, 30, 100, 506, 5000, 25000), back, strict=True):
+        assert have - 3 <= lightning.needs(mw).accumulators <= have
 
 
 @pytest.mark.game

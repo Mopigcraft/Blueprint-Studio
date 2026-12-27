@@ -328,7 +328,7 @@ def install(
     import bp_studio.server as server
     from bp_studio.server import app
 
-    server.game_check = lambda: {"problem": "browser"}  # the page says layouts are not run in the game here
+    server.game_check = lambda: {"problem": None}  # no game here and nothing missing: no notice above the drawing
     server.icons_available = lambda: True  # the icons came with the page (the service worker serves api/icon/<name>)
     app.user_middleware = [m for m in app.user_middleware if "BaseHTTPMiddleware" not in repr(m.cls)]
     app.middleware_stack = None  # built again without the check of origins: there is no server to protect

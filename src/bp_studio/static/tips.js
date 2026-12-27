@@ -1,11 +1,12 @@
-// Tips and hints, like the ones in Factorio: how to use the studio, and a few things about building in the game.
+// Tips and hints, like the ones in Factorio: a few things worth knowing about building in the game.
 // The texts are in i18n.js (tip_<id>_t, tip_<id>_b; paragraphs split by a new line).
 const TIPS = [
-  ["tips_g_start", ["how", "first", "best", "drawing", "entries", "test", "keys"]],
-  ["tips_g_mall", ["mall_lists", "mall_sources", "mall_gear", "mall_blocks", "mall_bus"]],
-  ["tips_g_game", ["belts_first", "lanes", "sideload", "one_lane", "long", "direct", "beacons", "sandwich", "modules", "mall_game", "byproduct", "bulk", "under", "steam_row", "power_spiral", "fuel_choice", "solar_where", "reactor_shape", "priority_stock", "scrap_jam"]],
+  ["tips_g_prod", ["less_than_planned", "prod_or_speed", "next_beacon", "one_lane", "scrap_jam"]],
+  ["tips_g_power", ["steam_row", "power_spiral", "fuel_choice", "solid_fuel_from", "solar_where", "nuclear_size", "reactor_shape", "fulgora_stock", "gleba_burn"]],
+  ["tips_g_mall", ["mall_slots", "priority_stock"]],
+  ["tips_g_space", ["space_science"]],
 ];
-let tipShown = "how";
+let tipShown = "less_than_planned";
 
 // The proportions of solar fields live with the power plants (power.js); the tip puts them in one table
 function solarTable() {
@@ -28,7 +29,7 @@ function renderTips() {
   const list = el("tipsList");
   list.replaceChildren(...TIPS.flatMap(([grp, ids]) => {
     const g = document.createElement("span"); g.className = "grp"; g.textContent = t(grp);
-    return [g, ...ids.filter(id => !(id === "keys" && touchOnly())).map(id => {
+    return [g, ...ids.map(id => {
       const b = document.createElement("button");
       b.type = "button"; b.role = "tab"; b.textContent = tipText(id).title;
       b.setAttribute("aria-selected", String(id === tipShown));
@@ -57,6 +58,13 @@ function openTips(id) {
   renderTips();
   if (id) requestAnimationFrame(toTip);  // asked for this one: on a phone it lies below the list
 }
+
+// The "i" buttons beside the fields of the production line and of the mall (those of power plants: power.js)
+el("modTip").onclick = () => openTips("prod_or_speed");
+el("beaconTip").onclick = () => openTips("next_beacon");
+el("mlSlotsTip").onclick = () => openTips("mall_slots");
+el("pfTip").onclick = () => openTips("space_science");
+for (const i of document.querySelectorAll("img[data-tip-icon]")) i.replaceWith(makeIcon(i.dataset.tipIcon));
 
 // Up and down move through the list
 el("tipsList").addEventListener("keydown", e => {

@@ -56,11 +56,13 @@ PRESETS: dict[str, list[str]] = {
                  "piercing-rounds-magazine", "grenade", "land-mine", "repair-pack"],
     # What a rocket and the first platforms ask for. The three parts of the rocket itself are not here: a silo eats a thousand
     # of each, that is work for a production line
-    "space": ["rocket-silo", "cargo-landing-pad", "space-platform-starter-pack", "space-platform-foundation", "cargo-bay", "asteroid-collector",
-              "crusher", "thruster", "solar-panel", "accumulator", "electric-furnace", "assembling-machine-3", "chemical-plant", "gun-turret",
-              "piercing-rounds-magazine", "rocket-turret", "rocket", "storage-tank", "pump", "pipe", "pipe-to-ground"],
+    "space": ["cargo-landing-pad", "space-platform-starter-pack", "space-platform-foundation", "cargo-bay", "asteroid-collector", "crusher", "thruster"],
     "robots": ["roboport", "logistic-robot", "construction-robot", "passive-provider-chest", "requester-chest", "storage-chest", "buffer-chest"],
     "modules": ["speed-module", "efficiency-module", "productivity-module", "beacon"],
+    # What other planets bring: all of them stations of their own (mall_stations.py), robots carry the ingredients
+    "late": ["turbo-transport-belt", "turbo-underground-belt", "turbo-splitter", "big-mining-drill", "concrete", "refined-concrete", "foundation",
+             "ice-platform", "lightning-collector", "teslagun", "tesla-ammo", "tesla-turret", "railgun", "railgun-turret", "flamethrower-ammo",
+             "fusion-reactor", "fusion-generator"],
 }
 
 
@@ -140,9 +142,15 @@ def fluid_of(recipe: str) -> str:
 
 def problems(req: MallRequest) -> dict[str, str]:
     """Products the mall cannot make, with the reason."""
+    from bp_studio.mall_stations import STATIONS, possible
+
     out = {}
     for p in req.products:
         r = RECIPES.get(p.recipe)
+        if p.recipe in STATIONS and req.layout == "blocks":  # a station of its own, fed by robots
+            if not possible(p.recipe, req):
+                out[p.recipe] = "machine"
+            continue
         if r is None:
             out[p.recipe] = "unknown"
         elif any(k != "item" for _n, _a, k in r.results) or any(k != "item" and n not in MALL_FLUIDS for n, _a, k in r.ingredients) \
@@ -153,10 +161,17 @@ def problems(req: MallRequest) -> dict[str, str]:
     return out
 
 
+def block_products(req: MallRequest) -> list[MallProduct]:
+    """Products made in the blocks (or the strip): not the ones left out, not the ones with a station of their own."""
+    from bp_studio.mall_stations import stations
+
+    out = set(problems(req)) | {p.recipe for p in stations(req)}
+    return [p for p in req.products if p.recipe not in out]
+
+
 def uses(req: MallRequest) -> Counter[str]:
-    """In how many products of the list every ingredient is used."""
-    bad = problems(req)
-    return Counter(n for p in req.products if p.recipe not in bad for n, _a, k in RECIPES[p.recipe].ingredients if k == "item")
+    """In how many products of the list every ingredient is used (stations take everything from robots, so not there)."""
+    return Counter(n for p in block_products(req) for n, _a, k in RECIPES[p.recipe].ingredients if k == "item")
 
 
 def _cheap(item: str, machine: str) -> bool:
@@ -184,7 +199,7 @@ def _simple(item: str, machine: str) -> bool:
 def suggest(req: MallRequest) -> dict[str, tuple[Source, str]]:
     """Where every ingredient should come from, with the reason, before the player's own choices."""
     count = uses(req)
-    products = {p.recipe for p in req.products}
+    products = {p.recipe for p in block_products(req)}
     out: dict[str, tuple[Source, str]] = {}
     for item, n in count.items():
         # A lane of the bus is worth it from three products on: rarer things come from a chest, a belt costs a row
@@ -216,7 +231,7 @@ def sources(req: MallRequest, as_chosen: bool = False) -> dict[str, Source]:
     the player's word for the table of ingredients."""
     src = {i: s for i, (s, _why) in suggest(req).items()}
     src.update({i: s for i, s in req.sources.items() if i in src})
-    products = {p.recipe for p in req.products}
+    products = {p.recipe for p in block_products(req)}
     for i, s in src.items():
         if s == "made" and i in products and _chained(i, req, products) and not as_chosen:
             src[i] = "chest"
@@ -319,8 +334,7 @@ def _family(name: str) -> str:
 def _units(req: MallRequest, src: dict[str, Source]) -> tuple[list[Unit], dict[str, float]]:
     """Products, the helpers next to them and the head machines of what is made on the bus, with the demand of every
     item that comes on a belt."""
-    bad = problems(req)
-    products = [p for p in req.products if p.recipe not in bad]
+    products = block_products(req)
     units: list[Unit] = []
     rate: dict[int, float] = {}
     for p in products:
@@ -1083,7 +1097,7 @@ def lay_out(p: Plan, state: _State, req: MallRequest) -> dict[str, Any]:
 
 
 def _tiles(e: Placed) -> list[tuple[int, int]]:
-    size = 3 if e.name in MACHINES else 1
+    size = MACHINES[e.name].width if e.name in MACHINES else 1
     left, top = int(math.floor(e.x - size / 2 + 1e-6)), int(math.floor(e.y - size / 2 + 1e-6))
     if "splitter" in e.name:
         return [(int(math.floor(e.x)), int(math.floor(e.y - 0.5))), (int(math.floor(e.x)), int(math.floor(e.y + 0.5)))]
@@ -1240,14 +1254,25 @@ def _nice(item: str, lang: str) -> str:
     return r.display_name if r else item.replace("-", " ")
 
 
+# As the game writes them; a language that is missing here writes them as English does
+PLANET_NAME = {"pl": {"vulcanus": "Wulkanus", "aquilo": "Akwilo"}, "es-ES": {"vulcanus": "Vulcano"}, "pt-BR": {"aquilo": "Áquilo"},
+               "ja": {"vulcanus": "ヴルカヌス", "fulgora": "フルゴラ", "aquilo": "アクィロ"},
+               "zh-CN": {"vulcanus": "祝融星", "fulgora": "雷神星", "aquilo": "玄冥星"}}
+
 TEXT = {
     "pl": {"made": "robione na miejscu", "empty": "pusty", "chest": "Skrzynie żądań", "segment": "Odcinek", "whole": "Mall",
            "products": "produktów", "bus": "Magistrala wchodzi z lewej, od góry (pas północny | pas południowy):", "belt": "Taśma",
            "fluid_in": "{f} wchodzi rurą na prawej krawędzi, {y}. pole od góry",
+           "station": "Stanowisko", "panel": "{f}: rura", "robots": "Roboty przynoszą: {items}",
+           "cold": "Na Akwilo wszystko zamarza: połóż rury cieplne przy maszynach, podajnikach i rurach.",
+           "fluid_station": "{f}: podłącz rurę do stanowiska \"{p}\", {x}. pole od lewej, {y}. od góry",
            "fluid_in_south": "{f} wchodzi od dołu: rura podziemna pod {x}. polem od lewej"},
     "en": {"made": "made here", "empty": "empty", "chest": "Requester chests", "segment": "Segment", "whole": "Mall",
            "products": "products", "bus": "The bus comes in from the west, from the top (north lane | south lane):", "belt": "Belt",
            "fluid_in": "{f} comes in by a pipe at the east edge, tile {y} from the top",
+           "station": "Station", "panel": "{f} in", "robots": "Robots bring: {items}",
+           "cold": "Everything freezes on Aquilo: lay heat pipes beside the machines, inserters and pipes.",
+           "fluid_station": "{f}: connect a pipe to the {p} station, tile {x} from the west, {y} from the top",
            "fluid_in_south": "{f} comes in from the south: a pipe-to-ground under tile {x} from the west"},
 }
 TEXT = words.section("mall", TEXT)
@@ -1355,78 +1380,120 @@ def fill_limit(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
 
 # The run-through of `run_minutes`; the two numbers were fitted to 14 lists measured in the game (2026-12-24)
 INSERTER_PER_SEC = 2.1  # what a machine takes of one ingredient through a plain inserter; faster inserters in proportion
+HEAD_PER_SEC = 2.5  # the same for a head, which takes one ingredient from a full lane (measured: 1642 gears in 22.9 minutes, two plates each)
 AHEAD = 4  # crafts a machine takes the parts for ahead of its chest: a finished one, one in work, two waiting (measured: 300 platform foundations for the first starter pack, not 60)
 BELT_DELAY = 0.5  # share of the time the belts need to fill before plates reach the machines
 
 
+def _belt_rows(lay: dict[str, Any]) -> dict[str, int]:
+    """Belt of the blocks -> its row in the finished layout (unused bus rows at the top are cut off)."""
+    from bp_studio.mall_blocks import BELT_Y
+
+    return {b: y - lay["cut"] for b, y in BELT_Y.items()}
+
+
+def _even_share(there: float, wants: list[float]) -> float:
+    """The most one taker gets when `there` pieces are shared evenly and who wants less leaves the rest to the others."""
+    left = there
+    for i, w in enumerate(sorted(wants)):
+        if w * (len(wants) - i) >= left:
+            return left / (len(wants) - i)
+        left -= w
+    return math.inf
+
+
 def run_minutes(req: MallRequest, lay: dict[str, Any], step: float = 4.0, most: float = 600.0) -> float:
     """Minutes until the last chest is full, by running the mall through: every few seconds each machine takes what its
-    belts, its requester chest or the chest beside it have, the machines in the west first, as on a real belt. The number
+    belts, its requester chest or the chest beside it have. Plates go to the machines in the west first; parts made here are
+    shared evenly while they are short (measured: 25 gun turrets in 7.2 minutes, the flamethrowers behind them never waited,
+    though the turrets alone could take nearly every gear). The number
     the player sees; `fill_estimate` (rougher, made to choose how many part machines to build) stays for planning."""
     units = lay["units"]
     by = {u.key: u for u in units}
     lane = BELTS[req.belt].items_per_sec / 2.0
-    plates, parts = Counter(), Counter()
+    # A part is counted belt by belt: what lies on inner belt 2 is no use to a machine that takes from inner belt 1
+    # (three colours of belts, said 9 minutes, took 31 in the game). `flow`: (item, belt) -> items a second its lanes carry
+    flow: Counter[tuple[str, str]] = Counter()
+    names = {y: b for b, y in _belt_rows(lay).items()}
     for b in lay["bus"]:
-        for item, made in zip(b["lanes"], b["made"]):
+        for item in b["lanes"]:
             if item:
-                (parts if made else plates)[item] += lane
+                flow[item, names[b["row"]]] += lane
     takes = INSERTER_PER_SEC * INSERTERS[req.inserter].items_per_sec_belt / INSERTERS["inserter"].items_per_sec_belt
-    at: dict[tuple[str, bool, bool], list[int]] = {}
+    stand = {m["key"]: m for m in lay["machines"]}
+    # The machines that fill a belt cut it into stretches: a stretch has what they made west of it, and what is left moves on
+    puts: dict[tuple[str, str], list[int]] = {}
     for m in lay["machines"]:
-        at.setdefault((m["recipe"], m["head"], m["helper"]), []).append(m["x"])
-    where = {}
-    for u in units:
-        xs = at.get((u.recipe, u.kind == "head", u.kind == "helper"), [0])
-        where[u.key] = xs.pop(0) if len(xs) > 1 else xs[0]
-    heads = Counter(u.item for u in units if u.kind == "head")
-    jobs = []  # one per machine, west to east: (unit, amounts, from the belts, output per craft, most crafts a step, chest beside)
-    for u in sorted(units, key=lambda u: where[u.key]):
-        r = RECIPES[u.recipe]
-        wants = [(n, a) for n, a, kind in r.ingredients if kind == "item"]
-        crafts = min([_crafts_per_sec(u.recipe, req.machine) * step] + [takes * step / a for _n, a in wants])
+        if m["puts"]:
+            puts.setdefault((m["item"], m["puts"][0]), []).append(m["puts"][1])
+    for xs in puts.values():
+        xs.sort()
+    pool = {k: [0.0] * len(xs) for k, xs in puts.items()}
+    room = {k: flow[k] * 30.0 / len(xs) for k, xs in puts.items()}  # half a minute of them on the belt
+    jobs = []  # one per machine, west to east: (unit, what comes on belts, output per craft, most crafts a step, chest beside, its stretch)
+    for u in sorted((u for u in units if u.key in stand), key=lambda u: stand[u.key]["x"]):
+        m, r = stand[u.key], RECIPES[u.recipe]
+        amount = {n: a for n, a, kind in r.ingredients if kind == "item"}
+        arm = takes * HEAD_PER_SEC / INSERTER_PER_SEC if u.kind == "head" and len(amount) == 1 else takes
+        crafts = min([_crafts_per_sec(u.recipe, req.machine) * step] + [arm * step / a for a in amount.values()])
         beside = None
         if u.west is not None and u.west in by:
             made = RECIPES[by[u.west].recipe].results[0][0]
-            beside = next(((u.west, a) for n, a in wants if n == made), None)
-        jobs.append((u, [(n, a) for n, a in wants if n in u.lanes], r.results[0][1], crafts, beside))
+            beside = next(((u.west, a) for n, a in amount.items() if n == made), None)
+        wants = [((n, b), amount[n], sum(px < x for px in puts.get((n, b), ())) - 1) for n, b, x in m["takes"]]
+        mine = ((m["item"], m["puts"][0]), puts[m["item"], m["puts"][0]].index(m["puts"][1])) if m["puts"] else None
+        jobs.append((u, wants, r.results[0][1], crafts, beside, mine))
     goal = {u.key: u.capacity for u in units if u.kind == "product"}
     chest: Counter[int] = Counter()  # what waits for the machine east of it
-    pool: Counter[str] = Counter()  # made parts on their lanes
-    ahead = {u.key: AHEAD * beside[1] for u, _w, _o, _c, beside in jobs if beside}
+    ahead = {u.key: AHEAD * beside[1] for u, _w, _o, _c, beside, _m in jobs if beside}
     start = lay.get("fill_first_min", 0.0) * 60.0 * BELT_DELAY
     t = 0.0
     while goal and t < most * 60.0:
         t += step
-        left = {n: (plates[n] * step if t > start else 0.0) + min(pool[n], parts[n] * step) for n in set(plates) | set(parts)}
-        for u, wants, out, crafts, beside in jobs:
+        plates = {k: f * step if t > start else 0.0 for k, f in flow.items() if k not in pool}
+        passing = {k: [flow[k] * step] * len(v) for k, v in pool.items()}
+        asks: dict[tuple[tuple[str, str], int], list[float]] = {}
+        for u, wants, out, crafts, _b, _m in jobs:
+            if u.kind != "product" or chest[u.key] / out < u.capacity:
+                for k, a, at in wants:
+                    if k in pool and at >= 0:
+                        asks.setdefault((k, at), []).append(a * crafts)
+        share = {(k, at): _even_share(min(pool[k][at], passing[k][at]), w) for (k, at), w in asks.items()}
+        for u, wants, out, crafts, beside, mine in jobs:
             if u.kind == "product":  # its chest takes no more than its open slots; the machine east of it makes room
                 crafts = min(crafts, u.capacity - chest[u.key] / out)
             elif u.kind == "helper":
                 crafts = min(crafts, 10 * step - chest[u.key] / out)
-            else:  # a head stops when its lanes are full (half a minute of them)
-                crafts = min(crafts, (parts[u.item] * 30.0 - pool[u.item]) / heads[u.item] / out)
+            elif mine:  # a head stops when its stretch is full
+                crafts = min(crafts, (room[mine[0]] - pool[mine[0]][mine[1]]) / out)
             if beside:
                 more = min(ahead[u.key], chest[beside[0]], takes * step)
                 ahead[u.key] -= more
                 chest[beside[0]] -= more
                 crafts = min(crafts, chest[beside[0]] / beside[1])
-            for n, a in wants:
-                crafts = min(crafts, left.get(n, 0.0) / a)
+            for k, a, at in wants:
+                crafts = min(crafts, (plates.get(k, 0.0) if k not in pool else min(pool[k][at], passing[k][at], share.get((k, at), math.inf)) if at >= 0 else 0.0) / a)
             if crafts <= 1e-9:
                 continue
-            for n, a in wants:
-                left[n] -= a * crafts
-                if n in parts:
-                    pool[n] = max(0.0, pool[n] - a * crafts)
+            for k, a, at in wants:
+                if k in pool:
+                    pool[k][at] = max(0.0, pool[k][at] - a * crafts)
+                    passing[k][at] -= a * crafts
+                else:
+                    plates[k] -= a * crafts
             if beside:
                 chest[beside[0]] -= beside[1] * crafts
-            if u.kind == "head":
-                pool[u.item] += out * crafts
+            if mine:
+                pool[mine[0]][mine[1]] += out * crafts
             else:
                 chest[u.key] += out * crafts
             if u.key in goal and chest[u.key] / out >= goal[u.key] - 1e-6:
                 del goal[u.key]
+        for k, stretches in pool.items():
+            for i in range(len(stretches) - 1, 0, -1):
+                on = min(stretches[i - 1], max(0.0, room[k] - stretches[i]), flow[k] * step)
+                stretches[i - 1] -= on
+                stretches[i] += on
     return round(t / 60.0, 1)
 
 
@@ -1435,16 +1502,25 @@ def _build_blocks(req: MallRequest, watch: Any = None) -> dict[str, Any] | None:
     from bp_studio import mall_blocks
 
     asked = req.fill_minutes
+    from bp_studio import mall_stations
+
     try:
-        margin, reached, req = _margin_for(req)
-        if watch is not None and hasattr(watch, "req"):
-            watch.req = req  # the pictures on the way use the pace that was chosen
-        lay = mall_blocks.lay_out(req, watch, margin=margin)
+        if mall_stations.stations(req) and not block_products(req):  # station things only: no blocks at all
+            margin, lay = mall_blocks.PART_MARGIN, mall_stations.empty_layout()
+        else:
+            margin, _reached, req = _margin_for(req, watch)
+            if watch is not None and hasattr(watch, "req"):
+                watch.req = req  # the pictures on the way use the pace that was chosen
+            lay = mall_blocks.lay_out(req, watch, margin=margin)
     except mall_blocks.NoLayout:
         return None
     out = _blocks_result(req, lay)
+    limit = fill_limit(req, lay) if lay["units"] else {"kind": "machine", "recipe": "", "work_min": 0.0}
+    slow = max(mall_stations.stations(req), key=lambda p: mall_stations.minutes(p, req), default=None)
+    if slow is not None and mall_stations.minutes(slow, req) >= out["fill_minutes"] - 0.1:
+        limit = {"kind": "machine", "recipe": slow.recipe, "work_min": round(mall_stations.minutes(slow, req), 1)}
     out.update({"target_minutes": req.target_minutes, "target_reached": out["fill_minutes"] <= req.target_minutes or req.target_minutes <= 0,
-                "part_margin": margin, "limit": fill_limit(req, lay),
+                "part_margin": margin, "limit": limit,
                 # the plates were planned faster than asked, on more lanes, to meet the time target
                 "pace": {"asked": asked, "planned": req.fill_minutes} if req.fill_minutes < asked else None})
     return out
@@ -1454,7 +1530,7 @@ MARGINS = (1.0, 1.3, 1.7, 2.2, 3.0, 4.0)  # more machines for parts, step by ste
 PACES = (0.7, 0.5, 0.35, 0.25)  # plates planned this much faster (more lanes on a taller bus) when they set the time
 
 
-def _margin_for(req: MallRequest) -> tuple[float, bool, MallRequest]:
+def _margin_for(req: MallRequest, watch: Any = None) -> tuple[float, bool, MallRequest]:
     """How many more part machines (gears, pipes, cable) than the rates ask for, so the last chest is full within
     `target_minutes`. Tried on the first layout of every step (no search: a fraction of a second each); the smallest
     margin that meets the target wins. When none does, the plates are planned faster (4.14.10): more lanes for each,
@@ -1475,13 +1551,17 @@ def _margin_for(req: MallRequest) -> tuple[float, bool, MallRequest]:
             # in the browser a look at the clock answers the page's waiting requests (`web._clock`): without one here
             # a long list left the page without an answer for most of a minute (no lock is held, see `MallJob.show`)
             time.monotonic()
+            if isinstance(watch, MallJob):
+                if best is not None and watch.stop():
+                    return best[1], False, best[2]
+                watch.trying(best[0] if best else None)
             try:
                 lay = mall_blocks.lay_out(quick, margin=m)
             except mall_blocks.NoLayout:
                 if pace == 1.0:
                     raise
                 break
-            est = fill_estimate(quick, lay)
+            est = max(fill_estimate(quick, lay), run_minutes(quick, lay))  # the second counts who really gets which part
             if est <= req.target_minutes:
                 return m, True, base
             if best is None or est < best[0] - 0.5:
@@ -1496,43 +1576,122 @@ def _margin_for(req: MallRequest) -> tuple[float, bool, MallRequest]:
 
 def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
     """What the page gets for a layout of blocks: the book, the drawing, the bus and the numbers."""
+    from bp_studio import mall_stations
     from bp_studio.rivals import encode
 
     t = TEXT[words.norm(req.lang)]
+    units_lay = lay  # what the belts feed: the times of the blocks come from this
+    lay = mall_stations.append(req, lay)
     whole = lay["entities"]
     check_free(whole)
-    text = bus_text(lay["bus"], req.lang)
+    text = bus_text(lay["bus"], req.lang) if lay["bus"] else ""
     pieces, report = [], []
+    blocks = sum(not p.get("station") for p in lay["pieces"])
+    away = {k: p["planet"] for k, p in enumerate(lay["pieces"]) if p.get("planet")}  # built on another planet
+    here = [k for k in range(len(lay["pieces"])) if k not in away]
     for k, piece in enumerate(lay["pieces"]):
         ents = [Placed(e.name, e.x - piece["from"], e.y, e.direction, dict(e.extra), e.col) for e in whole if e.col == k]
         ms = [m for m in lay["machines"] if m["col"] == k]
         names = [m["recipe"] for m in ms if not m["head"] and not m["helper"]]
         made = sorted({m["item"] for m in ms if m["head"]})
         shown = names or made
-        label = f"{t['segment']} {k + 1}: " + ", ".join(_nice(n, req.lang) for n in shown[:3]) + ("…" if len(shown) > 3 else "")
-        pieces.append({"index": k + 1, "blueprint": _bp_dict(ents, req.pole, label, text, shown or [m["recipe"] for m in ms])})
+        station = piece.get("station")
+        kind = f"{t['station']} {k + 1 - blocks}" if station else f"{t['segment']} {k + 1}"
+        label = f"{kind}: " + ", ".join(_nice(n, req.lang) for n in shown[:3]) + ("…" if len(shown) > 3 else "")
+        about = text
+        if station:  # its own page says what comes by robots and which pipe to connect
+            about = t["robots"].format(items=", ".join(_nice(n, req.lang) for n, _a in mall_stations.solids(station)))
+            about += "".join("\n" + t["fluid_station"].format(f=_nice(fl["name"], req.lang), p=_nice(station, req.lang), x=fl["x"] - piece["from"] + 1, y=fl["y"] + 1)
+                             for fl in lay["fluids"] if fl.get("for") == station)
+        if k not in away:  # things of another planet share one page, below
+            pieces.append({"index": len(pieces) + 1, "blueprint": _bp_dict(ents, req.pole, label, about, shown or [m["recipe"] for m in ms])})
         report.append({"products": names, "heads": made, "helpers": [m["recipe"] for m in ms if m["helper"]], "machines": ms,
-                       "columns": [k, k + 1], "width": piece["width"]})
-    names = [m["recipe"] for m in lay["machines"] if not m["head"] and not m["helper"]]
-    asks = sorted({i for u in lay["units"] for i in u.asks})
+                       "columns": [k, k + 1], "width": piece["width"], **({"station": station} if station else {}),
+                       **({"planet": away[k]} if k in away else {})})
+    for planet in dict.fromkeys(away.values()):  # one page for each planet: all of it is pasted there at once
+        cols = [k for k, w in away.items() if w == planet]
+        left = lay["pieces"][cols[0]]["from"]
+        ents = [Placed(e.name, e.x - left, e.y, e.direction, dict(e.extra), e.col) for e in whole if e.col in cols]
+        made = [lay["pieces"][k]["station"] for k in cols]
+        about = "\n".join([t["robots"].format(items=", ".join(dict.fromkeys(_nice(n, req.lang) for s in made for n, _a in mall_stations.solids(s)))),
+                           *(t["fluid_station"].format(f=_nice(fl["name"], req.lang), p=_nice(fl["for"], req.lang), x=fl["x"] - left + 1, y=fl["y"] + 1)
+                             for fl in lay["fluids"] if fl.get("for") in made), *([t["cold"]] if planet == "aquilo" else [])])
+        label = f"[planet={planet}] {PLANET_NAME.get(words.norm(req.lang), {}).get(planet, planet.capitalize())}: " + ", ".join(_nice(n, req.lang) for n in made)
+        pieces.append({"index": len(pieces) + 1, "blueprint": _bp_dict(ents, req.pole, label, about, made)})
+    # The whole is what stands here; only a list of nothing but things of other planets is copied as it is drawn
+    at_home = set(here) | {-1} if here else set(range(len(lay["pieces"])))
+    names = [m["recipe"] for m in lay["machines"] if not m["head"] and not m["helper"] and m["col"] in at_home]
+    asks = sorted({i for u in lay["units"] for i in u.asks} | {r["item"] for r in mall_stations.by_robots(req)})
     whole_text = f"Blueprint Studio — {len(names)} {t['products']}\n{text}" + (f"\n{t['chest']}: " + ", ".join(_nice(i, req.lang) for i in asks) if asks else "")
     for fl in lay.get("fluids", []):
-        whole_text += "\n" + t["fluid_in_south" if fl.get("edge") == "south" else "fluid_in"].format(f=_nice(fl["name"], req.lang), x=fl["x"] + 1, y=fl["y"] + 1)
-    whole_bp = _bp_dict(whole, req.pole, f"{t['whole']}: {len(names)} {t['products']}", whole_text, names)
-    book = {"blueprint_book": {"item": "blueprint-book", "label": f"{t['whole']} ({len(names)})", "active_index": 0, "version": VERSION,
+        if here and fl.get("edge") == "station" and mall_stations.planet_of(fl["for"]):
+            continue
+        key = {"south": "fluid_in_south", "station": "fluid_station"}.get(fl.get("edge"), "fluid_in")
+        whole_text += "\n" + t[key].format(f=_nice(fl["name"], req.lang), p=_nice(fl.get("for", ""), req.lang), x=fl["x"] + 1, y=fl["y"] + 1)
+    whole_bp = _bp_dict([e for e in whole if e.col in at_home], req.pole, f"{t['whole']}: {len(names)} {t['products']}", whole_text, names)
+    everything = sum(not m["head"] and not m["helper"] for m in lay["machines"])
+    book = {"blueprint_book": {"item": "blueprint-book", "label": f"{t['whole']} ({everything})", "active_index": 0, "version": VERSION,
                                "blueprints": [{"index": 0, "blueprint": whole_bp}] + pieces}}
+    stations_min = max((mall_stations.minutes(p, req) for p in mall_stations.stations(req)), default=0.0)
+    fill_min = max(run_minutes(req, units_lay) if units_lay["units"] else 0.0, round(stations_min, 1))
+    plan_min = max(fill_estimate(req, units_lay) if units_lay["units"] else 0.0, stations_min)
+    needs = bring(req, lay["units"], lay["bus"])
+    for (item, by), rate in mall_stations.bring(req).items():
+        row = next((r for r in needs if r["item"] == item and r["by"] == by), None)
+        if row:
+            row["per_sec"] = round(row["per_sec"] + rate, 2)
+        else:
+            needs.append({"item": item, "by": by, "per_sec": round(rate, 2)})
+    needs.sort(key=lambda r: (("belt", "chest", "pipe").index(r["by"]), -r["per_sec"], r["item"]))
+    robots = by_robots(req, lay["units"], set(lay["notes"]) | lay.get("crowded", set()))
+    for r in mall_stations.by_robots(req):
+        row = next((x for x in robots if x["item"] == r["item"]), None)
+        if row:
+            row["for"] = sorted({*row["for"], *r["for"]})
+        else:
+            robots.append(r)
     out = {
         "ok": True, "layout": "blocks", "book": encode(book), "whole": encode({"blueprint": whole_bp}), "segments": report,
         "sources": lay["src"], "moved_to_chest": lay["notes"], "chest_items": asks, "problems": problems(req),
-        "by_robots": by_robots(req, lay["units"], set(lay["notes"]) | lay.get("crowded", set())), "bring": bring(req, lay["units"], lay["bus"]),
+        "by_robots": robots, "bring": needs,
+        "here_width": max((lay["pieces"][k]["from"] + lay["pieces"][k]["width"] for k in here), default=lay["width"]),  # without other planets
         "width": lay["width"], "height": lay["height"], "area": lay["width"] * lay["height"], "rows": 3, "columns": len(lay["pieces"]),
-        "fill_minutes": run_minutes(req, lay), "plan_minutes": fill_estimate(req, lay), "bus": lay["bus"], "bus_text": text, "entries": lay["entries"], "quiet": lay["quiet"],
+        "fill_minutes": fill_min, "plan_minutes": round(plan_min, 2), "bus": lay["bus"], "bus_text": text, "entries": lay["entries"], "quiet": lay["quiet"],
         "fluids": lay.get("fluids", []), "machines": lay["machines"], "view": view(lay, req),
         "entities": [{"name": e.name, "x": e.x, "y": e.y, "direction": e.direction, **({"recipe": e.extra["recipe"]} if "recipe" in e.extra else {}),
                       **({"type": e.extra["type"]} if "type" in e.extra else {})} for e in whole],
     }
     out["test_minutes"] = test_minutes(out, req.fill_minutes)  # the limit the game gets, and the page names
+    if blocks < len(lay["pieces"]):
+        out["test_parts"] = _test_parts(req, lay, blocks)
     return out
+
+
+def _test_parts(req: MallRequest, lay: dict[str, Any], blocks: int) -> list[dict[str, Any]]:
+    """For the game: the blocks together and every station apart. Each goes on a surface of its own, because what one
+    station needs of its planet (turbo belts: Vulcanus) another one forbids (fusion: Aquilo)."""
+    from types import SimpleNamespace
+
+    from bp_studio.rival_measure import conditions
+    from bp_studio.rivals import encode
+
+    parts = []
+    groups = ([(0, list(range(blocks)))] if blocks else []) + [(p["from"], [k]) for k, p in enumerate(lay["pieces"]) if p.get("station")]
+    for left, cols in groups:
+        ents = [Placed(e.name, e.x - left, e.y, e.direction, dict(e.extra), e.col) for e in lay["entities"] if e.col in cols]
+        ms = [m for m in lay["machines"] if m["col"] in cols]
+        station = lay["pieces"][cols[0]].get("station")
+        fluids = [f for f in lay["fluids"] if (f.get("for") == station if station else f.get("edge") != "station")]
+        need = conditions(SimpleNamespace(recipes=[station], machines={0: ms[0]["machine"]})) if station else []
+        parts.append({
+            "left": left, "station": bool(station), "bp": encode({"blueprint": _bp_dict(ents, req.pole, "test", "", [ms[0]["recipe"]])}),
+            "width": int(math.ceil(max(e.x for e in ents) + 1)), "height": lay["height"], "conditions": need,
+            # a station gets its fluid from an infinity pipe under its port; a pipe of the blocks that ends at the old
+            # east edge is inside the layout now and is said to be joined
+            "pipes": [{"x": f["x"] - left, "y": f["y"] + 1, "name": f["name"]} for f in fluids if station],
+            "fluid_ends": [{"x": f["x"] - left, "y": f["y"]} for f in fluids if not station],
+        })
+    return parts
 
 
 class MallJob:
@@ -1545,6 +1704,7 @@ class MallJob:
         self.req, self.id = req, job_id
         self.started = time.monotonic()
         self.share, self.width, self.tries = 0.0, None, 0
+        self.trials, self.best_minutes = 0, None  # layouts tried for the number of machines, before the first picture
         self.picture: dict[str, Any] | None = None
         self.pictures = 0
         self.state, self.error = "running", None
@@ -1564,6 +1724,9 @@ class MallJob:
 
     def wants_picture(self) -> bool:
         return time.monotonic() - self._shown_at >= self.PICTURE_EVERY
+
+    def trying(self, best: float | None) -> None:
+        self.trials, self.best_minutes = self.trials + 1, best
 
     def step(self, share: float, width: int, tries: int) -> None:
         self.share, self.width, self.tries = min(1.0, share), width, tries
@@ -1590,7 +1753,7 @@ class MallJob:
         seconds = round(time.monotonic() - self.started, 1)  # not under the lock, see `show`
         with self._lock:
             return {"id": self.id, "state": self.state, "error": self.error, "share": round(self.share, 3), "width": self.width,
-                    "tries": self.tries, "seconds": seconds, "search_sec": self.req.search_sec,
+                    "tries": self.tries, "trials": self.trials, "best_minutes": self.best_minutes, "target": self.req.target_minutes, "seconds": seconds, "search_sec": self.req.search_sec,
                     "pictures": self.pictures, "result": self.picture if self.pictures != have else None}
 
 
@@ -1691,7 +1854,7 @@ def view(lay: dict[str, Any], req: MallRequest) -> dict[str, Any]:
     for e in lay["entities"]:
         n = e.name
         if n in MACHINES:
-            w = h = 3
+            w = h = MACHINES[n].width
             role = "primary"
         elif "splitter" in n:
             w, h = (1, 2) if e.direction in (EAST, WEST) else (2, 1)
@@ -1705,6 +1868,9 @@ def view(lay: dict[str, Any], req: MallRequest) -> dict[str, Any]:
         elif "pole" in n:
             w = h = 1
             role = "pole"
+        elif n == "display-panel":
+            w = h = 1
+            role = "signpost"  # the port of a station: which fluid to connect
         elif n in ("pipe", "pipe-to-ground"):
             w = h = 1
             role = "pipe"  # drawn as pipes that join each other and the machines, as on the production line
@@ -1721,6 +1887,8 @@ def view(lay: dict[str, Any], req: MallRequest) -> dict[str, Any]:
             if wet:
                 d["fluids"] = [{"x": px, "y": py, "d": pd, "item": wet[0], "out": False}
                                for px, py, pd in get_fluidbox_ports(n, x, y, e.direction or 0, "input")]
+        if role == "signpost":
+            d.update({"icon_name": e.extra["icon"]["name"], "icon_type": "fluid", "text": e.extra.get("text")})
         lanes = entries.get((x, y))
         if lanes and "belt" in n:
             items = [i for i in lanes if i]
@@ -1733,6 +1901,8 @@ def view(lay: dict[str, Any], req: MallRequest) -> dict[str, Any]:
         "variant_id": "mall", "tile_width": lay["width"], "tile_height": lay["height"], "entities": out,
         "pole_specs": {k: {"supply": p.supply_area_size, "reach": p.wire_reach} for k, p in POLES.items()},
         "byproducts_per_sec": {}, "cells": [], "stages": [],
+        # the drawing says "in" at the port of a station, not "out"
+        "raw_inputs_per_sec": {e["icon_name"]: 0 for e in out if e["role"] == "signpost"},
     }
 
 
@@ -1773,42 +1943,63 @@ def verify(built: dict[str, Any], fill_minutes: float = 10.0, need: int = 3, fas
     from bp_studio.rival_measure import measure
 
     lane_items = sorted({i for lanes in built["entries"].values() for i in lanes if i})
-    item = {"id": "mall", "bp": built["whole"], "target": NOBODY_MAKES, "kind": "item", "external": lane_items, "waste": [],
-            "width": built["width"], "height": built["height"], "conditions": [], "overrides": {**built.get("quiet", {}), **built["entries"]}, "keep_belts": True,
-            # product chests the game watches: when the first item came, half full, full (4.14.5; blocks only know them)
-            "fill": [{"x": m["chest"][0], "y": m["chest"][1], "name": RECIPES[m["recipe"]].results[0][0], "count": m["holds"]}
-                     for m in built["machines"] if m.get("chest") and m.get("holds")]}
+    base = {"target": NOBODY_MAKES, "kind": "item", "waste": [], "keep_belts": True}
+    parts = built.get("test_parts") or [{"left": 0, "station": False, "bp": built["whole"], "width": built["width"], "height": built["height"]}]
+    items = []
+    for k, part in enumerate(parts):
+        left = part["left"]
+        mine = [m for piece in built["segments"] for m in piece["machines"] if bool(m.get("size")) == part["station"]
+                and (not part["station"] or left <= m["x"] < left + part["width"])]
+        items.append({**base, "id": f"mall{k}", "bp": part["bp"], "external": [] if part["station"] else lane_items,
+                      "width": part["width"], "height": part["height"], "conditions": part.get("conditions", []),
+                      "pipes": part.get("pipes", []), "fluid_ends": part.get("fluid_ends", []),
+                      "overrides": {} if part["station"] else {**built.get("quiet", {}), **built["entries"]},
+                      # product chests the game watches: when the first item came, half full, full (4.14.5; blocks only know them)
+                      "fill": [{"x": m["chest"][0] - left, "y": m["chest"][1], "name": RECIPES[m["recipe"]].results[0][0], "count": m["holds"]}
+                               for m in mine if m.get("chest") and m.get("holds")]})
     total = int((built.get("test_minutes") or test_minutes(built, fill_minutes)) * 3600)
     # Only the chest times matter when fast: chests looked at every 5 s and the game ends once all are full (4.14.5: the
     # test took 1.5 times the estimate every time); what machines wait for is counted in the second half
-    how = dict(warmup=total // 2, measure_ticks=total - total // 2, fill_every=300, stop_when_full=True) if fast and item["fill"] \
+    timed = any(i["fill"] for i in items)
+    how = dict(warmup=total // 2, measure_ticks=total - total // 2, fill_every=300, stop_when_full=True) if fast and timed \
         else dict(warmup=max(3600, total - 7200), measure_ticks=7200)
     try:
-        run = measure([item], stop=stop, **how)
+        run = measure(items, stop=stop, **how)
     except subprocess.TimeoutExpired:  # the game was still running after the longest wait and was closed
         return {"ok": False, "error": "timeout", "machines": []}
     if not run["ok"] or not run["results"]:
         return {"ok": False, "error": run.get("error") or "no result", "machines": []}
-    res = run["results"][0]
-    if res.get("error"):
-        return {"ok": False, "error": res["error"], "machines": []}
+    bad = next((r["error"] for r in run["results"] if r.get("error")), None)
+    if bad:
+        return {"ok": False, "error": bad, "machines": []}
+    # back to the places of the whole mall
+    res = {"machines": [], "fill": [], "failed": 0, "failed_names": [], "stopped_at": None}
+    for part, r in zip(parts, run["results"]):
+        res["machines"] += [{**m, "x": m["x"] + part["left"]} for m in r["machines"]]
+        res["fill"] += [{**f, "x": f["x"] + part["left"]} for f in r.get("fill") or []]
+        res["failed"] += r.get("failed", 0)
+        res["failed_names"] += r.get("failed_names", [])
+        res["stopped_at"] = r.get("stopped_at")
     seen = {(m["x"], m["y"]): m for m in res["machines"]}
     minute = lambda tick: round(tick / 3600.0, 1) if tick is not None and tick >= 0 else None  # noqa: E731
     chests = {(f["x"], f["y"]): f for f in res.get("fill") or []}
     out = []
     for k, piece in enumerate(built["segments"]):
         for m in piece["machines"]:
-            got = seen.get((m["x"] + 1, m["y"] + 1), {})
+            mid = m.get("size", 3) // 2
+            got = seen.get((m["x"] + mid, m["y"] + mid), {})
             made = int(got.get("made") or 0)  # finished crafts; a craft may give more than one piece
-            pieces = made * RECIPES[m["recipe"]].results[0][1] if m["recipe"] in RECIPES else made
+            # a station's machine may give half as much again (foundry, electromagnetic plant)
+            pieces = int(made * m.get("per_craft", RECIPES[m["recipe"]].results[0][1])) if m["recipe"] in RECIPES else made
             short = sorted((got.get("short") or {}).keys()) if isinstance(got.get("short"), dict) else []
             light = m["head"] or m["helper"]
             # in pieces, as `made`: "capacity" counts crafts, and a craft may give two (belts, cable, rails)
             holds = m.get("holds") or m["capacity"] * RECIPES[m["recipe"]].results[0][1]
             c = chests.get(tuple(m["chest"])) if m.get("chest") else None
             out.append({"segment": k + 1, "recipe": m["recipe"], "head": m["head"], "helper": m["helper"], "made": pieces, "in_chest": min(pieces, holds) if not light else None, "short": short,
-                        "working_pct": round(float(got.get("working_pct") or 0.0), 1), "ok": made >= 1 if light else pieces >= holds or (made >= need and not short),
-                        "full": not light and pieces >= holds,
+                        "working_pct": round(float(got.get("working_pct") or 0.0), 1),
+                        "ok": made >= 1 if light else pieces >= holds or (c or {}).get("full", -1) >= 0 or (made >= need and not short),
+                        "full": not light and (pieces >= holds or (c or {}).get("full", -1) >= 0),
                         # minutes of game time until its chest had a first item, was half full, full (None: not in time)
                         "first_min": minute(c.get("first")) if c else None, "half_min": minute(c.get("half")) if c else None,
                         "full_min": minute(c.get("full")) if c else None})

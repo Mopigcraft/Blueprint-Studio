@@ -95,7 +95,7 @@ def test_handshake_list_and_both_kinds_of_protocol(client: Client) -> None:
     assert client.rpc("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-11-25"
     assert client.rpc("ping")["result"] == {}
     tools = client.rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_power_plant", "design_status", "stop_design",
+    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_platform", "design_power_plant", "design_status", "stop_design",
                                           "check_blueprint", "improve_blueprint", "find_recipes"]
     assert all(t["inputSchema"]["additionalProperties"] is False and len(t["description"]) > 80 for t in tools)
 
@@ -169,7 +169,7 @@ def test_recipes_and_plan(client: Client) -> None:
     ("design_blueprint", {"recipe": "iron-plate", "rate_per_sec": 1, "researched": ["no-such-thing"]}, "no-such-thing"),
     ("design_mall", {}, "products"),
     ("design_power_plant", {"kind": "steam"}, "megawatts"),
-    ("design_power_plant", {"kind": "steam", "megawatts": 900}, "from 1 to 500"),
+    ("design_power_plant", {"kind": "steam", "megawatts": 2900}, "from 1 to 2000"),
     ("design_power_plant", {"kind": "wind", "megawatts": 9}, "steam"),
     ("design_mall", {"products": ["inserterr"]}, "inserter"),
     ("design_mall", {"products": ["inserter"], "fill_minutes": 0}, "at least 1"),
@@ -254,6 +254,21 @@ def test_design_for_a_young_base_in_pieces_and_on_small_ground(client: Client) -
     small = client.tool("design_status", job_id=started["job_id"], max_width=3, max_height=3)
     assert small["fits_size"] is False and "smallest is" in small["size_note"]
     assert client.tool("design_status", job_id=started["job_id"], max_width=500)["fits_size"] is True
+
+
+@needs_tools
+def test_mall_with_stations_says_which_pipe_to_connect(client: Client) -> None:
+    started = client.tool("design_mall", products=["inserter", "turbo-splitter", "fusion-reactor"], search_sec=0, max_entities=60)
+    assert "left_out" not in started
+    done = client.finish(started["job_id"])
+    best = done["best"]
+    assert best["products"] == 3
+    assert best["other_planets"] == {"turbo-splitter": "vulcanus", "fusion-reactor": "aquilo"} and best["fluid_inputs"] == []
+    split = next(b for b in done["blocks"] if b.get("build_on") == "vulcanus")
+    assert [(f["item"], f["station_of"]) for f in split["fluid_inputs"]] == [("lubricant", "turbo-splitter")]
+    assert {"tungsten-plate", "quantum-processor"} <= set(best["requester_items"])
+    assert [b.get("station", False) for b in done["blocks"]][-2:] == [True, True]
+    assert not {"foundry", "cryogenic-plant"} & set(best["materials"])  # they stand on the page of their planet
 
 
 @needs_tools

@@ -142,8 +142,15 @@ document.addEventListener("click", ev => {
   if (l.open && !l.contains(ev.target)) l.open = false;
 });
 // A menu under or over its button: mouse, arrows, Home, End and Tab. Escape is handled for the whole page
+// One list open at a time: a press anywhere outside closes it, also a press on the button of another one
+const MENUS = new WeakMap();
+function closeMenus(but) { for (const m of document.querySelectorAll(".menu.open")) if (m !== but) MENUS.get(m)?.(false); }
+document.addEventListener("pointerdown", ev => {
+  for (const m of document.querySelectorAll(".menu.open")) if (!m.contains(ev.target) && !m.parentElement.contains(ev.target)) MENUS.get(m)?.(false);
+}, true);
 function wireMenu(btn, menu) {
   const show = (on, focusFirst = false) => {
+    if (on) closeMenus(menu);
     menu.classList.toggle("open", on);
     btn.setAttribute("aria-expanded", on);
     if (on && focusFirst) (menu.querySelector('[aria-checked="true"]') || menu.querySelector("button")).focus();
@@ -164,6 +171,7 @@ function wireMenu(btn, menu) {
   menu.addEventListener("focusout", ev => {  // Tab out of the menu closes it
     if (!ev.relatedTarget || (!menu.contains(ev.relatedTarget) && ev.relatedTarget !== btn)) show(false);
   });
+  MENUS.set(menu, show);
   return show;
 }
 const showCopyMenu = wireMenu(el("btnCopyMore"), el("copyMenu")), showUnitMenu = wireMenu(el("btnUnit"), el("unitMenu"));
@@ -248,6 +256,7 @@ const commaIsThousands = () => (1000).toLocaleString(numLocale(), {useGrouping: 
 // A small field with limits: the number is taken when the reader leaves it; nonsense brings the last one back
 function numberField(box, {low, high, step = 1, whole = false, now, take}) {
   box.type = "text"; box.inputMode = "decimal"; box.autocomplete = "off"; box.spellcheck = false;
+  box.dataset.low = low; box.dataset.high = high;  // a link is checked against the same limits (share.js)
   const put = v => { const n = Math.max(low, Math.min(high, whole ? Math.round(v) : v)); box.value = n; if (n !== now()) take(n); };
   box.value = now();
   box.onchange = () => { const v = calculate(box.value, NUMBER_UNITS, low <= 0); if (v === null) box.value = now(); else put(v); };

@@ -285,11 +285,16 @@ function skinSelect(sel, icon) {
     };
     menu.append(b);
   }
+  let face = null;  // what the button shows now
   sel.pickFace = () => {
-    const o = sel.selectedOptions[0];
-    const name = document.createElement("span"); name.className = "pick-name"; name.textContent = o ? o.textContent : "";
-    btn.replaceChildren(...(icon(sel.value) ? [makeIcon(icon(sel.value))] : []), name, arrow());
+    const o = sel.selectedOptions[0], words = o ? o.textContent : "", at = icon(sel.value), now = `${at}|${words}`;
     for (const b of menu.children) b.setAttribute("aria-checked", String(b.dataset.value === sel.value));
+    if (now === face) return;  // set to what it was: a new picture would only blink
+    face = now;
+    const name = document.createElement("span"); name.className = "pick-name"; name.textContent = words;
+    const img = at ? makeIcon(at) : null;
+    if (img) { img.loading = "eager"; img.onerror = () => { img.style.visibility = "hidden"; }; }  // a missing picture keeps its place
+    btn.replaceChildren(...(img ? [img] : []), name, arrow());
   };
   skin.replaceChildren(btn, menu);
   show = wireMenu(btn, menu);

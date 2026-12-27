@@ -23,7 +23,7 @@ in_game = pytest.mark.skipif(not oracle_available(), reason="Factorio is not ins
 @pytest.mark.parametrize("module, beacon", [("none", "none"), ("speed-module-3", "speed-module-3"), ("productivity-module-3", "speed-module"), ("efficiency-module-2", "none"),
                                             ("productivity-module-3", "none")])
 def test_every_size_is_built_and_fed(belt: str, module: str, beacon: str) -> None:
-    for mw in (1, 7, 40, 155, 325, 500):
+    for mw in (1, 7, 40, 155, 325, 500, 1100, 2000):
         f = ff.for_plant(mw, belt, module=module, beacon=beacon)
         plant = build_plant("steam", mw, "solid-fuel", belt=belt)  # type: ignore[arg-type]
         assert f.copies == plant.copies
@@ -83,24 +83,58 @@ def test_the_page_and_the_assistants_get_it_beside_the_plant() -> None:
     assert told["fuel_factory"]["stock"] > 0 and told["fuel_factory"]["blueprint"].startswith("0")
 
 
-@pytest.mark.parametrize("beacon", ["none", "speed-module-3"])
-def test_full_belts_share_one_pipe_of_light_oil(beacon: str) -> None:
-    """With beacons the pipe between the copies was missing: two of three belts stayed empty in the game (44.8 of 135/s)."""
-    f = ff.full_belts("express-transport-belt", 3, beacon=beacon)
-    assert f.wanted == 135 and [p["per_sec"] for p in f.ports if p["way"] == "out"] == [45] * 3
-    pipes = {(e.x, e.y): e for e in f.variant.entities if e.name in ("pipe", "pipe-to-ground")}
-    port = next(p for p in f.ports if p["way"] == "in")
-    seen, row = {(port["x"], port["y"])}, [(port["x"], port["y"])]
-    while row:
-        x, y = row.pop()
-        near = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
-        if pipes[x, y].name == "pipe-to-ground":  # and the other end of the tunnel
-            near += [(x + d, y) for d in range(-11, 12) if (x + d, y) in pipes and pipes[x + d, y].name == "pipe-to-ground"]
-        for n in near:
-            if n in pipes and n not in seen:
-                seen.add(n)
-                row.append(n)
-    assert seen == set(pipes)
+BELT_COLOURS = ["transport-belt", "fast-transport-belt", "express-transport-belt", "turbo-transport-belt"]
+
+
+@pytest.mark.parametrize("belt", BELT_COLOURS)
+@pytest.mark.parametrize("module, beacon", [("none", "none"), ("speed-module-3", "speed-module-3"), ("productivity-module-3", "speed-module-3")])
+def test_full_belts_are_one_factory_of_shared_rows(belt: str, module: str, beacon: str) -> None:
+    """One column of light oil, one row of beacons between neighbours, all powered by one network.
+
+    With beacons the pipe between the belts was once missing: two of three stayed empty in the game (44.8 of 135/s)."""
+    rate = BELTS[belt].items_per_sec
+    one = ff.full_belts(belt, 1, module, beacon)
+    for belts in range(1, ff.MOST_BELTS + 1):
+        f = ff.full_belts(belt, belts, module, beacon)
+        assert f.wanted == rate * belts and f.made == pytest.approx(f.wanted)
+        assert [p["per_sec"] for p in f.ports if p["way"] == "out"] == [rate] * belts
+        things = f.variant.entities  # building them already fails if two stand on one tile
+        tiles = [(x, y) for e in things for x in range(e.x, e.x2) for y in range(e.y, e.y2)]
+        assert len(tiles) == len(set(tiles))
+
+        pipes = {(e.x, e.y): e for e in things if e.name in ("pipe", "pipe-to-ground")}
+        port = next(p for p in f.ports if p["way"] == "in")
+        assert port["x"] == 0  # at the west edge
+        seen, row = {(port["x"], port["y"])}, [(port["x"], port["y"])]
+        while row:
+            x, y = row.pop()
+            near = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+            if pipes[x, y].name == "pipe-to-ground":  # and the other end of the tunnel
+                near += [(x + d, y) for d in range(-11, 12) if (x + d, y) in pipes and pipes[x + d, y].name == "pipe-to-ground"]
+            for n in near:
+                if n in pipes and n not in seen:
+                    seen.add(n)
+                    row.append(n)
+        assert seen == set(pipes)  # all plants keep their oil
+        # Pipes one above another stand only in that one column: nowhere else do two rows of pipes touch
+        assert {x for x, y in pipes if (x, y + 1) in pipes} == {0}
+        column = sorted(y for x, y in pipes if x == 0)
+        assert column == list(range(column[0], column[-1] + 1))
+
+        poles = [e for e in things if e.name == "medium-electric-pole"]
+        assert all(any(e.x - 4 < p.x < e.x2 + 3 and e.y - 4 < p.y < e.y2 + 3 for p in poles) for e in things
+                   if e.name in ("chemical-plant", "beacon", "fast-inserter", "bulk-inserter"))
+        joined, left = [poles[0]], poles[1:]
+        for p in joined:
+            near_poles = [q for q in left if (p.x - q.x) ** 2 + (p.y - q.y) ** 2 <= 81]
+            joined += near_poles
+            left = [q for q in left if q not in near_poles]
+        assert not left
+
+        if beacon != "none" and belts > 1:
+            assert f.counts["beacon"] < belts * one.counts["beacon"]
+            assert f.variant.tile_height == one.variant.tile_height + 14 * (belts - 1)
+            assert f.uses_mw < belts * one.uses_mw
 
 
 def test_full_belts_on_the_page_and_for_the_assistants() -> None:
@@ -113,10 +147,13 @@ def test_full_belts_on_the_page_and_for_the_assistants() -> None:
 
 
 @in_game
-def test_full_belts_in_factorio() -> None:
-    r = measure_fuel(ff.full_belts("express-transport-belt", 3, "speed-module-3", "speed-module-3"))
+@pytest.mark.parametrize("belt, belts, module, beacon", [("express-transport-belt", 3, "speed-module-3", "speed-module-3"), ("transport-belt", 4, "none", "none"),
+                                                        ("turbo-transport-belt", 1, "speed-module-3", "speed-module-3")])
+def test_full_belts_in_factorio(belt: str, belts: int, module: str, beacon: str) -> None:
+    r = measure_fuel(ff.full_belts(belt, belts, module, beacon))
     assert r["ok"], r["error"]
     assert r["passed"], r["failed"]
+    assert r["real"] >= 0.99 * r["planned"]  # fast plants with one arm each left gaps in the lane: 58.28 of 60
 
 
 @in_game

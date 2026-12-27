@@ -114,7 +114,7 @@ def test_the_page_speaks_english_before_the_language_files_arrive() -> None:
 
 
 # Words that speak of a test in the game, and so need other words where there is no game
-GAME_WORDS = ["tip_how_b", "tip_test_t", "tip_test_b", "tip_mall_gear_b", "stage_3", "r_test", "rd_parts", "rd_cells", "rd_modules", "rd_test",
+GAME_WORDS = ["stage_3", "r_test", "rd_parts", "rd_cells", "rd_modules", "rd_test",
               "how_puzzle", "algo_winner", "n_too_slow", "sv_auto", "sv_empty", "op_book_d", "gain_bigger", "lg_line", "lg_test_ok",
               "lg_test_bad", "unmeasured"]
 
@@ -128,7 +128,7 @@ def test_without_the_game_the_words_do_not_promise_it() -> None:
     code = _read("i18n.js").split("const MODULE_KIND")[0] + """
 let catalog = null;
 """ + _words("en") + """
-const said = () => [t("tip_test_t"), t("tip_test_t") === I18N.en.tip_test_t_sim, t("c_result") === I18N.en.c_result];
+const said = () => [t("r_test"), t("r_test") === I18N.en.r_test_sim, t("c_result") === I18N.en.c_result];
 globalThis.window = {}; const desktop = said();
 window.BP_WEB = {}; const browser = said();
 console.log(JSON.stringify([desktop.slice(1), browser.slice(1)]));
@@ -156,7 +156,7 @@ console.log(JSON.stringify([polish, power, all(["5,000", "1,5k", "0,125"]), all(
     assert _node(code) == [[5000, 20000, 1500, 2e6, 5000, 5, 1e6, 3600, 1100, 10000.5], [5000, 5000, 2000, 0.5, 500], [5000, 1500, 0.125], [None] * 6, 0]
 
 
-TOUCH_WORDS = ["empty_1", "ml_legend", "tip_drawing_b"]
+TOUCH_WORDS = ["empty_1", "ml_legend"]
 
 
 @pytest.mark.parametrize("lang", LANGS)
@@ -569,3 +569,14 @@ let opened = "";
 const el = () => ({{}}), t = k => k, pickMode = mode => opened = mode, showModePick = () => opened = "choice";
 """ + _read("start.js") + "console.log(JSON.stringify(opened));"
     assert _node(code) == opens
+
+
+def test_picture_of_a_long_machine_is_turned_the_way_it_stands() -> None:
+    """The picture of a fusion generator already lies (in at the left, out at the right): it is turned when the machine stands."""
+    code = "const DIR_VEC = {0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0]};\n" + _part("canvas.js", "heat and long machines") + """
+const turns = (name, w, h) => [0, 4, 8, 12].map(direction => Math.round(2 * iconTurn({name, direction, width: direction % 8 ? h : w, height: direction % 8 ? w : h}) / Math.PI));
+console.log(JSON.stringify([turns("fusion-generator", 3, 5), turns("steam-turbine", 3, 5), turns("boiler", 3, 2), turns("fusion-reactor", 6, 6)]));
+"""
+    generator, turbine, boiler, square = _node(code)
+    assert generator == [-1, 0, 1, 0]  # quarters of a turn: plasma comes in from behind
+    assert turbine == [0, 1, 0, 3] and boiler == [0, 1, 0, 3] and square == [0, 0, 0, 0]

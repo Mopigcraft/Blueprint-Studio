@@ -1,0 +1,67 @@
+{
+  "title": "How it works: from “8 green circuits a second” to a tested blueprint",
+  "about": "How Blueprint Studio turns a product and a rate into a Factorio blueprint: cells, rows, a free search, a simulator and tests in the game.",
+  "link": "How it works",
+  "lead": "You pick a product and a rate, press Start and get a blueprint string. This is what happens in between. You do not need to program to follow it.",
+  "sections": {
+    "wish": {"h": "From a wish to a list of machines", "p": [
+      "Say you want 8 green circuits (electronic circuits) a second. The program takes the recipes and machine speeds from the game's own data and counts backwards. With assembling machine 2 and no modules that means 6 machines making circuits and 8 making copper cable, fed by 12 copper plates and 8 iron plates a second.",
+      "Better machines, modules and beacons change these numbers a lot: the same wish then needs far fewer machines. The plan also counts what the belts and inserters can carry."
+    ]},
+    "cells": {"h": "One product, one cell", "p": [
+      "The factory is then split into cells. A cell is a small factory with one product of its own. Half-finished things that no other cell needs are made inside it, right next to the machines that use them, so an inserter can often hand them over directly.",
+      "The cable for our circuits could be made inside the circuit cell, or in a cell of its own that sends it on by belt. The program weighs the different splits and lays out the promising ones."
+    ]},
+    "fill": {"h": "Two ways to fill a cell", "p": [
+      "The first way is rows, the way people build: machines along a shared corridor of belts, with inserters in a regular pattern. It works for one recipe, or for two that feed each other.",
+      "The second is a free search, for small cells of up to 12 machines. The computer puts the machines somewhere, then moves, turns and swaps them thousands of times. It keeps the changes that help and now and then a worse one, so that it does not get stuck (this is called annealing). Belts are then drawn by path finding, much like a satnav looking for a way around buildings.",
+      "All layouts compete, and each has to show that it really makes its product."
+    ]},
+    "puzzle": {"h": "Putting the cells together", "p": [
+      "The finished cells are pieces of a puzzle. The computer scatters them on a field, turns and moves them, and lays the belts and pipes between them again after each change. A change stays when the whole got no worse.",
+      "Then the factory is pulled tight: a column or a row is squeezed out, the longest belts are shortened, one cell is swapped for another layout of the same thing. Big factories are also built in other ways, for example as modules along a shared main bus."
+    ]},
+    "sim": {"h": "The simulator sorts out weak layouts", "p": [
+      "Testing every idea in the game would take far too long. So the program has its own simulator, which runs a layout tick by tick and says how much it makes per second.",
+      "It was compared with 608 layouts measured in Factorio 2.1.25, about half of them broken on purpose. Its rate was within 3% for 575 of them. Of the 323 layouts it called working, 3 did not work in the game.",
+      "For a cell the simulator usually decides. When a result is close to the line, or the layout is something it does not know, the desktop version asks the game. Of whole factories it only throws away the clearly too slow ones."
+    ]},
+    "game": {"h": "The game has the last word", "p": [
+      "The desktop version runs the finished layout in your own copy of Factorio, in a separate test setup that leaves your saves alone, and counts what comes out. From 97% of the plan the goal counts as reached; a layout that falls short is marked as such.",
+      "Some of the project's example blueprints, planned and measured:"
+    ], "after": [
+      "In the browser there is no game. The simulator judges alone there and asks for at least 98% of the plan, so test the result in your own game."
+    ]},
+    "rules": {"h": "Power plants and malls: by rules", "p": [
+      "Some things need no search, because the numbers of the game leave one good answer. Power plants (steam, solar, nuclear, fusion, heating towers) are drawn by rules: so many boilers to a belt, so many accumulators to a panel.",
+      "A mall, the machines that keep chests of buildings full, is built from blocks of one fixed shape, one machine for each product. A search only decides which machine stands where, to make it narrower."
+    ]},
+    "limits": {"h": "What it cannot do, and where it was wrong", "p": [
+      "It does no quality loops, flying space platforms or trains. It could read 2029 of 3367 blueprints that people share (60%). Gleba and Aquilo are only partly covered. And the smallest layout it finds is not proven to be the smallest possible.",
+      "A mistake with inserters: in the solid fuel factory one inserter was thought to be enough for a fast chemical plant. In the game one inserter leaves gaps in the belt lane that nothing fills later, so a “full” belt was only 97% full. Fast plants now use two.",
+      "A mistake with time: the mall said its space platform foundations would be ready after 26.7 minutes. In the game it took 57.7. The estimate now counts what the next machine takes for itself first, and says 65.1."
+    ]},
+    "made": {"h": "How it was made", "p": [
+      "A weekend project that grew. AI helped write the code; the idea, and hundreds of fixes and checks in the game, are human work. Everything is open source under the AGPL-3.0 licence."
+    ]}
+  },
+  "columns": ["Example", "Plan", "Measured in Factorio"],
+  "examples": {"green-circuits": "Green circuits", "big-factory": "Chemical science from plates", "own-before-after": "A player's blueprint, improved", "mall": "Mall with 25 products, all chests full"},
+  "minutes": "after {n} min",
+  "comma": ".",
+  "drawings": {
+    "want": "8 green circuits/s", "circuits": "circuits", "cable": "copper cable", "iron": "iron plates 8/s", "copper": "copper plates 12/s",
+    "cell_cable": "cell: copper cable", "cell_circuits": "cell: green circuits", "by_belt": "by belt",
+    "rows": "rows", "free": "free search",
+    "pieces": "cells as pieces", "tight": "pulled tight",
+    "many": "many layouts", "sim": "simulator", "best": "smallest that works",
+    "alt_wish": "8 green circuits a second need 6 circuit machines and 8 cable machines, fed with 8 iron and 12 copper plates a second.",
+    "alt_cells": "A cell that makes copper cable sends it by belt to a cell that makes green circuits.",
+    "alt_fill": "Left: machines in two neat rows along belts. Right: machines placed freely with belts winding between them.",
+    "alt_puzzle": "Three cells spread apart, then the same cells pushed close together with short belts.",
+    "alt_funnel": "Many layouts go through the simulator, fewer reach the game, and the smallest one that works comes out."
+  },
+  "source": "Source code on GitHub",
+  "more_power": "Power guide",
+  "more_building": "Building guide"
+}

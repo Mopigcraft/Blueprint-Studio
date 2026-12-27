@@ -42,7 +42,11 @@ function renderResultHead() {
   const rec = catalog && catalog.recipes.find(r => r.name === sim.target_recipe);
   const name = document.createElement("b"); name.textContent = rec ? recName(rec) : sim.target_recipe;
   const goal = document.createElement("small"); goal.textContent = `${t("result_goal")} ${perSec(sim.target_items_per_sec)}`;
-  box.replaceChildren(makeIcon(sim.target_recipe, "ico-md"), name, goal);
+  const why = document.createElement("button");  // why a layout may make less than planned
+  why.type = "button"; why.className = "btn icon why"; why.title = t("tip_less_than_planned_t"); why.setAttribute("aria-label", why.title);
+  why.innerHTML = el("modTip").innerHTML;
+  why.onclick = () => openTips("less_than_planned");
+  box.replaceChildren(makeIcon(sim.target_recipe, "ico-md"), name, goal, why);
   if (openedSave) {
     const what = document.createElement("small"), back = document.createElement("button");
     name.textContent = openedSave.save.name;

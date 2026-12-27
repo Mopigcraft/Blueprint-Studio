@@ -61,7 +61,7 @@ local function build(p, index)
   surf.set_tiles(tiles)
   for _, e in pairs(surf.find_entities_filtered{type = {"tree", "simple-entity", "cliff", "resource", "unit", "unit-spawner"}}) do e.destroy() end
   if real then for _, e in pairs(surf.find_entities()) do if e.valid and e.type ~= "character" then e.destroy() end end end
-  local s = {plant = p, surf = surf, failed = {}, ents = {}, belts = {}, supply = {}}
+  local s = {plant = p, surf = surf, failed = {}, ents = {}, belts = {}, mixed = {}, supply = {}}
   -- Exactly what a player pastes: the blueprint string, not our list
   local bag = game.create_inventory(1)
   bag.insert{name = "blueprint", count = 1}
@@ -90,7 +90,9 @@ local function build(p, index)
       if port.per_sec == 0 then s.supply[#s.supply + 1] = ip end
     else
       local belt = surf.find_entities_filtered{position = {x, y}, type = "transport-belt"}[1]
-      s.belts[#s.belts + 1] = {belt = belt, way = port.way, name = port.name, count = 0}
+      if port.mix then  -- each thing comes at its own rate; what finds no room on the belt waits and is counted
+        for name, rate in pairs(port.mix) do s.mixed[#s.mixed + 1] = {belt = belt, name = name, rate = rate, due = 0, count = 0} end
+      else s.belts[#s.belts + 1] = {belt = belt, way = port.way, name = port.name, count = 0} end
     end
   end
   s.pole = pole
@@ -146,7 +148,10 @@ local function report()
     end
     local fuel = {}
     for _, b in ipairs(s.belts) do fuel[b.way .. " " .. b.name] = (fuel[b.way .. " " .. b.name] or 0) + b.count end
-    out[i] = {failed = s.failed, networks = nets, statuses = statuses, temperatures = temps, items = fuel, worst = s.worst, lost = lost, robot_networks = robot_nets,
+    local waiting = 0
+    for _, m in ipairs(s.mixed) do waiting = waiting + m.due end
+    for _, b in ipairs(s.belts) do if b.way == "in" then fuel["bought"] = (fuel["bought"] or 0) + b.count - (b.before or 0) end end
+    out[i] = {waiting = waiting, failed = s.failed, networks = nets, statuses = statuses, temperatures = temps, items = fuel, worst = s.worst, lost = lost, robot_networks = robot_nets,
       joules_in = flow(s, "bp-load", true) - s.start_in, joules_out = flow(s, "bp-load", false) - s.start_out, seconds = MEASURE / 60}
   end
   helpers.write_file("power_result.json", helpers.table_to_json(out), false)
@@ -156,6 +161,12 @@ script.on_event(defines.events.on_tick, function(ev)
   local t = ev.tick
   -- Every tick: with pauses a fast belt would get gaps, and the plant would look too weak
   for _, s in ipairs(state) do
+    for _, m in ipairs(s.mixed) do
+      m.due = m.due + m.rate / 60
+      for lane = 1, 2 do
+        if m.due >= 1 and m.belt.get_transport_line(lane).insert_at_back{name = m.name, count = 1} then m.due, m.count = m.due - 1, m.count + 1 end
+      end
+    end
     for _, b in ipairs(s.belts) do
       for lane = 1, 2 do
         local line = b.belt.get_transport_line(lane)
@@ -174,7 +185,8 @@ script.on_event(defines.events.on_tick, function(ev)
       for _, ip in ipairs(s.supply) do ip.destroy() end
     end
   end
-  if t == WARM then for _, s in ipairs(state) do s.start_in, s.start_out, s.worst = flow(s, "bp-load", true), flow(s, "bp-load", false), 1 end end
+  if t == WARM then for _, s in ipairs(state) do s.start_in, s.start_out, s.worst = flow(s, "bp-load", true), flow(s, "bp-load", false), 1
+    for _, b in ipairs(s.belts) do b.before = b.count end end end
   if t > WARM and t %% 30 == 0 then
     for _, s in ipairs(state) do s.worst = math.min(s.worst, s.load.energy / s.load.electric_buffer_size) end
   end
@@ -203,6 +215,13 @@ def measure_plants(
         day = round(60 * PLANET_SUN[plants[0].planet][1])
         times = (day, 2 * day, 0)
     warm, measure, kick = times or TIMES[plants[0].kind]
+    if times is None and plants[0].kind == "steam":
+        from bp_studio.power_plants import fill_seconds
+
+        warm += int(max(map(fill_seconds, plants)) * 60 * 1.2)
+    if times is None and (slow := max((getattr(p, "warm_minutes", 0.0) for p in plants if getattr(p, "surplus", None)), default=0.0)):
+        kick = int(slow * 1.35 * 3600) + 3600  # a small surplus heats a plant for half an hour
+        warm = kick + 3600
     if times is None and kick:  # the starter has to last until the first fuel has come along the whole belt (1.875 tiles per second)
         late = max(0, int(max(p.variant.tile_width for p in plants) / 1.875 * 60 * 1.2) - kick)
         warm, kick = warm + late, kick + late
@@ -243,8 +262,8 @@ def measure_plants(
                 "kind": p.kind, "planned_mw": p.planned_mw, "real_mw": round(real, 3), "share": round(real / p.planned_mw, 4),
                 "worst_moment": round(r["worst"], 3), "failed": list(failed), "networks": r["networks"],
                 "lost": r["lost"], "robot_networks": r["robot_networks"], "statuses": r["statuses"] or {},
-                "temperatures": r["temperatures"] or {}, "items": r["items"] or {},
-                "passed": real >= ENOUGH * p.planned_mw and not failed and r["networks"] == 1 and not r["lost"] and (not p.block or r["robot_networks"] == 1),
+                "waiting": round(r.get("waiting") or 0.0, 1), "temperatures": r["temperatures"] or {}, "items": r["items"] or {},
+                "passed": real >= ENOUGH * p.planned_mw and not failed and r["networks"] == 1 and not r["lost"] and (r.get("waiting") or 0) <= 10 and (not p.block or r["robot_networks"] == 1),
             })
         return {"ok": True, "elapsed_sec": round(time.perf_counter() - t0, 1), "results": results, "error": None}
     finally:

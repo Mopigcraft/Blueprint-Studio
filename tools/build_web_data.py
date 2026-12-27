@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 LANGS = ["en", "pl", "de", "fr", "es-ES", "pt-BR", "ja", "zh-CN"]
+PLANETS = ["nauvis", "vulcanus", "gleba", "fulgora", "aquilo"]
 
 
 def all_names() -> list[str]:
@@ -24,6 +25,7 @@ def all_names() -> list[str]:
     out: set[str] = set()
     for table in (items.raw, fluids.raw, recipes.raw, entities.raw):
         out.update(table.keys())
+    out.update(PLANETS)  # the planet lists show their pictures; they are no items or entities
     return sorted(out)
 
 

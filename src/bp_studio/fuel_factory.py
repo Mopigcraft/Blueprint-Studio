@@ -47,7 +47,8 @@ EFFECT: dict[str, tuple[float, float, float]] = {
 }
 SLOTS, BEACON_SLOTS = 3, 2
 BEACON_MW, BEACON_SHARE = 0.48, 1.5  # a beacon passes on so much of its modules, divided by the root of how many reach the machine
-ARMS = ((2.3, "fast-inserter", 1), (4.6, "fast-inserter", 2), (6.2, "bulk-inserter", 1), (12.4, "bulk-inserter", 2))  # up to so many a second
+# A fast plant always has two: one arm leaves gaps in the lane that nothing fills (97% of a full belt in the game)
+ARMS = ((2.3, "fast-inserter", 1), (4.6, "fast-inserter", 2), (12.4, "bulk-inserter", 2))  # up to so many a second
 ARM_MW = {"fast-inserter": 0.046, "bulk-inserter": 0.132}
 BURNER, BURNER_RATE = "burner-inserter", 0.6  # things a second between a chest and a belt
 ARMS_SPARE = 1.6
@@ -102,19 +103,19 @@ def beacons_of(count: int) -> int:
     return count + 1 if count else 0
 
 
-def _row(count: int, module: str, beacon: str) -> _Row:
+def _row(count: int, module: str, beacon: str, along: int | None = None) -> _Row:
+    """`along`: the row of beacons is as long as for this many plants; a shared one can be longer than this row of plants."""
+    along = count if along is None else along
     speed, more, power = EFFECT[module]
     b_speed, _, b_power = EFFECT[beacon]
     each, oil, mw = [], 0.0, 0.0
     for k in range(count):
-        near = 0 if beacon == "none" else sum(-5 <= 3 * j + 1 - 3 * k <= 5 for j in range(-1, count))
+        near = 0 if beacon == "none" else sum(-5 <= 3 * j + 1 - 3 * k <= 5 for j in range(-1, along))
         passed = BEACON_SLOTS * BEACON_SHARE * math.sqrt(near)
         crafts = (1 + SLOTS * speed + passed * b_speed) / CRAFT_SEC
         each.append(crafts * (1 + SLOTS * more))
         oil += crafts * OIL_EACH
         mw += MACHINES[PLANT].power_kw / 1000 * max(0.2, 1 + SLOTS * power + passed * b_power)
-    if beacon != "none":
-        mw += BEACON_MW * beacons_of(count)
     return _Row(count, each, oil, mw)
 
 
@@ -148,6 +149,8 @@ def _sized(wanted: float, belt: str, module: str, beacon: str, minutes: float, o
         rows = [_row(math.ceil(n / 2), module, beacon), _row(n // 2, module, beacon)]
         out = sum(min(lane, sum(r.each)) for r in rows)  # each side fills one lane
         uses = sum(r.mw + sum(ARM_MW[a] * k for a, k in map(_arm, r.each)) for r in rows)
+        if beacon != "none":
+            uses += sum(BEACON_MW * beacons_of(r.count) for r in rows)
         need, boilers = wanted, 0
         if own_power:
             boilers = math.ceil((uses + sum(r.oil for r in rows) * OIL_MW * for_oil) / BOILER_MW - 1e-9)
@@ -161,18 +164,22 @@ def _sized(wanted: float, belt: str, module: str, beacon: str, minutes: float, o
     return None
 
 
-def _side(g: _Ground, r: _Row, module: str) -> None:
-    """The plants above the belt with their oil and arms."""
+def _plants(g: _Ground, r: _Row, module: str) -> None:
+    """The plants above the belt with their arms."""
     for k, rate in enumerate(r.each):
         x = 3 * k
         g.put(PLANT, x, B - 4, N, "primary", recipe=RECIPE, modules={} if module == "none" else {module: SLOTS})
         name, arms = _arm(rate)
         for i in (1,) if arms == 1 else (0, 2):
             g.inserter(name, x + i, B - 1, N)
+
+
+def _oil_row(g: _Ground, count: int, west: int = -1) -> None:
+    """The pipe of light oil above `count` plants, from column `west`."""
     # A plant takes oil at either corner. Two neighbours share the short pipe between them, the rest runs under the ground
-    y, end = B - 5, 3 * r.count - 1
-    g.pipe([(-1, y), (0, y)], OIL)
-    if r.count == 1:
+    y, end = B - 5, 3 * count - 1
+    g.pipe([(x, y) for x in range(west, 1)], OIL)
+    if count == 1:
         return
     g.pipe([(1, y)], OIL)
     x = 2
@@ -188,6 +195,12 @@ def _side(g: _Ground, r: _Row, module: str) -> None:
 def _beacon_row(g: _Ground, count: int, beacon: str) -> None:
     for j in range(-1, count):
         g.put("beacon", 3 * j + 1, B - 8, N, "beacon", modules={beacon: BEACON_SLOTS})
+
+
+def _side(g: _Ground, r: _Row, module: str) -> None:
+    """The plants above the belt with their oil and arms."""
+    _plants(g, r, module)
+    _oil_row(g, r.count)
 
 
 def _own_boilers(g: _Ground, x0: int, boilers: int) -> int:
@@ -233,15 +246,19 @@ def _stock(g: _Ground, x0: int, belt: str, chests: int, slots: int) -> int:
     return x0 + 3 + chests
 
 
-def fuel_factory(wanted: float, belt: str = "transport-belt", module: str = "none", beacon: str = "none", minutes: float = 10.0,
-                 own_power: bool = True, copies: int = 1) -> FuelFactory:
-    """A factory that lets at least `wanted` solid fuel a second leave."""
+def _check_parts(belt: str, module: str, beacon: str) -> None:
     if belt not in BELTS:
         raise PlantError(f"unknown belt: {belt}; one of {', '.join(BELTS)}")
     if module not in MODULES:
         raise PlantError(f"unknown module: {module}; one of {', '.join(MODULES)}")
     if beacon not in BEACON_MODULES:
         raise PlantError(f"beacons take no {beacon} here; one of {', '.join(BEACON_MODULES)}")
+
+
+def fuel_factory(wanted: float, belt: str = "transport-belt", module: str = "none", beacon: str = "none", minutes: float = 10.0,
+                 own_power: bool = True, copies: int = 1) -> FuelFactory:
+    """A factory that lets at least `wanted` solid fuel a second leave."""
+    _check_parts(belt, module, beacon)
     if not (math.isfinite(wanted) and 0 < wanted <= BELTS[belt].items_per_sec):
         raise PlantError(f"solid fuel: up to {BELTS[belt].items_per_sec:g} per second on this belt, not {wanted:g}")
     if not (math.isfinite(minutes) and MINUTES[0] <= minutes <= MINUTES[1]):
@@ -267,9 +284,13 @@ def fuel_factory(wanted: float, belt: str = "transport-belt", module: str = "non
         if (i, B) not in g.at:
             g.put(belt, i, B, E, "in_belt")
     g.port("out", FUEL, "item", x, B, E, wanted)
+    _power(g)
+    return _finished(g, wanted, p, 2 * p.chests * p.slots * STACK, copies)
+
+
+def _power(g: _Ground) -> None:
     electric = {PLANT, "beacon", "steam-engine", *ARM_MW}
     feed_with_poles(g, [e for e in g.things if e.name in electric])
-    return _finished(g, wanted, p, 2 * p.chests * p.slots * STACK, copies)
 
 
 def _finished(g: _Ground, wanted: float, p: _Plan, stock: int, copies: int) -> FuelFactory:
@@ -325,24 +346,50 @@ class FullBeltsRequest(BaseModel):
 
 
 def full_belts(belt: str, belts: int = 1, module: str = "none", beacon: str = "none") -> FuelFactory:
-    """`belts` full belts of solid fuel: the same factory again and again, one above another, with one pipe of light oil for all."""
+    """`belts` full belts of solid fuel, one factory above another, with one column of light oil for all.
+
+    Neighbours share what lies between them: the row of oil, or with beacons the row of beacons (each then has its own oil)."""
+    _check_parts(belt, module, beacon)
     rate = BELTS[belt].items_per_sec
-    p = _plan(rate, belt, module, beacon, 0, False)
-    one = fuel_factory(rate, belt, module, beacon, 0, False)
-    high = one.variant.tile_height
-    g, pipe = _Ground(), next(q for q in one.ports if q["way"] == "in")
+    a, b = (r.count for r in _plan(rate, belt, module, beacon, 0, False).rows)  # above and below the belt; a >= b
+    beacons = beacon != "none"
+    period = 14 if beacons else 10  # rows from one belt to the next
+    west = -3 if beacons else -1  # the column of oil, left of the beacons
+    g, rows = _Ground(), []
+
+    def add(build: Any, dy: int, below: bool = False) -> None:
+        h = _Ground()
+        build(h)
+        g.add(h.mirrored(2 * B) if below else h, 0, dy)
+
     for k in range(belts):
-        for e in one.variant.entities:
-            g._take(e.model_copy(update={"y": e.y + k * high, "icon_name": None, "icon_type": None, "flow_per_sec": 0.0} if e.name == "pipe" else {"y": e.y + k * high}))
-        g.ports += [{**q, "y": q["y"] + k * high} for q in one.ports if q["way"] == "out"]
-    trunk = -1  # left of everything, also of the beacons, which reach over the pipes of their own factory
+        dy, last = k * period, k == belts - 1
+        # A shared row of beacons is as long as the plants above the next belt need, so those below this one get more
+        pair = [_row(a, module, beacon), _row(b, module, beacon, b if last else a)]
+        for below, r in enumerate(pair):
+            add(lambda h: _plants(h, r, module), dy, bool(below))
+        add(lambda h: _oil_row(h, a, west), dy)
+        if beacons or last:  # without beacons the next belt's row of oil serves the plants below this one
+            add(lambda h: _oil_row(h, b, west), dy, True)
+        if beacons:
+            add(lambda h: _beacon_row(h, a, beacon), dy)
+            if last:
+                add(lambda h: _beacon_row(h, b, beacon), dy, True)
+        rows += pair
+    low = (belts - 1) * period + B + 5
+    g.pipe([(west, y) for y in range(B - 5, low + 1)], OIL)
+    east = max(e.x2 for e in g.things)
+    made = sum(min(BELTS[belt].items_per_sec / 2, sum(r.each)) for r in rows)
     for k in range(belts):
-        g.pipe([(x, pipe["y"] + k * high) for x in range(trunk, pipe["x"])], OIL)
-    g.pipe([(trunk, y) for y in range(pipe["y"], pipe["y"] + (belts - 1) * high + 1)], OIL)
-    g.port("in", OIL, "fluid", trunk, pipe["y"], W, pipe["per_sec"] * belts)
-    g.join_poles()
-    whole = _Plan(p.rows * belts, p.made * belts, p.uses_mw * belts, 0, 0, 0, False)
-    return _finished(g, rate * belts, whole, 0, 1)
+        y = B + k * period
+        for i in range(east + 1):
+            if (i, y) not in g.at:
+                g.put(belt, i, y, E, "in_belt")
+        g.port("out", FUEL, "item", east, y, E, rate)
+    g.port("in", OIL, "fluid", west, B, W, sum(r.oil for r in rows) * min(1.0, rate * belts / sum(sum(r.each) for r in rows)))
+    _power(g)
+    uses = sum(r.mw for r in rows) + sum(ARM_MW[x] * n for r in rows for x, n in (_arm(q) for q in r.each)) + BEACON_MW * sum(e.name == "beacon" for e in g.things)
+    return _finished(g, rate * belts, _Plan(rows, made, uses, 0, 0, 0, False), 0, 1)
 
 
 def blueprint_of(f: FuelFactory) -> str:

@@ -20,7 +20,7 @@ from bp_studio.models import BlueprintVariant, PlacedEntity, StudioConfig
 from bp_studio.power_plants import ACCUMULATOR_FLOW_MW, ACCUMULATOR_MJ, PlantError, PowerPlant, _Ground
 
 ROD, COLLECTOR = "lightning-rod", "lightning-collector"
-LIMITS = (0.5, 1000.0)
+LIMITS = (0.5, 20_000.0)
 # Tiles between two attractors at which their catch areas hardly overlap and leave no gaps
 APART = {ROD: 36, COLLECTOR: 54}
 CATCH = {ROD: 25, COLLECTOR: 35}  # an attractor takes every strike within so many tiles
@@ -73,7 +73,7 @@ def _attractors(mw: float, attractor: str) -> int:
     for (a, x), (b, y) in zip(table, table[1:]):
         if mw <= b:
             return math.ceil(x + (y - x) * math.log(mw / a) / math.log(b / a) - 1e-9)
-    return table[-1][1]
+    return math.ceil(mw * table[-1][1] / table[-1][0] - 1e-9)  # big fields: in step with the load (checked up to 5000 MW, a tenth less is too little)
 
 
 def _accumulators(mw: float) -> int:

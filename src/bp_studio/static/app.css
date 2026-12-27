@@ -652,11 +652,20 @@
   body.mode-mall .stage, body.mode-mall .rail, body.mode-mall .foot { display: none !important; }
   /* ---- Power plants: like the own blueprint, with a choice of kinds ---- */
   #powerView p { margin: 0; }
+  #platformView p { margin: 0; }
+  #platformView .ow-right { position: relative; }
+  @media (max-width: 760px) { #platformView .ow-right:has(.ow-empty.hidden) { order: -1; } }
   .pw-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
   .pw-kind { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: var(--s1) var(--s3); text-align: left; font-size: var(--fs-s); color: var(--text); background: var(--raised); border: 1px solid var(--line-strong); box-shadow: var(--lift); border-radius: var(--r-s); transition: border-color var(--quick), background var(--calm), transform var(--quick); }
   .pw-kind:hover:not(:disabled) { background: var(--accent-soft); color: var(--head); border-color: var(--accent); }
   .pw-kind:active { box-shadow: var(--pressed); transform: translateY(1px); }
   .pw-kind.active, .pw-kind.active:hover { background: var(--accent); border-color: var(--edge); color: var(--accent-ink); box-shadow: var(--pressed); font-weight: 600; }
+  #pwBurnItems { display: grid; gap: var(--s1); }
+  #pwBurnSum { transition: color var(--calm); }
+  #pwBurnSum.bad { color: var(--danger); }
+  .pw-left { display: grid; grid-template-columns: auto 1fr 96px; align-items: center; gap: var(--s2); color: var(--text); }
+  .pw-left input { min-height: var(--ctl); min-width: 0; width: 100%; text-align: right; transition: border-color var(--quick); }
+  .pw-left input.bad { border-color: var(--danger); }
   .pw-fac { display: grid; gap: var(--s4); align-content: start; }
   .pw-label { display: flex; align-items: center; gap: var(--s1); }
   .pw-label label { flex: 1; }
@@ -710,7 +719,7 @@
   .mall-page.mall-bench { max-width: none; height: 100%; }
   .mall-body:has(.mall-bench:not(.hidden)) { padding: 0; overflow: hidden; }
   .ml-result { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); height: 100%; min-height: 420px; }
-  .ml-side { overflow-y: auto; padding: var(--s3) var(--s4) var(--s4); border-right: 1px solid var(--edge); background: var(--panel); display: grid; align-content: start; gap: var(--s4); }
+  .ml-side { overflow-y: auto; padding: var(--s3) var(--s4) var(--s4); border-right: 1px solid var(--edge); background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4); }
   .ml-stage { position: relative; min-height: 0; background: var(--d-ground); }
   body.mode-mall .ml-stage > .stage { position: absolute; inset: 0; display: block !important; }
   .ml-stage #working, .ml-stage #emptyHint, .ml-stage #noResult { display: none !important; }
@@ -768,6 +777,14 @@
   .tip-table :is(th:first-child) { text-align: left; }
   /* A new plant is on its way: only when it takes longer than a blink */
   #powerView .ow-right { position: relative; }
+  .pw-sum { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s4); padding: var(--s4); overflow: auto; background: var(--ground); opacity: 0; visibility: hidden; transition: opacity var(--calm), visibility var(--calm); }
+  .pw-sum.on { opacity: 1; visibility: visible; }
+  .pw-sum ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); width: min(420px, 100%); }
+  .pw-sum li { display: grid; grid-template-columns: 40px auto 1fr; align-items: center; gap: var(--s3); }
+  .pw-sum li > :first-child { width: 40px; height: 40px; }
+  .pw-sum b { font-family: var(--font-head); font-size: 28px; font-weight: 600; }
+  .pw-sum li span { color: var(--muted); font-size: var(--fs-s); }
+  .pw-sum p { max-width: 420px; color: var(--muted); font-size: var(--fs-s); }
   .pw-wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3); color: var(--text); background: color-mix(in srgb, var(--edge) 62%, transparent); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--calm), visibility var(--calm); }
   .pw-wait.on { opacity: 1; visibility: visible; transition-delay: .35s; }
   .pw-wait i { width: 34px; height: 34px; border: 3px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: pw-turn 1s linear infinite; }
@@ -810,11 +827,16 @@
     .ow-right { min-height: 46dvh; } .ow-right:has(.ow-empty:not(.hidden)) { min-height: 130px; }
     #powerView .ow-right, #ownView .ow-right:has(.ow-empty.hidden) { order: -1; }
     .ow-right { transition: min-height var(--calm) var(--soft); } html.calm .ow-right { transition: none; } }
+  /* How well the size of a plant uses its reactors */
+  .pw-use i { display: block; height: 6px; margin: var(--s2) 0 var(--s1); background: var(--field); border-radius: var(--r-s); overflow: hidden; }
+  .pw-use b { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s var(--soft), background-color var(--quick); }
+  .pw-use[data-mark="top"] b { background: var(--ok); }
+  .pw-use[data-mark="low"] b { background: var(--danger); }
   /* Lists of buildings with their pictures: the real <select> stays for the value, out of sight */
   select.skinned { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .pick-skin { min-width: 0; width: 100%; }
   .pick-skin .ml-pick-btn { gap: var(--s2); width: 100%; max-width: 100%; overflow: hidden; }
-  .pick-skin .pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .pick-skin .menu { max-height: 320px; overflow-y: auto; }
   .pick-skin .menu button > span:last-child { margin-left: 0; color: var(--text); }
   .pick-skin .ml-pick-btn svg { margin-left: auto; flex: none; }
@@ -903,11 +925,14 @@
   .rail-gear b { display: flex; align-items: center; gap: var(--s2); font-weight: 500; }
   /* A tip, with the yellow bulb of the game's tips */
   .bulb { color: var(--warn); flex: none; }
-  .tip-card { display: grid; gap: var(--s2); padding: var(--s3); margin-top: var(--s1); background: var(--field); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--r-m); box-shadow: var(--sunk); }
-  .tip-head { display: flex; align-items: center; gap: var(--s2); }
-  .tip-head b { font-size: var(--fs-m); font-weight: 600; color: var(--head); }
-  .tip-card p { margin: 0; font-size: var(--fs-s); line-height: 1.5; color: var(--muted); }
   .tips-btn .bulb { color: inherit; }
+  .pw-label > .btn.icon { transition: opacity var(--calm), visibility var(--calm), background-color var(--quick), border-color var(--quick); }
+  .btn.icon.tip-off { opacity: 0; visibility: hidden; }
+  .pw-label > :is(label, small, span) { flex: 1; }
+  .result-head:has(> .why) { grid-template-columns: auto 1fr auto; }
+  .result-head > .btn.why { grid-column: 3; grid-row: 1 / span 2; margin: 0 0 0 auto; flex: none; }  /* a phone lays the head out as one line */
+  .set-keys p { white-space: pre-line; }
+  @media (pointer: coarse) { .set-keys { display: none; } }  /* the same question as touchOnly() */
   .tips-h { display: flex; align-items: center; gap: var(--s2); }
   /* The welcome (1.0.0): three machines joined by a belt that runs, the words, two ways on */
   .welcome-art { display: flex; justify-content: center; padding: var(--s5) 0 var(--s1); color: var(--accent-text); }
@@ -973,7 +998,8 @@
   #mlKpis { flex: 1 1 460px; grid-template-columns: repeat(3, minmax(90px, auto)); justify-content: start; }
   .ml-feed-hint { grid-column: 1 / -1; margin: 0; max-width: 72ch; }
   .mall-page .bar-row + .bar-row { margin-top: var(--s2); }
-  .ml-search, .ml-pick { position: relative; }
+  .ml-search, .ml-pick { position: relative; min-width: 0; }
+  .ml-gear > .field { min-width: 0; }  /* a long name is cut, not laid over the next field */
   .ml-search input { width: 100%; }
   .ml-suggest { width: 100%; min-width: 280px; max-height: 340px; overflow-y: auto; }
   .ml-suggest button, .ml-pick .menu button { display: flex; align-items: center; gap: var(--s2); color: var(--text); }
@@ -1008,7 +1034,8 @@
     .mode-card svg { width: 36px; height: 36px; grid-row: 1 / span 2; align-self: center; }
 
     /* Top: mode, tips and options; then what to make; then its windows and Start */
-    .brand { display: none; }
+    .brand { padding: 0; align-self: center; }  /* the number of the version alone, after the mode */
+    .mode-btn { order: -1; }
     .top { padding: var(--s2); row-gap: var(--s2); }
     .top .grow { order: 0; }
     .top .tips-btn, #btnOptions { order: 1; }
@@ -1100,7 +1127,8 @@
     :root { --rail-w: 270px; }
     body, body.bare { grid-template: auto minmax(0, 1fr) auto / var(--rail-w) minmax(0, 1fr); grid-template-areas: "top top" "rail stage" "foot foot"; }
     body.bare { grid-template-columns: 0 minmax(0, 1fr); }
-    .brand, .rate-min, .top .count, .top .grow { display: none; }
+    .rate-min, .top .count, .top .grow { display: none; }
+    .brand { padding: 0; }
     .top { flex-wrap: nowrap; gap: var(--s2); padding: var(--s1) var(--s2); }
     .top .ask { order: 0; flex: 1 1 0; min-width: 0; }
     .top .ask > .product { flex: 1 1 0; min-width: 0; max-width: none; }
@@ -1156,7 +1184,7 @@ body:has(.web-start.slim) .mode-box { margin-bottom: 110px; }  /* the last card 
   .link-note > span { flex: 1 1 260px; }
   .link-note > [hidden], #rpBlueprintRow[hidden] { display: none; }
   .link-note input { flex: 1 1 100%; min-width: 0; }
-  body.mode-mall #btnShare { display: none; }
+  body.mode-own:not(.mode-power, .mode-platform) #btnShare { display: none; }  /* an own blueprint is not in a link */
   #rpText { height: min(42dvh, 340px); resize: vertical; }
   .rp-about { display: block; margin: 0; }
   #btnReportNone { justify-self: center; }

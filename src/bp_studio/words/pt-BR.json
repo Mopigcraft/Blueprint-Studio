@@ -26,6 +26,11 @@
   "bus": "O barramento entra pelo oeste, de cima para baixo (faixa norte | faixa sul):",
   "belt": "Esteira",
   "fluid_in": "{f} entra por um cano na borda leste, quadrado {y} a partir do topo",
+  "station": "Estação",
+  "panel": "Entrada: {f}",
+  "robots": "Robôs trazem: {items}",
+  "cold": "Em Áquilo tudo congela: coloque tubos de calor ao lado das máquinas, dos insersores e dos canos.",
+  "fluid_station": "{f}: conecte um cano à estação {p}, bloco {x} a partir do oeste, {y} a partir do topo",
   "fluid_in_south": "{f} entra pelo sul: um cano subterrâneo sob o quadrado {x} a partir do oeste"
  },
  "mall_blocks": {

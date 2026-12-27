@@ -394,6 +394,16 @@ local function setup_one(idx, r, force)
       if behind and front then edge_segments[front] = true end
     end
   end
+  -- A fluid the caller brings by an infinity pipe (the port of a mall's station): it flows through the pipes of the
+  -- layout itself, nothing is put into the machines for it
+  local piped = {}
+  for _, p in ipairs(r.pipes or {}) do
+    local pipe = surf.create_entity({name = "infinity-pipe", position = {st.x0 + p.x + 0.5, st.y0 + p.y + 0.5}, force = force})
+    if pipe then
+      pipe.set_infinity_pipe_filter({name = p.name, percentage = 1.0, mode = "at-least"})
+      piped[p.name] = true
+    end
+  end
   local function fed_from_edge(ent, name)
     if not checked then return true end
     if touches_edge(ent) then return true end
@@ -431,7 +441,7 @@ local function setup_one(idx, r, force)
   for _, m in ipairs(st.machines) do
     local recipe = recipe_of(m.ent)
     for _, ing in pairs(recipe and recipe.ingredients or {}) do
-      if ing.type == "fluid" and not produced[ing.name] then
+      if ing.type == "fluid" and not produced[ing.name] and not piped[ing.name] then
         if fed_from_edge(m.ent, ing.name) then
           st.wet[#st.wet + 1] = {ent = m.ent, name = ing.name}
         else

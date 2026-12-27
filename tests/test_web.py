@@ -141,6 +141,6 @@ def test_the_page_starts_without_waiting_for_python(tmp_path: Path, monkeypatch)
     first = json.loads((tmp_path / "first.json").read_text(encoding="utf-8"))
     bridge = (ROOT / "web" / "bridge.js").read_text(encoding="utf-8")
     assert set(first) == {"/api/catalog", "/api/mall/options"} and all(f'"{p}"' in bridge for p in first)
-    assert first["/api/catalog"]["game_check"] == {"problem": "browser"} and first["/api/mall/options"]["game"] is False
+    assert first["/api/catalog"]["game_check"] == {"problem": None} and first["/api/mall/options"]["game"] is False
     assert len(first["/api/catalog"]["recipes"]) > 200 and "cpu_count" in first["/api/catalog"]
     assert str(tmp_path) not in json.dumps(first) and str(Path.home().name) not in json.dumps(first)

@@ -39,16 +39,25 @@ def feed_with_poles(s: Any, users: list[PlacedEntity]) -> None:
     x0, x1 = min(e.x for e in s.things), max(e.x2 for e in s.things)
     y0, y1 = min(e.y for e in s.things), max(e.y2 for e in s.things)
     free = [(x, y) for x in range(x0, x1) for y in range(y0, y1) if (x, y) not in s.at]
-    feeds = {t: {i for i, e in enumerate(users) if e.x - 4 < t[0] < e.x2 + 3 and e.y - 4 < t[1] < e.y2 + 3} for t in free}
+    feeds: dict[tuple[int, int], set[int]] = {t: set() for t in free}
+    for i, e in enumerate(users):
+        for x in range(e.x - 3, e.x2 + 3):
+            for y in range(e.y - 3, e.y2 + 3):
+                if (x, y) in feeds:
+                    feeds[x, y].add(i)
     left, poles = set(range(len(users))), []
+    reach = int(WIRE)
+    steps = [(dx, dy) for dx in range(-reach, reach + 1) for dy in range(-reach, reach + 1) if math.hypot(dx, dy) <= WIRE]
+    wired: set[tuple[int, int]] = set()  # tiles in reach of a pole
     while left:
-        near = [t for t in free if any(math.dist(t, q) <= WIRE for q in poles)] if poles else free
+        near = [t for t in free if t in wired] if poles else free
         best = max(near, key=lambda t: len(feeds[t] & left), default=None)
         way = [best] if best and feeds[best] & left else pole_way(free, poles, lambda t: bool(feeds[t] & left))
         if not way:
             raise AssertionError("no place for poles")
         for t in way:
             poles.append(t)
+            wired.update((t[0] + dx, t[1] + dy) for dx, dy in steps)
             left -= feeds[t]
             free.remove(t)
     for x, y in poles:

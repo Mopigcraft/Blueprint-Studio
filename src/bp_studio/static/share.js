@@ -3,7 +3,8 @@
 // offers, nothing of it is put into the page as HTML, and nothing is searched for by opening it.
 
 // ---- a link to the settings ----
-const LINK_VERSION = 1, LINK_MOST = 4000;  // characters after "#"
+// 1: the production line. 2: the mall, the power plants and the space platform ("mode" says which); an older page calls such a link newer
+const LINK_VERSION = 1, LINK_NEWEST = 2, LINK_MOST = 4000;  // characters after "#"
 // name in the link -> the field of the page; its options say which values exist
 const LINK_PICKS = {
   preset: "selModulePreset", quality: "selQuality", belt: "selBelt", inserter: "selInserter", pole: "selPole",
@@ -15,8 +16,8 @@ const LINK_TICKS = {weaving: "chkWeaving", panels: "chkSignposts", lamps: "chkLa
 const LINK_LISTS = {speed: "products", outside: "items"};  // name -> which known names it may hold
 
 // The text after "#": the version first and "end" last, so that a cut off address is seen as one
-function encodeLink(values) {
-  const p = new URLSearchParams({set: LINK_VERSION});
+function encodeLink(values, version = LINK_VERSION) {
+  const p = new URLSearchParams({set: version});
   for (const [key, v] of Object.entries(values)) {
     if (v !== undefined && v !== null) p.set(key, Array.isArray(v) ? v.join(",") : typeof v === "boolean" ? (v ? "1" : "0") : String(v));
   }
@@ -24,17 +25,159 @@ function encodeLink(values) {
   return p.toString();
 }
 
-// null: not such a link. {error}: nothing of it is used. {values, skipped}: what was understood and how much was not.
-// known: {products: Set, items: Set, options: {name: [values]}, rate: [least, most]}
+// ---- the mall and the power plants in a link ----
+// Lists are joined with "_" and amounts with "*": an address keeps both as they are, so a long mall fits
+const LINK_MALL_PICKS = ["belt", "inserter", "machine", "pole", "chest"];
+const LINK_MALL_NUMBERS = {fill: "fill_minutes", search: "search_sec", target: "target_minutes"};
+const LINK_MALL_SOURCES = {sb: "belt", sm: "made", sc: "chest"};
+// name in the link (a path into the settings of the power plants) -> what it holds
+const LINK_POWER = {fuel: "word", belt: "word", row: "number", longest: "bool", planet: "word", block: "number", roboports: "bool",
+  collector: "bool", towerFuel: "word", belts: "number", fullBelt: "word", "burn.on": "bool", "burn.top": "bool", "burn.fuel": "word",
+  "burn.items": "amounts", "factory.on": "bool", "factory.module": "word", "factory.beacon": "word", "factory.minutes": "number",
+  "factory.own_power": "bool"};
+
+// The settings of a mall under the names of the link
+function mallLink({products, sources, gear, touched}, noRobots) {
+  const counts = {};
+  for (const p of products) counts[p.slots] = (counts[p.slots] || 0) + 1;
+  const common = Number(Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || 1);  // said once for all
+  const v = {mode: "mall", p: products.map(p => p.slots === common ? p.recipe : `${p.recipe}*${p.slots}`).join("_")};
+  if (common !== 1) v.s = common;
+  for (const [key, source] of Object.entries(LINK_MALL_SOURCES)) {
+    const items = Object.keys(sources).filter(n => sources[n] === source);
+    if (items.length) v[key] = items.join("_");
+  }
+  for (const key of LINK_MALL_PICKS) v[key] = gear[key];
+  for (const [key, name] of Object.entries(LINK_MALL_NUMBERS)) v[key] = gear[name];
+  return Object.assign(v, {bots: !noRobots, timed: !!touched.fill_minutes});  // timed: the minutes per chest were set by hand
+}
+
+// The settings of a power plant under the names of the link: only what matters for its kind
+function powerLink(g) {
+  const v = {mode: "power", kind: g.kind}, burn = g.kind === "heating" && g.burn.on;
+  const put = (...paths) => { for (const path of paths) v[path] = path.split(".").reduce((o, k) => o[k], g); };
+  const factory = ["on", "module", "beacon", "minutes", "own_power"].map(k => `factory.${k}`);
+  if (g.kind === "fuel") put("belts", "fullBelt", "factory.module", "factory.beacon");
+  else v.mw = g.mw[burn ? "burn" : g.kind];
+  if (g.kind === "steam") { put("fuel", "belt", "row", "longest"); if (g.fuel === "solid-fuel") put(...factory); }
+  if (g.kind === "solar") { put("planet", "block"); if (!g.block) put("roboports"); }
+  if (g.kind === "lightning") put("collector");
+  if (g.kind === "heating") {
+    put("burn.on");
+    if (burn) {
+      put("burn.top", "burn.fuel");
+      v["burn.items"] = Object.entries(g.burn.items).map(([n, a]) => `${n}*${a}`).join("_");
+    } else put("towerFuel", "belt");
+  }
+  return v;
+}
+
+// A number written plainly, within [least, most]; null: anything else
+function linkNumber(text, [least, most] = [0, 1e6], whole = false) {
+  const n = Number(text);
+  return (whole ? /^\d{1,6}$/ : /^\d{1,6}(\.\d{1,20})?$/).test(text) && n >= least && n <= most ? n : null;
+}
+
+// known: {products: Set, items: Set, options: {name: [values]}, limits: {slots, fill, search, target}}
+function decodeMall(p, known) {
+  if (!p.has("p")) return {error: "bad"};
+  const values = {products: [], sources: {}, gear: {}, noRobots: false, timed: false};
+  let skipped = 0;
+  const common = p.has("s") ? linkNumber(p.get("s"), known.limits.slots, true) : 1;
+  for (const key of new Set(p.keys())) {
+    if (["set", "end", "mode", "shape"].includes(key)) continue;  // a link of 1.5.6 being made could name a shape; there is one now
+    const v = p.get(key);
+    if (key === "p") {
+      const seen = new Set();
+      for (const part of v.split("_").filter(Boolean)) {
+        const [recipe, own, more] = part.split("*");
+        const slots = own === undefined ? common ?? 1 : linkNumber(own, known.limits.slots, true);
+        if (more !== undefined || slots === null || !known.products.has(recipe) || seen.has(recipe)) { skipped++; continue; }
+        seen.add(recipe);
+        values.products.push({recipe, slots});
+      }
+    } else if (key === "s") {
+      if (common === null) skipped++;
+    } else if (Object.hasOwn(LINK_MALL_SOURCES, key)) {
+      for (const item of v.split("_").filter(Boolean)) {
+        if (known.items.has(item)) values.sources[item] = LINK_MALL_SOURCES[key]; else skipped++;
+      }
+    } else if (LINK_MALL_PICKS.includes(key)) {
+      if (known.options[key].includes(v)) values.gear[key] = v; else skipped++;
+    } else if (Object.hasOwn(LINK_MALL_NUMBERS, key)) {
+      const n = linkNumber(v, known.limits[key]);
+      if (n !== null) values.gear[LINK_MALL_NUMBERS[key]] = n; else skipped++;
+    } else if ((key === "bots" || key === "timed") && (v === "0" || v === "1")) {
+      if (key === "bots") values.noRobots = v === "0"; else values.timed = v === "1";
+    } else skipped++;
+  }
+  return {mode: "mall", values, skipped};
+}
+
+// known: {kinds: [names], take(kept): the settings after the page's own check of them (pwTake)}
+function decodePower(p, known) {
+  const kind = p.get("kind");
+  if (!known.kinds.includes(kind)) return {error: "bad"};
+  const kept = {kind}, asked = [];
+  let skipped = 0;
+  const put = (path, value) => {
+    const keys = path.split("."), last = keys.pop();
+    keys.reduce((o, k) => o[k] ??= {}, kept)[last] = value;
+    asked.push(path);
+  };
+  const read = {
+    word: v => v, number: v => linkNumber(v), bool: v => v === "0" || v === "1" ? v === "1" : null,
+    amounts: v => {
+      const parts = v.split("_").filter(Boolean).map(part => part.split("*"));
+      const good = parts.filter(x => x.length === 2 && linkNumber(x[1]) !== null);
+      skipped += parts.length - good.length;
+      return Object.fromEntries(good.map(([n, a]) => [n, Number(a)]));
+    },
+  };
+  for (const key of new Set(p.keys())) {
+    if (["set", "end", "mode", "kind", "mw"].includes(key)) continue;
+    const value = Object.hasOwn(LINK_POWER, key) ? read[LINK_POWER[key]](p.get(key)) : null;
+    if (value === null) skipped++; else put(key, value);
+  }
+  if (p.has("mw")) {  // whose megawatts: the surplus of Gleba has its own
+    const n = linkNumber(p.get("mw"));
+    if (n === null) skipped++; else put(`mw.${kind === "heating" && kept.burn?.on ? "burn" : kind}`, n);
+  }
+  // what the page itself does not take over was not understood
+  const at = (o, path) => JSON.stringify(path.split(".").reduce((x, k) => x?.[k], o));
+  const got = known.take(kept);
+  const same = path => path === "burn.items"
+    ? Object.keys(kept.burn.items).length === Object.keys(got.burn.items).length && Object.entries(kept.burn.items).every(([n, a]) => got.burn.items[n] === a)
+    : at(got, path) === at(kept, path);
+  skipped += asked.filter(path => !same(path)).length;
+  return {mode: "power", values: kept, skipped};
+}
+// known: {sizes: [science a minute]}
+function decodePlatform(p, known) {
+  const spm = linkNumber(p.get("spm"), [0, 1e6], true);
+  if (!known.sizes.includes(spm)) return {error: "bad"};
+  return {mode: "platform", values: {spm}, skipped: [...new Set(p.keys())].filter(k => !["set", "end", "mode", "spm"].includes(k)).length};
+}
+// ---- end of the mall and the power plants in a link ----
+
+// null: not such a link. {error}: nothing of it is used. {values, skipped}: what was understood and how much was not
+// (with "mode" for the mall and the power plants).
+// known: {products: Set, items: Set, options: {name: [values]}, rate: [least, most], mall, power}
 function decodeLink(hash, known) {
   const text = String(hash || "").replace(/^#/, "");
   if (!text.startsWith("set=")) return null;
   if (text.length > LINK_MOST) return {error: "long"};
   const p = new URLSearchParams(text);
   const version = p.get("set");
-  if (/^\d{1,4}$/.test(version) && Number(version) > LINK_VERSION) return {error: "newer"};
-  if (version !== String(LINK_VERSION)) return {error: "bad"};
+  if (/^\d{1,4}$/.test(version) && Number(version) > LINK_NEWEST) return {error: "newer"};
+  if (version !== String(LINK_VERSION) && version !== String(LINK_NEWEST)) return {error: "bad"};
   if (!text.endsWith("&end=1")) return {error: "cut"};
+  if (version === String(LINK_NEWEST)) {
+    if (p.get("mode") === "mall" && known.mall) return decodeMall(p, known.mall);
+    if (p.get("mode") === "power" && known.power) return decodePower(p, known.power);
+    if (p.get("mode") === "platform" && known.platform) return decodePlatform(p, known.platform);
+    return {error: "bad"};
+  }
   const values = {};
   let skipped = 0;
   for (const key of new Set(p.keys())) {
@@ -74,15 +217,32 @@ function linkValues() {
 // The address of the program on a player's own computer opens for nobody else: such a link leads to the public page
 const PUBLIC_PAGE = "https://mopigcraft.github.io/Blueprint-Studio/";
 const linkPage = ({hostname, origin, pathname}) => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(hostname) ? PUBLIC_PAGE : origin + pathname;
-const linkAddress = () => `${linkPage(location)}#${encodeLink(linkValues())}`;
+// What follows "#" for the mode on the screen
+function linkText() {
+  const mode = mallPrefs().mode;
+  if (mode === "mall") return encodeLink(mallLink({...mallPrefs(), gear: mlRequest()}, mlNoRobots()), LINK_NEWEST);
+  if (mode === "power") return encodeLink(powerLink(POWER.gear), LINK_NEWEST);
+  if (mode === "platform") return encodeLink({mode, ...PLATFORM.gear}, LINK_NEWEST);
+  return encodeLink(linkValues());
+}
 
 function linkKnown() {
   const listed = catalog.recipes.filter(r => !r.problem);
+  const items = new Set(catalog.recipes.flatMap(r => [r.name, r.product]).filter(Boolean));
+  const o = MALL.options, limits = id => [Number(el(id).dataset.low), Number(el(id).dataset.high)];
   return {
     products: new Set(listed.map(r => r.name)),
-    items: new Set(catalog.recipes.flatMap(r => [r.name, r.product]).filter(Boolean)),
+    items,
     options: Object.fromEntries(Object.entries(LINK_PICKS).filter(([, id]) => el(id)).map(([key, id]) => [key, [...el(id).options].map(o => o.value)])),
     rate: [RATE_LEAST, RATE_MOST],
+    mall: o && {
+      products: new Set(o.recipes.map(r => r.name)),
+      items: new Set([...items, ...Object.keys(o.names)]),
+      options: {belt: o.belts, inserter: o.inserters, machine: o.machines, pole: o.poles, chest: o.chests},
+      limits: {slots: limits("mlSlotsAll"), fill: limits("mlFill"), search: limits("mlSearchSec"), target: limits("mlTarget")},
+    },
+    power: {kinds: PW_KINDS, take: kept => pwTake(kept, {...structuredClone(POWER.gear), row: 0})},
+    platform: {sizes: PF_SIZES},
   };
 }
 
@@ -111,13 +271,46 @@ async function setFromValues(v) {
   renderRecipeGrid();
 }
 
+// The lists of the mall come from the server; a link is checked against them
+async function linkMallOptions() {
+  if (MALL.options) return;
+  try { MALL.options = await (await fetch("/api/mall/options")).json(); } catch { return; }
+  mlFillSelects();
+}
+// The mall as a link or the undo says it; the drawing follows when the mode is opened
+function setMall({products, sources, gear, touched, noRobots}) {
+  mlDropCheck(); mlStopJob();
+  Object.assign(MALL, {products, sources, noRobots, auto: {}, touched, built: null, check: null, failed: null, rows: [], step: 1});
+  Object.assign(MALL.gear, gear);
+  if (MALL.options) mlFillSelects();
+  el("mlTarget").value = mlTarget();
+}
+function setPower(kept) {
+  if (POWER.busy) powerStop();
+  if (kept.kind === "steam") POWER.gear.row = 0;  // 0, "as many as the belt feeds", is not taken over by pwTake
+  pwTake(kept);
+  pwFit();
+  Object.assign(POWER, {part: "plant", built: null, check: null});
+  el("pwRange").classList.remove("bad");
+}
+function setPlatform(gear) {
+  if (PLATFORM.busy) platformStop();
+  Object.assign(PLATFORM, {gear, built: null, check: null});
+}
+// Shows the mode and builds what its form says now
+function showLinked(mode) {
+  pickMode(mode);
+  if (mode === "mall" && MALL.products.length) mlGo(ML_STEPS);
+}
+
 // Until the player keeps the link's settings (or presses Start), the settings file holds their own ones:
 // settings.js writes the settings through this
 const HELD = ["product", "rate", "planet", "sources", "outside", "gear", "speed", "tile", "modules", "panels", "weaving", "long_shapes", "patience", "limit", "book"];
-let linkHeld = null;  // {prefs, values, speed, mode}: how it was before the link
+let linkHeld = null;  // {mode, ask, line, mall, power, platform}: how it was before the links, only of what they changed
 function shareKept(now) {
   if (!linkHeld) return now;
-  return {...now, ...linkHeld.prefs, mall: now.mall && {...now.mall, mode: linkHeld.mode}};
+  const {line, mall, power, platform, mode} = linkHeld;
+  return {...now, ...line?.prefs, mall: now.mall && {...now.mall, ...mall, mode}, power: power || now.power, platform: platform || now.platform};
 }
 
 const linkNote = () => el("linkNote");
@@ -137,42 +330,68 @@ function closeLinkNote() {
   // a question that waits for an answer comes back instead of going away
   if (linkHeld && !el("linkUndo").hidden) return;
   linkNote().classList.remove("open");
-  if (linkHeld) sayLink(t("sh_ask"), "ask");
+  if (linkHeld) sayLink(t(linkHeld.ask), "ask");
 }
 
 async function openLink(hash) {
   if (!String(hash).startsWith("#set=")) return;
   history.replaceState(null, "", location.pathname + location.search);  // a reload does not apply it again
   await ready;
-  if (activeSimId) { sayLink(t("sh_busy")); return; }
+  const to = new URLSearchParams(String(hash).slice(1)).get("mode");
+  if (to === "mall" && String(hash).length <= LINK_MOST) await linkMallOptions();
   const got = decodeLink(hash, linkKnown());
   if (!got) return;
   if (got.error || !Object.keys(got.values).length) { sayLink(t(`sh_${got.error || "bad"}`)); return; }
-  const mode = mallPrefs().mode;
-  if (!linkHeld) {
+  if (!got.mode && activeSimId) { sayLink(t("sh_busy")); return; }
+  const mode = got.mode || "line";
+  linkHeld ??= {mode: mallPrefs().mode};
+  if (mode === "line" && !linkHeld.line) {
     const prefs = prefsNow();
-    linkHeld = {prefs: Object.fromEntries(HELD.map(k => [k, prefs[k]])), values: linkValues(), speed: [...speedSet], mode};
+    linkHeld.line = {prefs: Object.fromEntries(HELD.map(k => [k, prefs[k]])), values: linkValues(), speed: [...speedSet]};
   }
+  if (mode === "mall") linkHeld.mall ??= structuredClone({products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched});
+  if (mode === "power") linkHeld.power ??= structuredClone(POWER.gear);
+  if (mode === "platform") linkHeld.platform ??= {...PLATFORM.gear};
+  linkHeld.ask = got.mode ? "sh_ask_other" : "sh_ask";
   dropUndo();
-  if (mode !== "line" || !document.body.classList.contains("mode-picked")) pickMode("line");
-  await setFromValues(got.values);
-  sayLink([t("sh_ask"), got.skipped ? fill(t("sh_skipped"), {n: got.skipped}) : ""].filter(Boolean).join(" "), "ask");
+  if (mode === "line") {
+    if (mallPrefs().mode !== "line" || !document.body.classList.contains("mode-picked")) pickMode("line");
+    await setFromValues(got.values);
+  } else {
+    if (mode === "mall") {
+      const {products, sources, gear, noRobots, timed} = got.values;
+      // the gear of the link is a choice: what the reader has in the game does not replace it
+      setMall({products, sources, gear, noRobots, touched: {...MALL.touched, belt: true, inserter: true, machine: true, pole: true, fill_minutes: timed}});
+    } else if (mode === "platform") setPlatform(got.values);
+    else setPower(got.values);
+    showLinked(mode);
+  }
+  sayLink([t(linkHeld.ask), got.skipped ? fill(t("sh_skipped"), {n: got.skipped}) : ""].filter(Boolean).join(" "), "ask");
 }
 
 function keepLink() {
   if (!linkHeld) return;
   linkHeld = null;
+  MALL.noRobots = undefined;  // from now on the player's own game decides again
   linkNote().classList.remove("open");
   keepSoon();
 }
 async function undoLink() {
   const was = linkHeld;
-  if (!was || activeSimId) return;
+  if (!was || was.line && activeSimId) return;
   linkNote().classList.remove("open");
-  await setFromValues(was.values);
-  speedSet.clear(); was.speed.forEach(n => speedSet.add(n));
-  renderSpeedPicks();
-  if (was.mode !== "line") pickMode(was.mode);
+  if (was.line) {
+    await setFromValues(was.line.values);
+    speedSet.clear(); was.line.speed.forEach(n => speedSet.add(n));
+    renderSpeedPicks();
+  }
+  if (was.mall) setMall(structuredClone(was.mall));
+  if (was.power) {
+    if (POWER.busy) powerStop();
+    Object.assign(POWER, {gear: structuredClone(was.power), part: "plant", built: null, check: null});
+  }
+  if (was.platform) setPlatform({...was.platform});
+  if (was.mall || was.power || was.platform || was.mode !== mallPrefs().mode) showLinked(was.mode);
   linkHeld = null;
   keepSoon();
 }
@@ -180,10 +399,12 @@ async function undoLink() {
 el("linkUndo").onclick = undoLink;
 el("linkKeep").onclick = keepLink;
 el("linkClose").onclick = closeLinkNote;
-el("btnStart").addEventListener("click", keepLink);
+el("btnStart").addEventListener("click", () => { if (linkHeld?.line) keepLink(); });
 el("btnShare").onclick = async () => {
   await ready;
-  const address = linkAddress();
+  const text = linkText();
+  if (text.length > LINK_MOST) { sayLink(t("sh_too_big"), linkHeld ? "ask" : ""); return; }
+  const address = `${linkPage(location)}#${text}`;
   try {
     await navigator.clipboard.writeText(address);
     sayLink(t("sh_copied"), linkHeld ? "ask" : "");

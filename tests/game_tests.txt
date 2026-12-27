@@ -16,6 +16,7 @@ tests/test_fuel_factory.py::test_full_belts_in_factorio
 tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[100-False-productivity-module-3-speed-module-3]
 tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[100-True-none-none]
 tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[5-True-none-none]
+tests/test_heat_power.py::test_a_surplus_burns_whole_and_fuel_fills_the_gap_in_factorio
 tests/test_heat_power.py::test_heating_plants_give_the_planned_power_in_factorio
 tests/test_lab_chain.py::test_a_chain_of_labs_in_the_game
 tests/test_lamps.py::test_layout_with_lamps_in_real_factorio
@@ -27,6 +28,7 @@ tests/test_mall_blocks.py::test_a_block_mall_works_in_the_game_and_the_estimate_
 tests/test_mall_blocks.py::test_an_ordinary_list_fills_every_chest_in_the_game
 tests/test_mall_blocks.py::test_express_belts_are_made_in_the_game
 tests/test_mall_blocks.py::test_the_game_finds_logistic_chests_and_does_not_end_at_once
+tests/test_mall_stations.py::test_a_station_of_every_fluid_fills_its_chest_in_the_game
 tests/test_own.py::test_a_machine_without_a_pipe_to_the_outside_gets_no_fluid_in_the_game
 tests/test_own.py::test_a_pump_and_a_storage_tank_in_the_game
 tests/test_own.py::test_furnaces_as_the_game_measures_them[electric-furnace]

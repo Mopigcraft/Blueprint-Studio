@@ -35,14 +35,16 @@ from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, Studio
 
 PowerKind = Literal["steam", "solar", "nuclear", "fusion", "heating", "lightning"]
 KINDS: tuple[PowerKind, ...] = get_args(PowerKind)
-# Everything that burns and does not spoil. Spoilage is missing: a boiler would need 7.2 of it a second, more than its inserters bring
-Fuel = Literal["wood", "coal", "carbon", "solid-fuel", "rocket-fuel", "nuclear-fuel", "yumako-seed", "jellynut-seed"]
+# What a steam plant burns; heating towers take the seeds of Gleba too (and no wood: heat_power.py)
+STEAM_FUELS = ("wood", "coal", "solid-fuel", "rocket-fuel", "nuclear-fuel")
+Fuel = Literal["wood", "coal", "solid-fuel", "rocket-fuel", "nuclear-fuel", "yumako-seed", "jellynut-seed"]
 # No turbo belt: burner inserters further than about 100 tiles never start on it (measured), although fuel lies before them
 FuelBelt = Literal["transport-belt", "fast-transport-belt", "express-transport-belt"]  # not the turbo belt: burner inserters are too slow to catch things on it (216 MW planned, 117 measured)
 
 N, E, S, W = Direction21.NORTH, Direction21.EAST, Direction21.SOUTH, Direction21.WEST
 STEP = {N: (0, -1), E: (1, 0), S: (0, 1), W: (-1, 0)}
 SIZE = {  # facing north: width, height
+    "pump": (1, 2),
     "boiler": (3, 2), "steam-engine": (3, 5), "solar-panel": (3, 3), "accumulator": (2, 2), "substation": (2, 2),
     "nuclear-reactor": (5, 5), "heat-exchanger": (3, 2), "steam-turbine": (3, 5),
     "fusion-reactor": (6, 6), "fusion-generator": (3, 5), "cryogenic-plant": (5, 5), "roboport": (4, 4),
@@ -52,7 +54,7 @@ SIZE = {  # facing north: width, height
 ENGINE_MW = 0.9
 BOILER_MW = 1.8
 BOILER_WATER = 6.0  # per second
-FUEL_MJ = {"wood": 2.0, "coal": 4.0, "carbon": 2.0, "solid-fuel": 12.0, "rocket-fuel": 100.0, "nuclear-fuel": 1210.0, "yumako-seed": 4.0, "jellynut-seed": 4.0}
+FUEL_MJ = {"wood": 2.0, "coal": 4.0, "solid-fuel": 12.0, "rocket-fuel": 100.0, "nuclear-fuel": 1210.0, "yumako-seed": 4.0, "jellynut-seed": 4.0}
 WEAK_FUEL_MJ = 3.0  # below this one burner inserter (0.6 a second) does not keep up with a boiler
 PANEL_PEAK_MW = 0.06  # at noon in full light
 ACCUMULATOR_MJ = 5.0
@@ -76,9 +78,10 @@ FUSION_CELL_MJ = 40_000.0
 CRYO_MW = 1.5
 COOLED_PER_SEC = 4.0  # one cryogenic plant without modules
 
-LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 600.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0), "heating": (40.0, 500.0), "lightning": (0.5, 1000.0)}
+LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 2000.0), "solar": (1.0, 600.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0), "heating": (40.0, 500.0), "lightning": (0.5, 20_000.0)}
 DEFAULT_MW = {"steam": 40.0, "solar": 10.0, "nuclear": 480.0, "fusion": 1000.0, "heating": 120.0, "lightning": 48.0}
-COLUMNS = 100  # boilers side by side in one block at most: the water of one offshore pump, and pipes that long still work
+COLUMNS = 100  # boilers side by side that one offshore pump feeds (pipes that long still work); a longer row gets pumps between its parts
+ROW_MOST = 500  # boilers side by side in one row at most: 1500 tiles, 1800 MW
 TURBINE_ROWS = 17  # turbines one behind another at most, the steam goes through all of them
 PIPES_WIDE = 306  # the game stops the flow in pipes that together reach further than 320 tiles
 
@@ -93,10 +96,16 @@ class PlantRequest(BaseModel):
     roboports: bool = False
     planet: Planet = "nauvis"
     row: int = Field(default=0, ge=0, le=1000)  # steam only: boilers side by side at most; 0: as many as the belt feeds
+    surplus: dict[str, float] | None = None  # heating only: burn this much a second of what is left over (Gleba)
+    top_up: bool = False  # with `surplus`: add `fuel` when it is too little for `mw`
     collector: bool = False  # lightning only: collectors instead of rods
     block: SolarBlock = 0  # solar only: so many roboports, each in a block of 50 x 50; `mw` is then not used
 
     def build(self) -> PowerPlant:
+        if self.kind == "heating" and self.surplus is not None:
+            from bp_studio import heat_power
+
+            return heat_power.burn(self.surplus, self.top_up, self.mw, self.fuel)
         return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt, self.planet, self.block, self.row, self.collector)
 
 
@@ -131,7 +140,8 @@ class PowerPlant:
         out: dict[str, float] = {}
         for p in self.ports:
             if p["way"] == "in" and p["per_sec"]:
-                out[p["name"]] = round(out.get(p["name"], 0.0) + p["per_sec"], 4)
+                for name, amount in p.get("mix", {p["name"]: p["per_sec"]}).items():  # a belt may bring several things
+                    out[name] = round(out.get(name, 0.0) + amount, 4)
         return out
 
 
@@ -277,7 +287,41 @@ def _networks(poles: list[PlacedEntity]) -> list[list[PlacedEntity]]:
 
 # --- steam ------------------------------------------------------------------------------------------------------------
 
+FUEL_KEPT = 6  # pieces of fuel a boiler takes before its inserter lets the belt go on
+GAP = 4  # tiles between two parts of a row: a pipe, a pump two tiles long, a pipe
+PUMP_USE = 720.0  # water a second one pump carries here; it can do 1200, but one that is full slows down with the first lack of power,
+# then there is less steam and still less power (measured: 65% of the plan)
+
+
 def _steam_block(boilers: int, fuel: str, belt: str) -> _Ground:
+    """Two rows of boilers along one belt. All the water comes in at the west end and runs through the boilers; after every 100
+    side by side pumps take it out of the last ones and push it into the next part."""
+    g = _Ground()
+    part = 2 * COLUMNS
+    for k in range(math.ceil(boilers / part)):
+        left = boilers - k * part
+        x = k * (3 * COLUMNS + GAP)
+        g.add(_steam_part(min(part, left), fuel, belt, west=not k), x, 0)
+        if k:
+            rows = ((12, -1), (16, 1)) if left > 1 else ((12, -1),)
+            pumps = math.ceil(left * BOILER_WATER / len(rows) / PUMP_USE - 1e-9)
+            for y, way in rows:
+                ys = [y + way * i for i in range(pumps)]
+                g.pipe(((x - 4, q) for q in ys), "water")
+                g.pipe(((x - 1, q) for q in ys if (x - 1, q) not in g.at), "water")
+                for q in ys:
+                    g.put("pump", x - 3, q, E, "pump", fluid_name="water")
+                g.pole(x - 3, y - way, "small-electric-pole")
+                g.pole(x - 3, y + way * pumps, "small-electric-pole")
+            for i in range(2, GAP + 2):
+                g.put(belt, x - i, 14, E, "in_belt")
+    g.port("in", fuel, "item", -1, 14, W, boilers * BOILER_MW / FUEL_MJ[fuel])
+    g.port("in", "water", "fluid", -1, 12, W, boilers * BOILER_WATER)
+    return g
+
+
+def _steam_part(boilers: int, fuel: str, belt: str, west: bool = True) -> _Ground:
+    """One stretch of a row; `west`: the first one, its own poles stand where the others have pumps."""
     g = _Ground()
     upper = math.ceil(boilers / 2)
     small = "small-electric-pole"
@@ -296,7 +340,8 @@ def _steam_block(boilers: int, fuel: str, belt: str) -> _Ground:
         for x in range(0, 3 * count + 1, 6):
             h.pole(x, 5, small)
         h.pole(-1, 5, small)
-        h.pole(-1, 11, small)
+        if west:
+            h.pole(-1, 11, small)
         h.pipe([(-1, 12)], "water")
         return h
 
@@ -304,18 +349,26 @@ def _steam_block(boilers: int, fuel: str, belt: str) -> _Ground:
     if boilers > upper:
         g.add(half(boilers - upper).mirrored(28))
         g.tunnel((-1, 13), (-1, 15), "water")
-        g.pole(-1, 17, small)
+        if west:
+            g.pole(-1, 17, small)
     for x in range(-1, 3 * upper - 1):
         g.put(belt, x, 14, E, "in_belt")
-    g.port("in", fuel, "item", -1, 14, W, boilers * BOILER_MW / FUEL_MJ[fuel])
-    g.port("in", "water", "fluid", -1, 12, W, boilers * BOILER_WATER)
     return g
 
 
 def steam_block_mw(fuel: str, belt: str, row: int = 0) -> float:
     """The most one block gives: two rows of boilers (`row` side by side at most), fed by one belt that is 90% full."""
     columns = int(BELTS[belt].items_per_sec * 0.9 * FUEL_MJ[fuel] / BOILER_MW / 2 + 1e-9)
-    return 2 * min(COLUMNS, columns, row or COLUMNS) * BOILER_MW
+    return 2 * min(ROW_MOST, columns, row or ROW_MOST) * BOILER_MW
+
+
+def fill_seconds(plant: PowerPlant) -> float:
+    """How long the first fuel needs to reach the last boiler of a row at full load. Each boiler on the way first takes a few pieces
+    for itself and then burns its share, so ever less goes on to the next one."""
+    fuel = next(n for n in plant.variant.raw_inputs_per_sec if n in FUEL_MJ)
+    belt = max(BELTS[e.name].items_per_sec for e in plant.variant.entities if e.name in BELTS)
+    row, burns = plant.counts["boiler"] / plant.copies, BOILER_MW / FUEL_MJ[fuel]
+    return plant.variant.tile_width / (belt / 8) + FUEL_KEPT / burns * math.log(belt / (belt - burns * row))
 
 
 def _steam(mw: float, fuel: str, belt: str, row: int = 0) -> tuple[_Ground, float, dict[str, float], int]:
@@ -409,6 +462,26 @@ def _turbines_wide(columns: int, exchangers: int, turbines: int) -> int:
     return math.ceil(turbines / min(fits, key=sides))
 
 
+def _from_middle(spot: tuple[int, int, int], arms: int) -> tuple[int, float]:
+    """Exchangers fill a row from its middle, so that what a row lacks is missing at both ends alike."""
+    row, arm, side = spot
+    return row, abs(2 * arm + (side > 0) - (2 * arms - 1) / 2)
+
+
+def turbine_places(turbines: int, wide: int) -> list[tuple[int, int]]:
+    """(column, level) of every turbine, the left half like the right. A last level that is not full stands in the middle, or
+    at both ends where the middle has no column of its own; one turbine more where a half would be left over."""
+    full, rest = divmod(turbines, wide)
+    places = [(k, level) for level in range(full) for k in range(wide)]
+    if rest % 2 and not wide % 2:
+        rest += 1
+    if (wide - rest) % 2:
+        last = [*range(rest // 2), *range(wide - rest // 2, wide)]
+    else:
+        last = [(wide - rest) // 2 + k for k in range(rest)]
+    return places + [(k, full) for k in last]
+
+
 def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _Ground:
     """One row of reactors (rows 0-4) with everything above it; `wide`: turbines side by side."""
     g = _Ground()
@@ -436,7 +509,7 @@ def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _G
 
     arms = max(1, min(_arms(columns), math.ceil(exchangers / 2)))
     first = round((5 * columns - 1) / 2 - 3 * (arms - 1))
-    spots = sorted(((r, a, side) for r in range(math.ceil(exchangers / 2 / arms)) for a in range(arms) for side in (-1, 1)), key=lambda s: s[0])[:exchangers]
+    spots = sorted(((r, a, side) for r in range(math.ceil(exchangers / 2 / arms)) for a in range(arms) for side in (-1, 1)), key=lambda s: _from_middle(s, arms))[:exchangers]
     rows = spots[-1][0] + 1
     main = -5 - 3 * rows  # the row of the water pipe
     header = main - 2
@@ -469,8 +542,7 @@ def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _G
     left = round((min(tall) + max(tall)) / 2 - 3 * wide / 2)
     centres = [left + 3 * k + 1 for k in range(wide)]
     g.pipe(((x, header) for x in range(min([*centres, *tall]), max([*centres, *tall]) + 1)), "steam")
-    for n in range(turbines):
-        k, level = n % wide, n // wide
+    for k, level in turbine_places(turbines, wide):
         y = header - 5 - 6 * level
         g.put("steam-turbine", left + 3 * k, y)
         if level:
@@ -645,8 +717,8 @@ def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool
     if not (block or math.isfinite(mw) and low <= mw <= high):
         raise PlantError(f"{kind}: from {low:g} to {high:g} MW, not {mw:g}")
     if kind == "steam":
-        if fuel not in FUEL_MJ:
-            raise PlantError(f"unknown fuel: {fuel}; one of {', '.join(FUEL_MJ)}")
+        if fuel not in STEAM_FUELS:
+            raise PlantError(f"unknown fuel: {fuel}; one of {', '.join(STEAM_FUELS)}")
         if belt not in get_args(FuelBelt):
             raise PlantError(f"unknown belt: {belt}; one of {', '.join(get_args(FuelBelt))}")
         if row and row < 2:
@@ -687,8 +759,13 @@ def blueprint_of(p: PowerPlant) -> str:
 
     v = p.variant
     lines = [f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)", f"{p.planned_mw:g} MW planned | {v.tile_width}x{v.tile_height}"]
-    lines += [f"In: {name.replace('-', ' ')} {amount:.3g}/s" for name, amount in p.supplies().items()]
+    mix: dict[str, float] = getattr(p, "surplus", {})
+    lines += [f"In: {name.replace('-', ' ')} {amount:.3g}/s" for name, amount in p.supplies().items() if name not in mix]
     lines += [f"For the first start: {start_text(name, amount)}" for name, amount in p.first_start.items()]
+    if mix:
+        lines.append("In, mixed on one belt: " + ", ".join(f"{name.replace('-', ' ')} {amount:.3g}" for name, amount in mix.items()) + "/s")
+        if p.top_up:  # type: ignore[attr-defined]
+            lines.append("Fuel on its own belt is taken only while a tower is colder than 800 degrees.")
     if p.kind == "lightning":
         lines = [lines[0], f"{p.planned_mw:g} MW planned: paste this {v.tile_width}x{v.tile_height} tile {p.copies} times, side by side; the islands may break the rows.",
                  "The accumulators need a few nights to fill."]

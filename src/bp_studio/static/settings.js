@@ -57,6 +57,7 @@ const prefsNow = () => ({
   mall: typeof mallPrefs === "function" ? mallPrefs() : PREFS.mall,
   own: typeof ownPrefs === "function" ? ownPrefs() : PREFS.own,
   power: typeof powerPrefs === "function" ? powerPrefs() : PREFS.power,
+  platform: typeof platformPrefs === "function" ? platformPrefs() : PREFS.platform,
   save_blocks: savedBlocks,
   welcome: PREFS.welcome || undefined, ask: PREFS.welcome ? undefined : PREFS.ask,
   have: PREFS.have, have_rate: PREFS.have_rate, panels_taken: panelsTaken || undefined,

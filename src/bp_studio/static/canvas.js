@@ -50,8 +50,13 @@ function iconBox(rx, ry, rw, rh, pad) {
   const side = Math.max(6, Math.min(rw, rh) - pad * 2);
   return [rx + (rw - side) / 2, ry + (rh - side) / 2, side, side];
 }
-// A machine that lies on its side has a picture that lies too: a quarter of a turn, as the machine itself was turned
-const iconTurn = e => e.width !== e.height && machineMarks(e).length && e.direction % 8 === 4 ? e.direction * Math.PI / 8 : 0;
+// A machine that lies on its side has a picture that lies too: a quarter of a turn, as the machine itself was turned.
+// The picture of a fusion generator already lies (plasma in at the left, out at the right), so it is turned when it stands
+function iconTurn(e) {
+  if (e.width === e.height || !machineMarks(e).length) return 0;
+  if (e.name === "fusion-generator") return e.direction % 8 ? 0 : e.direction === 8 ? Math.PI / 2 : -Math.PI / 2;
+  return e.direction % 8 === 4 ? e.direction * Math.PI / 8 : 0;
+}
 // ---- end of heat and long machines ----
 
 // 60 FPS GPU-Accelerated HTML5 Canvas Blueprint Renderer (Frustum Culling + LOD + Icon Cache + O(1) Hover)

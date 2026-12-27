@@ -206,7 +206,7 @@ def api_read_game_save(req: GameSaveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": exc.code, "text": str(exc)}) from exc
 
 
-PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "start.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
+PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "platforms.js": "text/javascript", "start.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
 
 
 @app.get("/static/{name}")
@@ -369,7 +369,7 @@ def api_supply_preview(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/game-clock/{name}")
-def api_game_clock(name: Literal["line", "mall", "power", "own"]) -> dict[str, Any]:
+def api_game_clock(name: Literal["line", "mall", "power", "own", "platform"]) -> dict[str, Any]:
     """How far the test in Factorio that this mode of the page waits for has come."""
     return game_clock.status(name)
 
@@ -378,19 +378,22 @@ def api_game_clock(name: Literal["line", "mall", "power", "own"]) -> dict[str, A
 def api_mall_options() -> dict[str, Any]:
     from bp_studio.catalog import MACHINES
     from bp_studio.mall import CHESTS, MALL_POLES, PRESETS, _assembler_can
+    from bp_studio.mall_stations import STATIONS, planet_of
 
     assemblers = ["assembling-machine-1", "assembling-machine-2", "assembling-machine-3"]
     makeable = sorted(
         ({"name": r.name, "display_name": r.display_name} for r in RECIPES.values()
-         if r.results and r.results[0][0] == r.name and _assembler_can(r.name, "assembling-machine-3", fluids=True) and r.problem not in ("spoils", "nutrients")),
+         if r.results and r.results[0][0] == r.name
+         and (r.name in STATIONS or _assembler_can(r.name, "assembling-machine-3", fluids=True) and r.problem not in ("spoils", "nutrients"))),
         key=lambda r: r["display_name"],
     )
     return {
-        "presets": {k: [r for r in v if _assembler_can(r, "assembling-machine-3", fluids=True)] for k, v in PRESETS.items()},
+        "presets": {k: [r for r in v if r in STATIONS or _assembler_can(r, "assembling-machine-3", fluids=True)] for k, v in PRESETS.items()},
         "recipes": makeable,
         "belts": list(BELTS), "inserters": ["inserter", "fast-inserter", "bulk-inserter"],
         "machines": [m for m in assemblers if m in MACHINES], "poles": list(MALL_POLES), "chests": list(CHESTS),
         "names": {r.name: r.display_name for r in RECIPES.values()},
+        "stations": list(STATIONS), "planets": {n: w for n in STATIONS if (w := planet_of(n))},
         "game": oracle_available(),
     }
 
@@ -607,11 +610,15 @@ def _full_belts(payload: dict[str, Any]) -> Any:
 
 def _plant_view(p: Any) -> dict[str, Any]:
     view = _serialize_variant(p.variant, p.config)
+    if getattr(p, "top_up", ""):  # taken only as far as the surplus falls short, so the picture says from nothing to this much
+        for e in view["entities"]:
+            if e["icon_name"] == p.top_up:  # type: ignore[attr-defined]
+                e["text"] = f"0-{e['text']}" if e["flow_per_sec"] else "0/s"
     ends = {(q["x"], q["y"]): q["way"] for q in p.ports}
     for e in view["entities"]:
         if e["icon_name"]:
             e["port"] = ends.get((e["x"], e["y"]))
-            if not e["flow_per_sec"]:
+            if not e["flow_per_sec"] and e["text"] != "0/s":
                 e["text"] = None  # filled once, then nothing flows in
     return view
 
@@ -663,6 +670,56 @@ def api_power_verify(payload: dict[str, Any]) -> dict[str, Any]:
 def api_power_verify_stop() -> dict[str, Any]:
     with _POWER_LOCK:
         _POWER_CHECK["stop"] = True
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- space platforms
+
+
+def _platform(payload: dict[str, Any]) -> Any:
+    from bp_studio.platforms import PlatformError, PlatformRequest
+
+    try:
+        return PlatformRequest.model_validate(payload).build()
+    except (PlatformError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/platform/build")
+def api_platform_build(payload: dict[str, Any]) -> dict[str, Any]:
+    from bp_studio.platforms import blueprint_of
+
+    p = _platform(payload)
+    return {**p.summary(), "blueprint": blueprint_of(p), "view": _serialize_variant(p.variant, p.config)}
+
+
+_PLATFORM_CHECK: dict[str, bool] = {"stop": False}
+_PLATFORM_LOCK = threading.Lock()
+
+
+@app.post("/api/platform/verify")
+def api_platform_verify(payload: dict[str, Any]) -> dict[str, Any]:
+    """The platform on a real platform over Nauvis, about an hour of game time."""
+    global _PLATFORM_CHECK
+    from bp_studio.platform_test import measure_platforms
+
+    p = _platform(payload)
+    if not oracle_available():
+        return {"ok": False, "error": "Factorio.exe not found on this machine."}
+    with _PLATFORM_LOCK:
+        _PLATFORM_CHECK["stop"] = True  # only one test at a time
+        check = _PLATFORM_CHECK = {"stop": False}
+    with watch("platform"):
+        report = measure_platforms([p], stop=lambda: check["stop"])
+    if not report["ok"]:
+        return {"ok": False, "error": "stopped" if check["stop"] else report["error"]}
+    return {"ok": True, "elapsed_sec": report["elapsed_sec"], **report["results"][0]}
+
+
+@app.post("/api/platform/verify/stop")
+def api_platform_verify_stop() -> dict[str, Any]:
+    with _PLATFORM_LOCK:
+        _PLATFORM_CHECK["stop"] = True
     return {"ok": True}
 
 

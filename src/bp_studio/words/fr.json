@@ -26,6 +26,11 @@
   "bus": "Le bus arrive par l'ouest, en partant du haut (voie nord | voie sud) :",
   "belt": "Convoyeur",
   "fluid_in": "{f} arrive par un tuyau au bord est, case {y} depuis le haut",
+  "station": "Station",
+  "panel": "Entrée {f}",
+  "robots": "Les robots apportent : {items}",
+  "cold": "Sur Aquilo, tout gèle : posez des caloducs à côté des machines, des bras robotisés et des tuyaux.",
+  "fluid_station": "{f} : raccordez un tuyau à la station {p}, tuile {x} depuis l'ouest, {y} depuis le haut",
   "fluid_in_south": "{f} arrive par le sud : un tuyau souterrain sous la case {x} depuis l'ouest"
  },
  "mall_blocks": {

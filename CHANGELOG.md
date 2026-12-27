@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.5.6]
+**Space platform**
+- New mode: a platform over Nauvis that makes 45 or 75 space science a minute from asteroid chunks, with the list of materials and rocket launches. Measured in the game.
+
+**Power plants**
+- New: heating towers burn what Gleba has too much of. Enter what is left over a second, bring it mixed on one belt, and add fuel when there is too little.
+- Nuclear and heating plants are symmetric, and a bar shows how well a size uses its reactors.
+- Full belts of solid fuel take less space.
+- The list of fuels for steam plants is shorter: wood, coal, solid, rocket and nuclear fuel (carbon and seeds are gone). Each belt says how big a row it allows.
+- Rows of boilers can be five times longer. All the water comes in at the start and pumps push it on. Steam plants go up to 2000 MW.
+- The calculator for lightning on Fulgora is simpler and works both ways: from power to accumulators and from accumulators to power, up to 20,000 MW.
+
+**Mall**
+- The space list has the 7 products a platform needs, instead of 21.
+- Malls with belts fill much faster: three colours of belts in 13 minutes instead of 31, and the time shown is closer to the game.
+- 17 more things, such as turbo belts, concrete, tesla and railgun weapons and fusion. Each has a station of its own, and robots bring the ingredients. The ready list "Late game" adds them all.
+- Things you can make only on Vulcanus, Fulgora or Aquilo have one page of the book for each planet.
+- The mall is always built of blocks; the choice of a long strip is gone.
+- Long lists are built up to five times faster, and a counter shows how it goes.
+
+**Page**
+- The link to your settings now works for the mall, the power plants and the space platform too.
+- New page "How it works": from a wish to a tested blueprint.
+- The tips are new: 17 short ones, each opened from the field it is about.
+- Keyboard shortcuts moved to the options.
+- Pictures of planets, and the version is shown on phones too.
+
 ## [1.5.5]
 **Power plants**
 - New: full belts of solid fuel from light oil. Choose the colour and the number of belts.

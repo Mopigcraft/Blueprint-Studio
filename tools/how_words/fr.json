@@ -1,0 +1,67 @@
+{
+  "title": "Comment ça marche : de « 8 circuits verts par seconde » à un plan testé",
+  "about": "Comment Blueprint Studio transforme un produit et un débit en plan Factorio : cellules, rangées, recherche libre, simulateur et tests en jeu.",
+  "link": "Comment ça marche",
+  "lead": "Vous choisissez un produit et un débit, vous appuyez sur Démarrer et vous obtenez la chaîne d'un plan. Voici ce qui se passe entre les deux. Pas besoin de savoir programmer pour suivre.",
+  "sections": {
+    "wish": {"h": "Du souhait à la liste des machines", "p": [
+      "Disons que vous voulez 8 circuits verts (circuits électroniques) par seconde. Le programme prend les recettes et les vitesses des machines dans les données du jeu et remonte la chaîne. Avec des machines d'assemblage rapides sans module, cela fait 6 machines de circuits et 8 machines de câble en cuivre, alimentées par 12 plaques de cuivre et 8 plaques de fer par seconde.",
+      "De meilleures machines, des modules et des diffuseurs changent beaucoup ces chiffres : le même souhait demande alors bien moins de machines. Le plan tient aussi compte de ce que les convoyeurs et les bras robotisés peuvent porter."
+    ]},
+    "cells": {"h": "Un produit, une cellule", "p": [
+      "L'usine est ensuite découpée en cellules. Une cellule est une petite usine avec un produit à elle. Les produits intermédiaires qu'aucune autre cellule n'attend sont fabriqués à l'intérieur, juste à côté des machines qui les consomment, et un bras robotisé peut souvent les passer directement.",
+      "Le câble de nos circuits peut être fabriqué dans la cellule des circuits, ou dans sa propre cellule qui l'envoie par convoyeur. Le programme compare les découpages et construit les plus prometteurs."
+    ]},
+    "fill": {"h": "Deux façons de remplir une cellule", "p": [
+      "La première, ce sont des rangées, comme les joueurs les construisent : des machines le long d'un couloir de convoyeurs commun, avec des bras robotisés placés en motif régulier. Cela marche pour une recette, ou deux qui s'alimentent.",
+      "La seconde est une recherche libre, pour les petites cellules jusqu'à 12 machines. L'ordinateur pose les machines quelque part, puis les déplace, les tourne et les échange des milliers de fois. Il garde les changements utiles, et parfois un moins bon, pour ne pas rester bloqué (c'est le recuit simulé). Les convoyeurs sont tracés par une recherche de chemin, un peu comme un GPS qui contourne des bâtiments.",
+      "Toutes les dispositions sont en concurrence, et chacune doit montrer qu'elle fabrique vraiment son produit."
+    ]},
+    "puzzle": {"h": "Assembler les cellules", "p": [
+      "Les cellules terminées sont des pièces de puzzle. L'ordinateur les disperse sur un terrain, les tourne et les déplace, puis retrace les convoyeurs et les tuyaux entre elles après chaque changement. Un changement est gardé si l'ensemble n'a pas empiré.",
+      "Ensuite l'usine est resserrée : une colonne ou une rangée disparaît, les plus longs convoyeurs raccourcissent, une cellule est échangée contre une autre disposition de la même chose. Les grandes usines sont aussi construites autrement, par exemple en modules le long d'un bus principal commun."
+    ]},
+    "sim": {"h": "Le simulateur écarte les dispositions faibles", "p": [
+      "Tester chaque idée dans le jeu prendrait beaucoup trop longtemps. Le programme a donc son propre simulateur, qui exécute une disposition tick par tick et dit ce qu'elle produit par seconde.",
+      "Il a été comparé à 608 dispositions mesurées dans Factorio 2.1.25, dont environ la moitié cassées exprès. Pour 575 d'entre elles, son débit était juste à 3 % près. Sur les 323 dispositions qu'il a jugées fonctionnelles, 3 ne marchaient pas en jeu.",
+      "Pour une cellule, c'est généralement le simulateur qui décide. Quand un résultat est proche de la limite, ou qu'il ne connaît pas la disposition, la version pour ordinateur demande au jeu. Pour une usine entière, il n'écarte que les cas nettement trop lents."
+    ]},
+    "game": {"h": "Le jeu a le dernier mot", "p": [
+      "La version pour ordinateur lance la disposition finale dans votre propre Factorio, dans un environnement de test séparé qui ne touche pas à vos sauvegardes, et compte ce qui en sort. À partir de 97 % du plan, l'objectif est considéré comme atteint ; une disposition en dessous est signalée.",
+      "Quelques plans d'exemple du projet, prévu et mesuré :"
+    ], "after": [
+      "Dans le navigateur, il n'y a pas de jeu. Le simulateur juge seul et exige au moins 98 % du plan : vérifiez donc le résultat dans votre partie."
+    ]},
+    "rules": {"h": "Centrales et malls : selon des règles", "p": [
+      "Certaines choses n'ont pas besoin de recherche, car les chiffres du jeu ne laissent qu'une bonne réponse. Les centrales (vapeur, solaire, nucléaire, fusion, tours de chauffage) sont construites selon des règles : tant de chaudières par convoyeur, tant d'accumulateurs par panneau.",
+      "Un mall, les machines qui gardent des coffres pleins de bâtiments, est fait de blocs de forme fixe, avec une machine par produit. Une recherche décide seulement quelle machine va où, pour le rendre plus étroit."
+    ]},
+    "limits": {"h": "Ce qu'il ne sait pas faire, et ses erreurs", "p": [
+      "Il ne gère ni les boucles de qualité, ni les plateformes spatiales qui voyagent, ni les trains. Sur 3367 plans partagés par des joueurs, il a su en lire 2029 (60 %). Gleba et Aquilo ne sont couvertes qu'en partie. Et la plus petite disposition trouvée n'est pas prouvée comme la plus petite possible.",
+      "Une erreur sur les bras robotisés : on pensait qu'un seul suffisait pour une usine chimique rapide. En jeu, un bras seul laisse des trous sur la voie du convoyeur que rien ne comble ensuite, et un convoyeur « plein » ne l'était qu'à 97 %. Les machines rapides en ont désormais deux.",
+      "Une erreur de temps : le mall annonçait les fondations de plateforme spatiale après 26,7 minutes. En jeu, il en a fallu 57,7. L'estimation compte maintenant ce que la machine suivante prend d'abord pour elle, et annonce 65,1."
+    ]},
+    "made": {"h": "Comment il a été fait", "p": [
+      "Un projet de week-end qui a grandi. L'IA a aidé à écrire le code ; l'idée, ainsi que des centaines de correctifs et de tests en jeu, sont un travail humain. Tout est open source sous licence AGPL-3.0."
+    ]}
+  },
+  "columns": ["Exemple", "Prévu", "Mesuré dans Factorio"],
+  "examples": {"green-circuits": "Circuits verts", "big-factory": "Science chimique à partir de plaques", "own-before-after": "Le plan d'un joueur, amélioré", "mall": "Mall de 25 produits, tous les coffres pleins"},
+  "minutes": "après {n} min",
+  "comma": ",",
+  "drawings": {
+    "want": "8 circuits verts/s", "circuits": "circuits", "cable": "câble", "iron": "fer 8/s", "copper": "cuivre 12/s",
+    "cell_cable": "cellule : câble", "cell_circuits": "cellule : circuits", "by_belt": "par convoyeur",
+    "rows": "rangées", "free": "recherche libre",
+    "pieces": "cellules en pièces", "tight": "resserrées",
+    "many": "dispositions", "sim": "simulateur", "best": "la plus petite qui marche",
+    "alt_wish": "8 circuits verts par seconde demandent 6 machines de circuits et 8 de câble, avec 8 plaques de fer et 12 de cuivre par seconde.",
+    "alt_cells": "Une cellule de câble en cuivre l'envoie par convoyeur à une cellule de circuits verts.",
+    "alt_fill": "À gauche, des machines en deux rangées le long des convoyeurs ; à droite, placées librement avec des convoyeurs sinueux.",
+    "alt_puzzle": "Trois cellules éloignées, puis les mêmes serrées avec des convoyeurs courts.",
+    "alt_funnel": "De nombreuses dispositions passent par le simulateur, moins arrivent au jeu, et la plus petite qui marche sort."
+  },
+  "source": "Code source sur GitHub",
+  "more_power": "Guide de l'électricité",
+  "more_building": "Guide de construction"
+}

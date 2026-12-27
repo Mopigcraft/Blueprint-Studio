@@ -26,6 +26,11 @@
   "bus": "El bus entra por el oeste, desde arriba (carril norte | carril sur):",
   "belt": "Cinta",
   "fluid_in": "{f} entra por una tubería en el borde este, casilla {y} desde arriba",
+  "station": "Estación",
+  "panel": "Entrada de {f}",
+  "robots": "Los robots traen: {items}",
+  "cold": "En Aquilo todo se congela: coloca tuberías de calor junto a las máquinas, los insertadores y las tuberías.",
+  "fluid_station": "{f}: conecta una tubería a la estación {p}, casilla {x} desde el oeste, {y} desde arriba",
   "fluid_in_south": "{f} entra por el sur: una tubería subterránea bajo la casilla {x} desde el oeste"
  },
  "mall_blocks": {

@@ -35,7 +35,7 @@ console.log(JSON.stringify({
   none: [d(""), d("#tab"), d(null)],
   cut: [d("#" + full.slice(0, -1)), d("#" + full.slice(0, full.indexOf("rate=") + 6)), d("#set=1")],
   bad: [d("#set=abc&end=1"), d("#set=0&end=1")],
-  newer: d("#set=2&product=iron-plate&end=1"),
+  newer: d("#set=3&product=iron-plate&end=1"),
   long: d("#set=1&x=" + "a".repeat(5000) + "&end=1"),
   odd: d("#set=1&product=<img src=x onerror=alert(1)>&rate=1e99&belt=wooden-belt&__proto__=1&constructor=2&toString=3"
     + "&weaving=yes&outside=iron-plate,__proto__&inserter=inserter&end=1"),
@@ -51,6 +51,101 @@ console.log(JSON.stringify({
     assert said["odd"] == {"values": {"outside": ["iron-plate"]}, "skipped": 9}
     assert not any(said["rates"])
     assert said["junk"]["values"] == {} and said["clean"]
+
+
+MODES = """
+known.mall = {products: new Set(["transport-belt", "inserter", "pipe"]), items: new Set(["iron-plate", "iron-gear-wheel"]),
+  options: {belt: ["transport-belt", "fast-transport-belt"], inserter: ["inserter"], machine: ["assembling-machine-2"],
+    pole: ["medium-electric-pole"], chest: ["iron-chest"]},
+  limits: {slots: [1, 48], fill: [1, 120], search: [0, 60], target: [0, 600]}};
+"""
+
+
+def _modes(code: str) -> object:
+    """The pure part of share.js, with the lists, limits and check of power.js itself."""
+    power = _read("power.js")
+    power = power[:power.index("\npwTake(PREFS.power);")]
+    return _node("const PREFS = {};\n" + power + _part("share.js", "a link to the settings") + KNOWN + MODES + """
+const start = structuredClone(POWER.gear);
+known.power = {kinds: PW_KINDS, take: kept => pwTake(kept, {...structuredClone(start), row: 0})};
+""" + code)
+
+
+def test_a_mall_link_brings_back_the_mall() -> None:
+    said = _modes("""
+const mall = {products: [{recipe: "inserter", slots: 4}, {recipe: "pipe", slots: 4}, {recipe: "transport-belt", slots: 2}],
+  sources: {"iron-gear-wheel": "made", "iron-plate": "belt"}, touched: {fill_minutes: true},
+  gear: {belt: "fast-transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole",
+    chest: "iron-chest", fill_minutes: 7.5, search_sec: 0, target_minutes: 90}};
+const text = encodeLink(mallLink(mall, true), LINK_NEWEST);
+console.log(JSON.stringify([decodeLink("#" + text, known), mall, text]));
+""")
+    got, mall, text = said
+    assert got["mode"] == "mall" and got["skipped"] == 0
+    assert got["values"] == {"products": mall["products"], "sources": mall["sources"], "gear": mall["gear"], "noRobots": True, "timed": True}
+    assert text.startswith("set=2&mode=mall&p=inserter_pipe_transport-belt*2&s=4&") and "%" not in text
+
+
+def test_a_power_link_brings_back_every_kind() -> None:
+    said = _modes("""
+const changes = [
+  {kind: "steam", mw: {steam: 55.5}, fuel: "solid-fuel", belt: "fast-transport-belt", row: 7,
+    factory: {on: false, module: "speed-module", beacon: "speed-module-2", minutes: 30, own_power: false}},
+  {kind: "steam", fuel: "coal", row: 0, longest: true},
+  {kind: "solar", mw: {solar: 33}, planet: "vulcanus", block: 0, roboports: true},
+  {kind: "solar", planet: "gleba", block: 4},
+  {kind: "nuclear", mw: {nuclear: 320}},
+  {kind: "fusion", mw: {fusion: 750}},
+  {kind: "heating", mw: {heating: 80}, towerFuel: "rocket-fuel", belt: "express-transport-belt"},
+  {kind: "heating", mw: {burn: 90}, burn: {on: true, top: true, fuel: "solid-fuel", items: {spoilage: 0.3333333333333333, jelly: 2}}},
+  {kind: "heating", burn: {on: true, top: false, fuel: "rocket-fuel", items: {}}},
+  {kind: "lightning", mw: {lightning: 12.34}, collector: true},
+  {kind: "fuel", belts: 6, fullBelt: "turbo-transport-belt", factory: {module: "efficiency-module-3", beacon: "speed-module-3"}},
+];
+console.log(JSON.stringify(changes.map(change => {
+  const g = structuredClone(start);
+  for (const [k, v] of Object.entries(change)) g[k] = k === "mw" || k === "factory" ? {...g[k], ...v} : v;
+  const sent = powerLink(g), got = decodeLink("#" + encodeLink(sent, LINK_NEWEST), known);
+  // at the reader: other numbers everywhere, then the link
+  const reader = {...structuredClone(start), row: 5};
+  if (got.values.kind === "steam") reader.row = 0;
+  pwTake(got.values, reader);
+  return [got.skipped, sent, powerLink(reader)];
+})));
+""")
+    for skipped, sent, back in said:
+        assert skipped == 0 and back == sent, sent
+
+
+def test_a_platform_link_brings_back_its_size() -> None:
+    said = _modes("""
+const sizes = {...known, platform: {sizes: [45, 75]}};
+const back = h => decodeLink("#" + h, sizes);
+console.log(JSON.stringify([back(encodeLink({mode: "platform", spm: 75}, LINK_NEWEST)), back("set=2&mode=platform&spm=60&end=1"), back("set=2&mode=platform&spm=75&x=1&end=1")]));
+""")
+    assert said == [{"mode": "platform", "values": {"spm": 75}, "skipped": 0}, {"error": "bad"}, {"mode": "platform", "values": {"spm": 75}, "skipped": 1}]
+
+
+def test_a_hostile_link_of_a_mode_is_cut_down_to_what_is_known() -> None:
+    said = _modes("""
+const d = h => decodeLink("#set=2&" + h + "&end=1", known);
+console.log(JSON.stringify({
+  none: [d("x=1"), d("mode=own"), d("mode=__proto__"), d("mode=mall"), d("mode=power&kind=coal"), d("mode=power")],
+  mall: d("mode=mall&p=inserter*49_<img>_pipe*2_pipe_constructor_transport-belt*1*1&sb=__proto___iron-plate&belt=rail"
+    + "&shape=9&fill=0&search=1e1&target=601&bots=yes&s=0&__proto__=1"),
+  power: d("mode=power&kind=solar&mw=1e9&planet=__proto__&block=3&roboports=2&fuel=uranium&row=501&__proto__=1&burn.items=nothing*1_jelly*999_x"),
+  old: decodeLink("#set=1&product=iron-plate&mode=mall&end=1", known),
+  cut: decodeLink("#set=2&mode=mall&p=pipe", known),
+  clean: ({}).on === undefined,
+}));
+""")
+    assert said["none"] == [{"error": "bad"}] * 6
+    mall = said["mall"]["values"]
+    assert mall["products"] == [{"recipe": "pipe", "slots": 2}] and mall["sources"] == {"iron-plate": "belt"} and mall["gear"] == {}
+    assert said["mall"]["skipped"] == 13  # a shape in an old link is passed over in silence
+    assert said["power"]["skipped"] == 9
+    assert said["old"] == {"values": {"product": "iron-plate"}, "skipped": 1}
+    assert said["cut"] == {"error": "cut"} and said["clean"]
 
 
 def test_every_setting_of_a_search_has_its_place_in_a_link() -> None:
@@ -102,7 +197,7 @@ def test_the_scripts_are_served_and_worded_in_english_and_polish() -> None:
     for name in ("share.js", "report.js"):
         assert name in PAGE_FILES and f'src="/static/{name}?v=__V__"' in page
     keys = ["sh_copy", "sh_copied", "sh_copy_fail", "sh_ask", "sh_keep", "sh_skipped", "sh_bad", "sh_cut", "sh_long", "sh_newer",
-            "sh_busy", "rp_open", "rp_about", "rp_title", "rp_text", "rp_here", "rp_blueprint", "rp_cut", "rp_rest", "rp_copy", "rp_go"]
+            "sh_busy", "sh_ask_other", "sh_too_big", "rp_open", "rp_about", "rp_title", "rp_text", "rp_here", "rp_blueprint", "rp_cut", "rp_rest", "rp_copy", "rp_go"]
     assert "en" in LANGS and "pl" in LANGS
     for lang in ("en", "pl"):
         words = _read(f"lang/{lang}.js")

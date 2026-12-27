@@ -4,7 +4,7 @@
 const MALL = {
   options: null, step: 1, rows: [], built: null, check: null, busy: false,
   products: [], sources: {}, auto: {}, touched: {},
-  gear: {belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole", chest: "iron-chest", rows: "3", shape: "blocks", fill_minutes: 10, search_sec: 15, target_minutes: 60},
+  gear: {belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole", chest: "iron-chest", fill_minutes: 10, search_sec: 15, target_minutes: 60},
 };
 const ML_STEPS = 4;
 const ML_DEFAULT_GEAR = {...MALL.gear};
@@ -17,7 +17,7 @@ const ML_HAVE = {
   late: {machine: "assembling-machine-3", belt: "express-transport-belt", inserter: "bulk-inserter", pole: "medium-electric-pole"},
   space: {machine: "assembling-machine-3", belt: "turbo-transport-belt", inserter: "bulk-inserter", pole: "medium-electric-pole"},
 };
-const mlNoRobots = () => PREFS.have === "start" || PREFS.have === "mid";  // requester chests come later
+const mlNoRobots = () => MALL.noRobots ?? (PREFS.have === "start" || PREFS.have === "mid");  // requester chests come later; a link brings its own answer (share.js)
 // Of the ready lists, what needs more than red science (from the game's technology list, 2.1)
 const ML_PAST_RED = new Set(("medium-electric-pole assembling-machine-2 fast-transport-belt fast-underground-belt fast-splitter express-transport-belt " +
   "express-underground-belt express-splitter bulk-inserter storage-tank passive-provider-chest active-provider-chest storage-chest buffer-chest " +
@@ -25,7 +25,10 @@ const ML_PAST_RED = new Set(("medium-electric-pole assembling-machine-2 fast-tra
   "solar-panel accumulator steam-turbine heat-pipe heat-exchanger pump pumpjack chemical-plant oil-refinery assembling-machine-3 steel-furnace " +
   "electric-furnace beacon centrifuge arithmetic-combinator decider-combinator selector-combinator constant-combinator programmable-speaker " +
   "display-panel gate laser-turret flamethrower-turret piercing-rounds-magazine grenade land-mine roboport logistic-robot construction-robot " +
-  "speed-module efficiency-module productivity-module").split(" "));
+  "speed-module efficiency-module productivity-module " +
+  "turbo-transport-belt turbo-underground-belt turbo-splitter concrete refined-concrete " +
+  "lightning-collector teslagun tesla-ammo tesla-turret " +
+  "railgun railgun-turret foundation ice-platform big-mining-drill flamethrower-ammo fusion-reactor fusion-generator").split(" "));
 
 function mlApplyHave() {
   const fits = ML_HAVE[PREFS.have];
@@ -79,22 +82,22 @@ function mallPrefs() {
   if (kept && typeof kept === "object") {
     if (Array.isArray(kept.products)) MALL.products = kept.products.filter(p => p && typeof p.recipe === "string").map(p => ({recipe: p.recipe, slots: Math.max(1, Math.min(48, parseInt(p.slots, 10) || 1))}));
     if (kept.sources && typeof kept.sources === "object") MALL.sources = kept.sources;
-    if (kept.gear && typeof kept.gear === "object") Object.assign(MALL.gear, kept.gear);
+    if (kept.gear && typeof kept.gear === "object") { const {shape, rows, ...gear} = kept.gear; Object.assign(MALL.gear, gear); }  // up to 1.5.5 the shape was chosen here
     if (kept.touched && typeof kept.touched === "object") Object.assign(MALL.touched, kept.touched);
     else for (const key in kept.gear || {}) if (kept.gear[key] !== ML_DEFAULT_GEAR[key]) MALL.touched[key] = true;  // saved before this was kept
   }
 })();
 
-// "blocks": blocks 23 tiles high that work alone (4.14.5); "2".."4": the long strip with that many rows
+// Always blocks 23 tiles high that work alone; the server falls back to the long strip by itself when they cannot hold the list
 const mlRequest = () => ({products: MALL.products, sources: {...MALL.auto, ...MALL.sources}, ...MALL.gear,
-  layout: MALL.gear.shape === "blocks" ? "blocks" : "strip", rows: MALL.gear.shape === "blocks" ? 3 : Number(MALL.gear.shape) || 3,
+  layout: "blocks", rows: 3,
   fill_minutes: Number(MALL.gear.fill_minutes) || 10, search_sec: mlSearchSec(), target_minutes: mlTarget(), lang: currentLang});
 // Minutes after which the last chest should be full (4.14.8); 0 = no target
 function mlTarget() {
   const v = Number(MALL.gear.target_minutes);
   return Number.isFinite(v) ? Math.max(0, Math.min(600, v)) : 60;
 }
-// Seconds the blocks are searched for a narrower layout (0: the first one found); the strip does not search
+// Seconds the blocks are searched for a narrower layout (0: the first one found)
 function mlSearchSec() {
   const v = Number(MALL.gear.search_sec);
   return Number.isFinite(v) ? Math.max(0, Math.min(60, v)) : 15;
@@ -177,7 +180,8 @@ function mlPick(id, list, key, onPick, name = mlName, icon = n => n) {
   menu.className = "menu down"; menu.setAttribute("role", "listbox");
   if (!list.includes(MALL.gear[key])) MALL.gear[key] = list[Math.min(1, list.length - 1)];
   const face = () => {
-    btn.replaceChildren(makeIcon(icon(MALL.gear[key])), name(MALL.gear[key]));
+    const label = document.createElement("span"); label.className = "pick-name"; label.textContent = name(MALL.gear[key]);
+    btn.replaceChildren(makeIcon(icon(MALL.gear[key])), label);
     const arrow = document.createElementNS(SVG_NS, "svg");
     for (const [k, v] of [["width", "12"], ["height", "8"], ["viewBox", "0 0 12 8"], ["aria-hidden", "true"]]) arrow.setAttribute(k, v);
     const path = document.createElementNS(SVG_NS, "path");
@@ -204,19 +208,8 @@ function mlFillSelects() {
   const changed = key => () => { MALL.built = null; MALL.check = null; mlDropStale(); if (key === "machine") mlLoadTable(); };
   for (const [id, list, key] of [["mlBelt", o.belts, "belt"], ["mlInserter", o.inserters, "inserter"], ["mlMachine", o.machines, "machine"],
                                  ["mlPole", o.poles, "pole"], ["mlChest", o.chests, "chest"]]) mlPick(id, list, key, changed(key));
-  // Blocks as people build them, or the long strip with 2 to 4 rows (fewer is lower and longer)
-  const shapes = ["blocks", "2", "3", "4"];
-  if (!shapes.includes(String(MALL.gear.shape))) MALL.gear.shape = "blocks";
-  MALL.gear.shape = String(MALL.gear.shape);
-  const hint = () => {
-    el("mlRowsHint").textContent = t(MALL.gear.shape === "blocks" ? "ml_blocks_hint" : "ml_rows_hint");
-    el("mlSearchField").hidden = MALL.gear.shape !== "blocks";
-  };
   numberField(el("mlSearchSec"), {low: 0, high: 60, step: 5, whole: true, now: mlSearchSec,
     take: n => { MALL.gear.search_sec = n; MALL.built = null; MALL.check = null; mlDropStale(); keepSoon(); }});
-  mlPick("mlRows", shapes, "shape", () => { changed("shape")(); hint(); },
-         n => n === "blocks" ? t("ml_shape_blocks") : fill(t("ml_rows_n"), {n}), () => MALL.gear.machine);
-  hint();
   numberField(el("mlFill"), {low: 1, high: 120, now: () => Number(MALL.gear.fill_minutes) || 10,
     take: n => { MALL.gear.fill_minutes = n; MALL.touched.fill_minutes = true; MALL.built = null; MALL.check = null; mlDropStale(); }});
 }
@@ -259,8 +252,7 @@ function mlRender() {
   if (!MALL.busy) mlStatus(MALL.products.length ? fill(t("ml_count"), {n: MALL.products.length}) : t("ml_empty"));
 }
 
-// ---- The column next to steps 1-3: what the mall holds so far, and a tip for the step ----
-const ML_TIP = {1: "mall_lists", 2: "mall_sources", 3: "mall_gear"};
+// ---- The column next to steps 1-3: what the mall holds so far ----
 function mlRenderRail() {
   const n = MALL.products.length;
   el("mlRailCount").textContent = n ? fill(t("ml_count"), {n}) : t("ml_empty");
@@ -293,10 +285,6 @@ function mlRenderRail() {
     parts.push(g);
   }
   el("mlRailBody").replaceChildren(...parts);
-  const tip = ML_TIP[MALL.step] || "mall_lists";
-  el("mlTipTitle").textContent = t(`tip_${tip}_t`);
-  el("mlTipText").textContent = t(`tip_${tip}_b`).split("\n")[0];
-  el("mlTipMore").onclick = () => openTips(tip);
 }
 
 // ---- 1. Products ----
@@ -332,7 +320,7 @@ function mlTogglePreset(key) {
 // A picture for every ready list, as the game shows its item groups
 const ML_PRESET_ICON = {all: "blueprint-book", early: "burner-mining-drill", belts: "transport-belt", inserters: "inserter", chests: "iron-chest",
   trains: "locomotive", power: "medium-electric-pole", fluids: "pipe", production: "assembling-machine-2", circuits: "arithmetic-combinator",
-  military: "gun-turret", space: "rocket-silo", robots: "construction-robot", modules: "speed-module"};
+  military: "gun-turret", space: "rocket-silo", robots: "construction-robot", modules: "speed-module", late: "fusion-reactor"};
 function mlRenderPresets() {
   const box = el("mlPresets");
   if (!MALL.options) return;
@@ -407,6 +395,13 @@ function mlChanged() {
   mlRender();
 }
 
+// The picture of the only planet where a thing can be made
+function mlPlanetMark(planet) {
+  const i = makeIcon(planet);
+  i.title = i.alt = fill(t("ml_planet_only"), {w: dict("planet_on")[planet] || planet});
+  return i;
+}
+
 function mlRenderProducts() {
   const box = el("mlProducts");
   glide(box, () => {
@@ -416,6 +411,8 @@ function mlRenderProducts() {
       const name = document.createElement("span");
       name.className = "ml-name";
       name.append(makeIcon(p.recipe), mlName(p.recipe));
+      const planet = MALL.options && (MALL.options.planets || {})[p.recipe];
+      if (planet) name.append(" ", mlPlanetMark(planet));
       const slots = document.createElement("label");
       slots.className = "ml-slots";
       const input = document.createElement("input");
@@ -452,6 +449,7 @@ function mlRenderTable() {
   warn.classList.toggle("hidden", !bad.length);
   if (MALL.step === 2) mlRenderRail();
   warn.textContent = bad.length ? t("ml_problems") + " " + bad.map(([n, why]) => `${mlName(n)} (${t("ml_why_" + why)})`).join(", ") : "";
+  mlRenderStations(warn);
   glide(box, () => {
     box.replaceChildren(...MALL.rows.map(r => {
       const row = document.createElement("div");
@@ -485,6 +483,23 @@ function mlRenderTable() {
       return row;
     }));
   });
+}
+
+// Over the table: what stands as a station of its own, so its ingredients are not in the table
+function mlRenderStations(after) {
+  let note = el("mlStationNote");
+  if (!note) {
+    note = document.createElement("p");
+    note.id = "mlStationNote"; note.className = "ml-muted"; note.setAttribute("role", "status");
+    after.after(note);
+  }
+  const own = MALL.products.map(p => p.recipe)
+    .filter(r => (MALL.options && MALL.options.stations || []).includes(r) && !(r in (MALL.problems || {})));
+  const text = own.length ? fill(t("ml_stations_note"), {p: own.map(mlName).join(", ")}) : "";
+  const fresh = !note.textContent && text;
+  note.textContent = text;
+  note.hidden = !text;
+  if (fresh) move(note, [{opacity: 0, transform: "translateY(-6px)"}, {opacity: 1, transform: "none"}], 260);
 }
 
 // Press on a choice and move down (or up) over other rows: every row passed takes the same choice, as in a paint
@@ -588,7 +603,8 @@ function mlLive(text, canStop = false) {
 
 function mlLiveSearch(s) {
   if (s.state !== "running") return "";
-  if (!s.search_sec || MALL.gear.shape !== "blocks" || s.width == null) return t("ml_building");
+  if (s.width == null && s.trials) return {tpl: t(s.best_minutes == null ? "ml_try_first" : "ml_try"), parts: {n: {b: String(s.trials)}, m: mlMinutes(s.target), e: mlMinutes(s.best_minutes ?? 0), s: {b: String(Math.floor(s.seconds))}}};
+  if (!s.search_sec || s.width == null) return {tpl: `${t("ml_building")} {s} s`, parts: {s: {b: String(Math.floor(s.seconds))}}};
   const left = Math.max(0, Math.ceil(s.search_sec * (1 - s.share)));
   return {tpl: t("ml_live"), parts: {w: {b: String(s.width ?? "?")}, n: fmtCount(s.tries || 0), s: String(left)}};
 }
@@ -635,7 +651,7 @@ async function mlBuild() {
     if (last.result) { have = last.pictures; MALL.built = last.result; mlRender(); }
     mlProgress(last.share);
     const text = mlLiveSearch(last);
-    mlLive(text, last.state === "running" && last.search_sec > 0 && MALL.gear.shape === "blocks");
+    mlLive(text, last.state === "running" && last.search_sec > 0);
     if (text) mlStatus(el("mlLiveText").textContent);
     if (last.state !== "running") break;
     await mlSleep(450);
@@ -646,7 +662,7 @@ async function mlBuild() {
   if (last && last.state === "error") MALL.failed = last.error;
   mlRender();
   if (last && last.state === "error") mlStatus(t("ml_err") + " " + last.error, true);
-  else if (MALL.built && MALL.built.ok) mlStatus(fill(t("ml_built"), {n: MALL.built.segments.length, w: MALL.built.width, h: MALL.built.height}));
+  else if (MALL.built && MALL.built.ok) mlStatus(fill(t("ml_built"), {n: MALL.built.segments.length, w: MALL.built.here_width ?? MALL.built.width, h: MALL.built.height}));
 }
 
 // "Stop searching": the server ends the search and sends the narrowest layout found so far
@@ -805,7 +821,7 @@ function mlRenderBring(b) {
 const ML_PLANETS = new Map();  // product -> planets that allow it; null: any of several, or not known
 function mlRenderPlanet() {
   const names = MALL.products.map(p => p.recipe);
-  const ask = names.filter(n => !ML_PLANETS.has(n));
+  const ask = names.filter(n => !ML_PLANETS.has(n) && !(MALL.options.stations || []).includes(n));
   if (ask.length) {
     for (const n of ask) ML_PLANETS.set(n, null);
     Promise.all(ask.map(n => mlPost("/api/supply-preview", {recipe: n}).then(r => {
@@ -825,14 +841,21 @@ function mlShowPlanet() {
     el("mlKpis").before(box);
   }
   const where = new Map();
+  const away = new Map();  // planet -> its stations, on one page of the book
+  for (const s of MALL.built && MALL.built.segments || []) if (s.planet) away.set(s.planet, [...away.get(s.planet) || [], s.station]);
   for (const p of MALL.products) {
     const planets = ML_PLANETS.get(p.recipe);
     if (planets) where.set(planets.join(), [...where.get(planets.join()) || [], p.recipe]);
   }
-  box.hidden = !where.size;
-  if (!where.size) return;
-  box.style.borderColor = "var(--warn)";
-  box.replaceChildren(...[...where].map(([planet, list]) => {
+  box.hidden = !where.size && !away.size;
+  if (box.hidden) return;
+  box.style.borderColor = where.size ? "var(--warn)" : "";
+  const pages = [...away].map(([planet, list]) => {
+    const p = document.createElement("p"); p.className = "ml-muted";
+    p.append(makeIcon(planet), " ", fill(t("ml_planet_page"), {w: dict("planet_on")[planet] || planet, p: list.map(mlName).join(", ")}) + (planet === "aquilo" ? " " + t("aquilo_cold") : ""));
+    return p;
+  });
+  box.replaceChildren(...pages, ...[...where].map(([planet, list]) => {
     const p = document.createElement("p"); p.className = "ml-muted";
     const names = list.map(mlName).join(", ");
     p.textContent = !planet ? fill(t("ml_planet_space"), {p: names})
@@ -876,7 +899,7 @@ function mlRenderResult() {
   el("mlKpis").replaceChildren(...[
     ["ml_k_products", MALL.products.length - Object.keys(b.problems || {}).length],
     ["ml_k_segments", b.segments.length],
-    ["ml_k_size", `${b.width} × ${b.height}`],
+    ["ml_k_size", `${b.here_width ?? b.width} × ${b.height}`],
     ["ml_k_entries", Object.keys(b.entries).length],
     ["ml_k_fill", fill(t("ml_about"), {m: mlAbout(b.fill_minutes)})],
     ...(b.target_minutes && !b.target_reached ? [["ml_k_target", mlLimitText(b)]] : []),
@@ -912,25 +935,28 @@ function mlRenderResult() {
     row.append(lbl, ...belt.lanes.map((item, j) => chip(item, item && belt.made[j] ? " ★" : "")));
     lanes.append(row);
   });
-  bus.append(bh, lanes);
+  if (b.bus.length) bus.append(bh, lanes);
   if (b.chest_items.length) {
     const p = document.createElement("p");
     p.className = "ml-muted";
     p.textContent = t("ml_chests") + " " + b.chest_items.map(mlName).join(", ");
     bus.append(p);
   }
-  for (const fl of b.fluids || []) {  // lubricant for the express belts: a pipe at the east edge
+  for (const fl of b.fluids || []) {  // lubricant for the express belts, or the port of a station
     const p = document.createElement("p");
     p.className = "ml-muted ml-fluid";
-    p.append(makeIcon(fl.name), fill(t(fl.edge === "south" ? "ml_fluid_south" : "ml_fluid_in"), {f: mlName(fl.name), x: fl.x + 1, y: fl.y + 1}));
+    const words = {south: "ml_fluid_south", station: "ml_fluid_station"}[fl.edge] || "ml_fluid_in";
+    p.append(makeIcon(fl.name), fill(t(words), {f: mlName(fl.name), x: fl.x + 1, y: fl.y + 1, p: fl.for ? mlName(fl.for) : ""}));
     bus.append(p);
   }
   const segs = el("mlSegments");
-  segs.replaceChildren(bus, ...b.segments.map((s, k) => {
+  const blockCount = b.segments.filter(s => !s.station).length;
+  segs.replaceChildren(...(b.bus.length || b.chest_items.length || (b.fluids || []).length ? [bus] : []), ...b.segments.map((s, k) => {
     const card = document.createElement("article");
     card.className = "ml-seg";
     const h = document.createElement("h3");
-    h.textContent = fill(t("ml_seg"), {n: k + 1, w: s.width});
+    h.textContent = s.station ? fill(t("ml_station"), {n: k + 1 - blockCount, p: mlName(s.station)}) : fill(t("ml_seg"), {n: k + 1, w: s.width});
+    if (s.planet) h.append(" ", mlPlanetMark(s.planet));
     const list = document.createElement("ul");
     list.className = "ml-made";
     for (const name of s.products) {

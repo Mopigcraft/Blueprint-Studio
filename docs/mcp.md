@@ -140,7 +140,7 @@ Download `blueprint-studio-mcp-<version>-windows.mcpb` from [Releases](https://g
 - `add_roboports`, `add_lamps`: added to the finished layout, off by default.
 
 ### Power plant (`design_power_plant`)
-- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Solar: `planet` (`nauvis`, `vulcanus`, `gleba`, `fulgora`), or `block` instead of megawatts (1, 4 or 9 roboports in squares of 50x50). Optional: `fuel` (steam: `coal` or `solid-fuel`), `belt` (steam: the belt for fuel; a faster one makes longer blocks), `roboports` (solar), `max_entities`.
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Solar: `planet` (`nauvis`, `vulcanus`, `gleba`, `fulgora`), or `block` instead of megawatts (1, 4 or 9 roboports in squares of 50x50). Optional: `fuel` (steam: `wood`, `coal`, `solid-fuel`, `rocket-fuel` or `nuclear-fuel`; heating towers: no `wood`, but also `yumako-seed` and `jellynut-seed`), `belt` (steam: the belt for fuel; a faster one makes longer blocks), `roboports` (solar), `max_entities`.
 - `verify_in_game`: runs the plant in Factorio under full load and gives the measured MW. Takes up to a few minutes.
 - The power of a fusion plant is what is left after its own use.
 

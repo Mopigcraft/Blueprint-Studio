@@ -1,0 +1,67 @@
+{
+  "title": "So funktioniert es: von „8 grünen Schaltkreisen pro Sekunde“ zum geprüften Blueprint",
+  "about": "Wie Blueprint Studio aus Produkt und Menge einen Factorio-Blueprint macht: Zellen, Reihen, freie Suche, Simulator und Tests im Spiel.",
+  "link": "So funktioniert es",
+  "lead": "Du wählst ein Produkt und eine Menge, drückst Start und bekommst einen Blueprint-String. Das passiert dazwischen. Programmieren muss man dafür nicht können.",
+  "sections": {
+    "wish": {"h": "Vom Wunsch zur Maschinenliste", "p": [
+      "Angenommen, du willst 8 grüne Schaltkreise (elektronische Schaltkreise) pro Sekunde. Das Programm nimmt Rezepte und Maschinentempo aus den Daten des Spiels und rechnet rückwärts. Mit Montagemaschine 2 ohne Module sind das 6 Maschinen für Schaltkreise und 8 für Kupferkabel, versorgt mit 12 Kupferplatten und 8 Eisenplatten pro Sekunde.",
+      "Bessere Maschinen, Module und Effektverteiler ändern diese Zahlen stark: Dann braucht derselbe Wunsch viel weniger Maschinen. Der Plan rechnet auch mit, was Bänder und Greifarme schaffen."
+    ]},
+    "cells": {"h": "Ein Produkt, eine Zelle", "p": [
+      "Dann wird die Fabrik in Zellen geteilt. Eine Zelle ist eine kleine Fabrik mit einem eigenen Produkt. Zwischenprodukte, die keine andere Zelle braucht, entstehen in ihr, direkt neben den Maschinen, die sie verbrauchen, sodass ein Greifarm sie oft direkt weiterreichen kann.",
+      "Das Kabel für unsere Schaltkreise kann in der Schaltkreiszelle entstehen oder in einer eigenen Zelle, die es per Band weiterschickt. Das Programm vergleicht die Aufteilungen und baut die aussichtsreichen."
+    ]},
+    "fill": {"h": "Zwei Wege, eine Zelle zu füllen", "p": [
+      "Der erste Weg sind Reihen, wie Menschen sie bauen: Maschinen entlang eines gemeinsamen Bandkorridors, mit Greifarmen in regelmäßigem Muster. Das geht für ein Rezept oder für zwei, die einander beliefern.",
+      "Der zweite ist eine freie Suche für kleine Zellen bis 12 Maschinen. Der Rechner stellt die Maschinen irgendwohin und verschiebt, dreht und vertauscht sie dann tausende Male. Er behält Änderungen, die helfen, und ab und zu eine schlechtere, um nicht stecken zu bleiben (das heißt Simulated Annealing). Die Bänder legt eine Wegsuche, ähnlich wie ein Navi einen Weg zwischen Gebäuden sucht.",
+      "Alle Layouts treten gegeneinander an, und jedes muss zeigen, dass es sein Produkt wirklich herstellt."
+    ]},
+    "puzzle": {"h": "Die Zellen zusammensetzen", "p": [
+      "Die fertigen Zellen sind Puzzleteile. Der Rechner verstreut sie auf einem Feld, dreht und verschiebt sie und legt nach jeder Änderung die Bänder und Rohre dazwischen neu. Eine Änderung bleibt, wenn das Ganze nicht schlechter wurde.",
+      "Dann wird die Fabrik zusammengezogen: Eine Spalte oder Zeile verschwindet, die längsten Bänder werden kürzer, eine Zelle wird gegen ein anderes Layout derselben Sache getauscht. Große Fabriken entstehen auch auf anderen Wegen, zum Beispiel als Module entlang eines gemeinsamen Main Bus."
+    ]},
+    "sim": {"h": "Der Simulator sortiert schwache Layouts aus", "p": [
+      "Jede Idee im Spiel zu testen, würde viel zu lange dauern. Deshalb hat das Programm einen eigenen Simulator, der ein Layout Tick für Tick durchrechnet und sagt, wie viel es pro Sekunde herstellt.",
+      "Er wurde mit 608 Layouts verglichen, die in Factorio 2.1.25 gemessen wurden, etwa die Hälfte davon absichtlich kaputt. Bei 575 lag seine Menge höchstens 3 % daneben. Von den 323 Layouts, die er für funktionierend hielt, liefen 3 im Spiel nicht.",
+      "Bei einer Zelle entscheidet meist der Simulator. Ist ein Ergebnis knapp an der Grenze oder kennt er das Layout nicht, fragt die Desktopversion das Spiel. Von ganzen Fabriken verwirft er nur die eindeutig zu langsamen."
+    ]},
+    "game": {"h": "Das Spiel hat das letzte Wort", "p": [
+      "Die Desktopversion lässt das fertige Layout in deinem eigenen Factorio laufen, in einer getrennten Testumgebung, die deine Spielstände nicht anrührt, und zählt, was herauskommt. Ab 97 % des Plans gilt das Ziel als erreicht; ein Layout, das darunter bleibt, ist als solches markiert.",
+      "Einige Beispiel-Blueprints des Projekts, geplant und gemessen:"
+    ], "after": [
+      "Im Browser gibt es kein Spiel. Dort urteilt der Simulator allein und verlangt mindestens 98 % des Plans, also prüfe das Ergebnis in deinem Spiel."
+    ]},
+    "rules": {"h": "Kraftwerke und Malls: nach Regeln", "p": [
+      "Manches muss man nicht suchen, weil die Zahlen des Spiels nur eine gute Antwort lassen. Kraftwerke (Dampf, Solar, Kernkraft, Fusion, Heiztürme) entstehen nach Regeln: so viele Heizkessel pro Band, so viele Akkumulatoren pro Solarpanel.",
+      "Eine Mall, also Maschinen, die Kisten voller Gebäude bereithalten, besteht aus Blöcken fester Form, mit einer Maschine je Produkt. Eine Suche entscheidet nur, welche Maschine wo steht, damit die Mall schmaler wird."
+    ]},
+    "limits": {"h": "Was es nicht kann und wo es falsch lag", "p": [
+      "Qualitätsschleifen, fliegende Raumplattformen und Züge gibt es nicht. Von 3367 Blueprints, die Spieler teilen, konnte es 2029 lesen (60 %). Gleba und Aquilo sind nur teilweise abgedeckt. Und für das kleinste gefundene Layout ist nicht bewiesen, dass es das kleinstmögliche ist.",
+      "Ein Fehler mit Greifarmen: Für eine schnelle Chemiefabrik galt ein Greifarm als genug. Im Spiel lässt ein einzelner Greifarm Lücken auf der Bandspur, die später nichts mehr füllt, und ein „volles“ Band war nur zu 97 % voll. Schnelle Maschinen haben jetzt zwei.",
+      "Ein Fehler mit der Zeit: Die Mall sagte, die Fundamente für Raumplattformen seien nach 26,7 Minuten fertig. Im Spiel dauerte es 57,7. Die Schätzung zählt jetzt mit, was die nächste Maschine zuerst für sich nimmt, und sagt 65,1."
+    ]},
+    "made": {"h": "Wie es entstanden ist", "p": [
+      "Ein Wochenendprojekt, das gewachsen ist. KI half beim Code; die Idee und Hunderte Korrekturen und Tests im Spiel sind menschliche Arbeit. Alles ist Open Source unter der AGPL-3.0."
+    ]}
+  },
+  "columns": ["Beispiel", "Plan", "In Factorio gemessen"],
+  "examples": {"green-circuits": "Grüne Schaltkreise", "big-factory": "Chemie-Forschung aus Platten", "own-before-after": "Blueprint eines Spielers, verbessert", "mall": "Mall mit 25 Produkten, alle Kisten voll"},
+  "minutes": "nach {n} min",
+  "comma": ",",
+  "drawings": {
+    "want": "8 Schaltkreise/s", "circuits": "Schaltkreise", "cable": "Kupferkabel", "iron": "Eisen 8/s", "copper": "Kupfer 12/s",
+    "cell_cable": "Zelle: Kabel", "cell_circuits": "Zelle: Schaltkreise", "by_belt": "per Band",
+    "rows": "Reihen", "free": "freie Suche",
+    "pieces": "Zellen als Teile", "tight": "zusammengezogen",
+    "many": "viele Layouts", "sim": "Simulator", "best": "kleinstes, das läuft",
+    "alt_wish": "8 grüne Schaltkreise pro Sekunde brauchen 6 Maschinen für Schaltkreise und 8 für Kabel, mit 8 Eisen- und 12 Kupferplatten pro Sekunde.",
+    "alt_cells": "Eine Zelle für Kupferkabel schickt es per Band zu einer Zelle für grüne Schaltkreise.",
+    "alt_fill": "Links Maschinen in zwei geraden Reihen an Bändern, rechts frei aufgestellt mit gewundenen Bändern.",
+    "alt_puzzle": "Drei Zellen weit auseinander, dann dieselben eng zusammengeschoben mit kurzen Bändern.",
+    "alt_funnel": "Viele Layouts gehen durch den Simulator, weniger erreichen das Spiel, und das kleinste funktionierende kommt heraus."
+  },
+  "source": "Quellcode auf GitHub",
+  "more_power": "Strom-Ratgeber",
+  "more_building": "Bau-Ratgeber"
+}

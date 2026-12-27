@@ -1,0 +1,67 @@
+{
+  "title": "Cómo funciona: de «8 circuitos verdes por segundo» a un plano probado",
+  "about": "Cómo Blueprint Studio convierte un producto y un ritmo en un plano de Factorio: células, filas, búsqueda libre, simulador y pruebas en el juego.",
+  "link": "Cómo funciona",
+  "lead": "Eliges un producto y un ritmo, pulsas Iniciar y obtienes la cadena de un plano. Esto es lo que pasa por el camino. No hace falta saber programar para seguirlo.",
+  "sections": {
+    "wish": {"h": "Del deseo a la lista de máquinas", "p": [
+      "Supón que quieres 8 circuitos verdes (circuitos electrónicos) por segundo. El programa toma las recetas y la velocidad de las máquinas de los datos del propio juego y calcula hacia atrás. Con máquinas de ensamblaje 2 sin módulos son 6 máquinas haciendo circuitos y 8 haciendo cable de cobre, alimentadas con 12 placas de cobre y 8 de hierro por segundo.",
+      "Mejores máquinas, módulos y faros cambian mucho estos números: entonces el mismo deseo necesita bastantes menos máquinas. El plan también cuenta lo que aguantan las cintas y los insertadores."
+    ]},
+    "cells": {"h": "Un producto, una célula", "p": [
+      "Después la fábrica se divide en células. Una célula es una pequeña fábrica con un producto propio. Los productos intermedios que ninguna otra célula necesita se fabrican dentro, junto a las máquinas que los usan, así que un insertador a menudo puede pasarlos directamente.",
+      "El cable de nuestros circuitos puede hacerse dentro de la célula de circuitos o en una célula propia que lo envía por cinta. El programa compara los repartos y construye los que prometen."
+    ]},
+    "fill": {"h": "Dos formas de llenar una célula", "p": [
+      "La primera son filas, como las que construyen los jugadores: máquinas a lo largo de un pasillo de cintas compartido, con insertadores en un patrón regular. Sirve para una receta, o para dos que se alimentan entre sí.",
+      "La segunda es una búsqueda libre, para células pequeñas de hasta 12 máquinas. El ordenador coloca las máquinas en cualquier sitio y luego las mueve, gira e intercambia miles de veces. Se queda con los cambios que ayudan y de vez en cuando con uno peor, para no quedarse atascado (se llama recocido simulado). Las cintas se trazan buscando caminos, como un GPS entre edificios.",
+      "Todas las disposiciones compiten y cada una tiene que demostrar que de verdad fabrica su producto."
+    ]},
+    "puzzle": {"h": "Juntar las células", "p": [
+      "Las células terminadas son piezas de un puzle. El ordenador las reparte por un campo, las gira y mueve, y vuelve a tender las cintas y tuberías entre ellas después de cada cambio. Un cambio se queda si el conjunto no ha empeorado.",
+      "Luego la fábrica se aprieta: desaparece una columna o una fila, las cintas más largas se acortan, una célula se cambia por otra disposición de lo mismo. Las fábricas grandes también se montan de otras maneras, por ejemplo como módulos a lo largo de un bus principal compartido."
+    ]},
+    "sim": {"h": "El simulador descarta las disposiciones flojas", "p": [
+      "Probar cada idea en el juego llevaría demasiado tiempo. Por eso el programa tiene su propio simulador, que ejecuta una disposición tick a tick y dice cuánto produce por segundo.",
+      "Se comparó con 608 disposiciones medidas en Factorio 2.1.25, cerca de la mitad rotas a propósito. En 575 su ritmo acertó con un margen del 3 %. De las 323 disposiciones que dio por buenas, 3 no funcionaban en el juego.",
+      "En una célula suele decidir el simulador. Si un resultado está cerca del límite, o no conoce la disposición, la versión de escritorio pregunta al juego. De las fábricas enteras solo descarta las claramente lentas."
+    ]},
+    "game": {"h": "El juego tiene la última palabra", "p": [
+      "La versión de escritorio ejecuta la disposición final en tu propio Factorio, en un entorno de prueba aparte que no toca tus partidas, y cuenta lo que sale. A partir del 97 % del plan el objetivo se da por cumplido; la disposición que se queda corta aparece marcada.",
+      "Algunos planos de ejemplo del proyecto, previsto y medido:"
+    ], "after": [
+      "En el navegador no hay juego. Allí juzga solo el simulador y exige al menos el 98 % del plan, así que comprueba el resultado en tu partida."
+    ]},
+    "rules": {"h": "Centrales y malls: con reglas", "p": [
+      "Algunas cosas no necesitan búsqueda, porque los números del juego dejan una sola buena respuesta. Las centrales (vapor, solar, nuclear, fusión, torres de calefacción) se dibujan con reglas: tantas calderas por cinta, tantos acumuladores por panel.",
+      "Un mall, las máquinas que mantienen cofres llenos de edificios, se hace con bloques de forma fija, con una máquina por producto. Una búsqueda solo decide qué máquina va en cada sitio, para que sea más estrecho."
+    ]},
+    "limits": {"h": "Lo que no sabe hacer y dónde se equivocó", "p": [
+      "No hace bucles de calidad, plataformas espaciales que viajen ni trenes. De 3367 planos que comparte la gente, pudo leer 2029 (60 %). Gleba y Aquilo solo están cubiertos en parte. Y no está demostrado que la disposición más pequeña que encuentra sea la menor posible.",
+      "Un error con los insertadores: se dio por hecho que uno bastaba para una planta química rápida. En el juego, un solo insertador deja huecos en el carril de la cinta que nada rellena después, y una cinta «llena» lo estaba solo al 97 %. Ahora las máquinas rápidas tienen dos.",
+      "Un error con el tiempo: el mall decía que los cimientos de plataforma espacial estarían listos en 26,7 minutos. En el juego tardaron 57,7. La estimación cuenta ahora lo que la máquina siguiente toma primero para sí, y dice 65,1."
+    ]},
+    "made": {"h": "Cómo se hizo", "p": [
+      "Un proyecto de fin de semana que creció. La IA ayudó a escribir el código; la idea y cientos de correcciones y pruebas en el juego son trabajo humano. Todo es de código abierto con licencia AGPL-3.0."
+    ]}
+  },
+  "columns": ["Ejemplo", "Previsto", "Medido en Factorio"],
+  "examples": {"green-circuits": "Circuitos verdes", "big-factory": "Ciencia química a partir de placas", "own-before-after": "El plano de un jugador, mejorado", "mall": "Mall de 25 productos, todos los cofres llenos"},
+  "minutes": "a los {n} min",
+  "comma": ",",
+  "drawings": {
+    "want": "8 circuitos verdes/s", "circuits": "circuitos", "cable": "cable", "iron": "hierro 8/s", "copper": "cobre 12/s",
+    "cell_cable": "célula: cable", "cell_circuits": "célula: circuitos", "by_belt": "por cinta",
+    "rows": "filas", "free": "búsqueda libre",
+    "pieces": "células como piezas", "tight": "apretadas",
+    "many": "disposiciones", "sim": "simulador", "best": "la menor que funciona",
+    "alt_wish": "8 circuitos verdes por segundo necesitan 6 máquinas de circuitos y 8 de cable, con 8 placas de hierro y 12 de cobre por segundo.",
+    "alt_cells": "Una célula de cable de cobre lo envía por cinta a una célula de circuitos verdes.",
+    "alt_fill": "A la izquierda, máquinas en dos filas junto a cintas; a la derecha, colocadas libremente con cintas sinuosas.",
+    "alt_puzzle": "Tres células separadas y luego las mismas juntas, con cintas cortas.",
+    "alt_funnel": "Muchas disposiciones pasan por el simulador, menos llegan al juego y sale la más pequeña que funciona."
+  },
+  "source": "Código fuente en GitHub",
+  "more_power": "Guía de energía",
+  "more_building": "Guía de construcción"
+}

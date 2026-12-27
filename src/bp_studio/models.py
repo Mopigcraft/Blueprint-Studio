@@ -147,6 +147,7 @@ class PlacedEntity(BaseModel):
     # A pump that runs only while the tank wired to it (`tank`: tiles from the pump) holds more than `above` of `fluid`
     # Or a red wire from an inserter to other things (`wire`: tiles to each), over which it hears of a chest: it works only
     # while there is less than `below` of everything
+    # Or an inserter wired to a heating tower (`tower`: tiles to its corner): it works only while that is colder than `below` degrees
     condition: dict[str, Any] | None = None
     slots: int | None = None  # a chest that is filled up to so many slots only
     hand: int | None = None  # an inserter that carries at most so many at a time

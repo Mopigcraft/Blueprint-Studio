@@ -26,6 +26,11 @@
   "bus": "Der Bus kommt von Westen, von oben (Nordspur | Südspur):",
   "belt": "Fließband",
   "fluid_in": "{f} kommt über ein Rohr am Ostrand herein, Feld {y} von oben",
+  "station": "Station",
+  "panel": "{f} rein",
+  "robots": "Roboter bringen: {items}",
+  "cold": "Auf Aquilo friert alles ein: Lege Wärmerohre neben Maschinen, Greifarme und Rohre.",
+  "fluid_station": "{f}: Rohr an die Station „{p}“ anschließen, Kachel {x} von Westen, {y} von oben",
   "fluid_in_south": "{f} kommt von Süden: ein unterirdisches Rohr unter Feld {x} von Westen"
  },
  "mall_blocks": {

@@ -1,59 +1,79 @@
 // Power plants: choose the kind and the megawatts, see the whole plant at once, measure it in the game, copy it.
 // The drawing is the canvas of the production line, lent as in the mall (MALL_STAGE).
 
-const PW_KINDS = ["steam", "solar", "nuclear", "fusion", "heating", "lightning", "fuel"];  // fuel: whole belts of solid fuel, no plant
+const PW_KINDS = ["steam", "fuel", "solar", "nuclear", "fusion", "heating", "lightning"];  // fuel: whole belts of solid fuel, no plant
 const PW_SIZES = {steam: [20, 40, 100], solar: [5, 10, 40], nuclear: [160, 480, 1120], fusion: [375, 1350, 5000], heating: [40, 160, 480], lightning: [5, 20, 100]};
 const PW_PLANETS = {nauvis: [150, [5, 10, 40]], vulcanus: [600, [20, 100, 400]], gleba: [75, [5, 20, 50]], fulgora: [40, [2, 10, 30]]};  // most megawatts of the sun, ready sizes
 const PW_BLOCKS = [0, 1, 4, 9];  // roboports of a block of 50 x 50 each; 0: a plant for the wanted power
 // One block of 50 x 50 with a roboport: panels, accumulators, megawatts day and night (solar_tiles.json, solar_mw)
 const PW_SUN = {nauvis: [196, 166, 8.2], vulcanus: [203, 148, 34], gleba: [214, 129, 4.4], fulgora: [245, 18, 2]};
-const PW_LIMITS = {steam: [1, 500], solar: [1, 600], nuclear: [10, 20000], fusion: [25, 20000], heating: [40, 500], lightning: [0.5, 1000]};
+// What Gleba has too much of and a heating tower burns, megajoules (SURPLUS in heat_power.py); one plant gives so many megawatts
+const PW_SURPLUS = {spoilage: .25, "yumako-seed": 4, "jellynut-seed": 4, "yumako-mash": 1, jelly: 1, "pentapod-egg": 5};
+const PW_LIMITS = {burn: [1, 240], steam: [1, 2000], solar: [1, 600], nuclear: [10, 20000], fusion: [25, 20000], heating: [40, 500], lightning: [0.5, 20000]};
 const PW_BELTS = {"transport-belt": 15, "fast-transport-belt": 30, "express-transport-belt": 45, "turbo-transport-belt": 60};  // things per second
 const PW_FULL = [1, 2, 3, 4, 6, 8];  // full belts of solid fuel
+const PW_REACTOR_MOST = {nuclear: 160, fusion: 488};  // megawatts of one reactor in an endless double row, its own use taken off
 const PW_PUMP = 1200;  // water per second from one offshore pump
-// The same sum as steam_block_mw in power_plants.py: what one belt of fuel feeds, at most 100 boilers in a row
-const pwRowMost = (fuel, belt) => Math.min(100, Math.floor(PW_BELTS[belt] * .9 * PW_MJ[fuel] / 3.6 + 1e-9));
-const PW_MJ = {coal: 4, wood: 2, carbon: 2, "yumako-seed": 4, "jellynut-seed": 4, "solid-fuel": 12, "rocket-fuel": 100, "nuclear-fuel": 1210};
-const pwBurns = kind => Object.keys(PW_MJ).filter(n => kind !== "heating" || PW_MJ[n] > 3);  // a tower eats more wood than its inserters bring
+const PW_KIND_TIP = {heating: "gleba_burn", lightning: "fulgora_stock", fuel: "solid_fuel_from"};  // the "i" beside "Kind"
+// The same sum as steam_block_mw in power_plants.py: what one belt of fuel feeds, at most 500 boilers in a row
+const PW_ROW_MOST = 500;
+const pwRowFeeds = (fuel, belt) => Math.floor(PW_BELTS[belt] * .9 * PW_MJ[fuel] / 3.6 + 1e-9);
+const pwRowMost = (fuel, belt) => Math.min(PW_ROW_MOST, pwRowFeeds(fuel, belt));
+const PW_MJ = {wood: 2, coal: 4, "solid-fuel": 12, "rocket-fuel": 100, "nuclear-fuel": 1210, "yumako-seed": 4, "jellynut-seed": 4};  // in the order of the list
+// A tower eats more wood than its inserters bring; a boiler gets no seeds
+const pwBurns = kind => Object.keys(PW_MJ).filter(n => kind === "burn" ? PW_MJ[n] > 3 && !n.endsWith("-seed") : kind === "heating" ? PW_MJ[n] > 3 : !n.endsWith("-seed"));
 // Two rows of heating towers with a belt each: a tower burns 16 MW and gives 40 (heat_power.py)
-const pwTowersMw = (fuel, belt) => Math.min(500, 80 * Math.floor(PW_BELTS[belt] * .9 * PW_MJ[fuel] / 16 + 1e-9));
+const pwTowersFeed = (fuel, belt) => 80 * Math.floor(PW_BELTS[belt] * .9 * PW_MJ[fuel] / 16 + 1e-9);
+const pwTowersMw = (fuel, belt) => Math.min(500, pwTowersFeed(fuel, belt));
+// What the fuel on one belt can power in boilers, however many pumps that takes
 const pwBlockMw = (fuel, belt) => 3.6 * pwRowMost(fuel, belt);
 const PW_BEACONS = ["none", "speed-module", "speed-module-2", "speed-module-3"];  // what the factory of solid fuel may have (fuel_factory.py)
 const PW_MODULES = [...PW_BEACONS, ...["productivity", "efficiency"].flatMap(k => ["", "-2", "-3"].map(n => `${k}-module${n}`))];
 const PW_MINUTES = [0, 5, 10, 20, 30];
 const POWER = {built: null, check: null, busy: false, ask: 0, error: "",
-  gear: {kind: "steam", mw: {steam: 40, solar: 10, nuclear: 480, fusion: 1000, heating: 160, lightning: 20}, fuel: "coal", towerFuel: "solid-fuel", collector: false, belt: "transport-belt", roboports: false, planet: "nauvis", block: 0, row: 0, longest: false, belts: 1, fullBelt: "transport-belt",
+  gear: {kind: "steam", mw: {steam: 40, solar: 10, nuclear: 480, fusion: 1000, heating: 160, lightning: 20, burn: 100}, fuel: "coal", towerFuel: "solid-fuel", collector: false,
+    burn: {on: false, top: false, fuel: "rocket-fuel", items: {spoilage: 10, "yumako-seed": 1, "jellynut-seed": 1}}, belt: "transport-belt", roboports: false, planet: "nauvis", block: 0, row: 0, longest: false, belts: 1, fullBelt: "transport-belt",
     factory: {on: true, module: "none", beacon: "none", minutes: 10, own_power: true}}, part: "plant"};  // row: boilers side by side at most, 0 as many as the belt feeds; longest: one block with the longest row, whatever power that is
-(() => {
-  const kept = PREFS.power;
-  if (!kept || typeof kept !== "object") return;
-  if (PW_KINDS.includes(kept.kind)) POWER.gear.kind = kept.kind;
-  if (Object.hasOwn(PW_MJ, kept.fuel)) POWER.gear.fuel = kept.fuel;
-  if (typeof kept.longest === "boolean") POWER.gear.longest = kept.longest;
-  if (PW_FULL.includes(kept.belts)) POWER.gear.belts = kept.belts;
-  if (Object.hasOwn(PW_BELTS, kept.fullBelt)) POWER.gear.fullBelt = kept.fullBelt;
-  if (pwBurns("heating").includes(kept.towerFuel)) POWER.gear.towerFuel = kept.towerFuel;
-  if (typeof kept.collector === "boolean") POWER.gear.collector = kept.collector;
-  if (Object.hasOwn(PW_BELTS, kept.belt) && kept.belt !== "turbo-transport-belt") POWER.gear.belt = kept.belt;
-  if (Object.hasOwn(PW_PLANETS, kept.planet)) POWER.gear.planet = kept.planet;
-  if (PW_BLOCKS.includes(kept.block)) POWER.gear.block = kept.block;
-  if (Number.isInteger(kept.row) && kept.row >= 2 && kept.row <= 100) POWER.gear.row = kept.row;
+// Takes over what is known and within limits, of the kept settings or of a link (share.js)
+function pwTake(kept, into = POWER.gear) {
+  if (!kept || typeof kept !== "object") return into;
+  if (PW_KINDS.includes(kept.kind)) into.kind = kept.kind;
+  if (pwBurns("steam").includes(kept.fuel)) into.fuel = kept.fuel;  // a fuel that is gone: coal
+  if (typeof kept.longest === "boolean") into.longest = kept.longest;
+  if (PW_FULL.includes(kept.belts)) into.belts = kept.belts;
+  if (Object.hasOwn(PW_BELTS, kept.fullBelt)) into.fullBelt = kept.fullBelt;
+  if (pwBurns("heating").includes(kept.towerFuel)) into.towerFuel = kept.towerFuel;
+  if (typeof kept.collector === "boolean") into.collector = kept.collector;
+  if (Object.hasOwn(PW_BELTS, kept.belt) && kept.belt !== "turbo-transport-belt") into.belt = kept.belt;
+  if (Object.hasOwn(PW_PLANETS, kept.planet)) into.planet = kept.planet;
+  if (PW_BLOCKS.includes(kept.block)) into.block = kept.block;
+  if (Number.isInteger(kept.row) && kept.row >= 2 && kept.row <= PW_ROW_MOST) into.row = kept.row;
+  const b = kept.burn;
+  if (b && typeof b === "object") {
+    for (const k of ["on", "top"]) if (typeof b[k] === "boolean") into.burn[k] = b[k];
+    if (pwBurns("burn").includes(b.fuel)) into.burn.fuel = b.fuel;
+    if (b.items && typeof b.items === "object") into.burn.items = Object.fromEntries(Object.keys(PW_SURPLUS).filter(n => b.items[n] > 0 && b.items[n] <= 60).map(n => [n, Number(b.items[n])]));
+  }
   const f = kept.factory;
   if (f && typeof f === "object") {
-    for (const k of ["on", "own_power"]) if (typeof f[k] === "boolean") POWER.gear.factory[k] = f[k];
-    if (PW_MODULES.includes(f.module)) POWER.gear.factory.module = f.module;
-    if (PW_BEACONS.includes(f.beacon)) POWER.gear.factory.beacon = f.beacon;
-    if (PW_MINUTES.includes(f.minutes)) POWER.gear.factory.minutes = f.minutes;
+    for (const k of ["on", "own_power"]) if (typeof f[k] === "boolean") into.factory[k] = f[k];
+    if (PW_MODULES.includes(f.module)) into.factory.module = f.module;
+    if (PW_BEACONS.includes(f.beacon)) into.factory.beacon = f.beacon;
+    if (PW_MINUTES.includes(f.minutes)) into.factory.minutes = f.minutes;
   }
-  if (typeof kept.roboports === "boolean") POWER.gear.roboports = kept.roboports;
-  for (const k of PW_KINDS) if (PW_LIMITS[k] && kept.mw && kept.mw[k] >= PW_LIMITS[k][0] && kept.mw[k] <= PW_LIMITS[k][1]) POWER.gear.mw[k] = Number(kept.mw[k]);
-})();
-const pwLimits = () => { const g = POWER.gear; return g.kind === "solar" ? [1, PW_PLANETS[g.planet][0]] : g.kind === "heating" ? [40, pwTowersMw(g.towerFuel, g.belt)] : PW_LIMITS[g.kind]; };
+  if (typeof kept.roboports === "boolean") into.roboports = kept.roboports;
+  for (const k of [...PW_KINDS, "burn"]) if (PW_LIMITS[k] && kept.mw && kept.mw[k] >= PW_LIMITS[k][0] && kept.mw[k] <= PW_LIMITS[k][1]) into.mw[k] = Number(kept.mw[k]);
+  return into;
+}
+pwTake(PREFS.power);
+const pwSurplus = () => POWER.gear.kind === "heating" && POWER.gear.burn.on;  // the towers burn what is left over on Gleba
+const pwSort = () => pwSurplus() ? "burn" : POWER.gear.kind;  // whose megawatts the field shows
+const pwLimits = () => { const g = POWER.gear; return pwSurplus() ? PW_LIMITS.burn : g.kind === "solar" ? [1, PW_PLANETS[g.planet][0]] : g.kind === "heating" ? [40, pwTowersMw(g.towerFuel, g.belt)] : PW_LIMITS[g.kind]; };
 const pwFit = () => {
   const g = POWER.gear;
   if (g.kind === "fuel") return;
   if (g.kind === "steam" && g.longest) { g.row = 0; g.mw.steam = Math.round(10 * pwBlockMw(g.fuel, g.belt)) / 10; }
-  const [low, high] = pwLimits(); g.mw[g.kind] = Math.max(low, Math.min(high, g.mw[g.kind]));
+  const [low, high] = pwLimits(); g.mw[pwSort()] = Math.max(low, Math.min(high, g.mw[pwSort()]));
 };
 pwFit();
 const powerPrefs = () => POWER.gear;
@@ -96,13 +116,23 @@ function lendStage(slot, view, fit) {
 }
 
 function powerFace() {
-  const g = POWER.gear, full = g.kind === "fuel", [low, high] = full ? [0, 0] : pwLimits(), sun = g.kind === "solar", block = sun && g.block > 0;
+  const g = POWER.gear, full = g.kind === "fuel", [low, high] = full ? [0, 0] : pwLimits(), sun = g.kind === "solar", block = sun && g.block > 0, burn = pwSurplus();
   for (const b of document.querySelectorAll("#pwKind .pw-kind")) {
     const on = b.dataset.kind === g.kind;
     b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
   }
-  el("pwKindWhat").textContent = t(`pw_${g.kind}_d`);
-  if (!full && document.activeElement !== el("pwMw")) el("pwMw").value = g.mw[g.kind];
+  el("pwKindWhat").textContent = t(burn ? "pw_burn_d" : `pw_${g.kind}_d`);
+  powerSurplus();
+  const tip = PW_KIND_TIP[g.kind], tipButton = el("pwKindTip");
+  tipButton.classList.toggle("tip-off", !tip);
+  if (tip) { tipButton.title = t(`tip_${tip}_t`); tipButton.setAttribute("aria-label", tipButton.title); }
+  el("pwUseTip").classList.toggle("tip-off", g.kind !== "nuclear");
+  if (!full && document.activeElement !== el("pwMw")) el("pwMw").value = g.mw[pwSort()];
+  const storm = g.kind === "lightning";
+  el("pwMwName").textContent = t(storm ? "pw_lt_mw" : "pw_mw");
+  el("pwAccBox").classList.toggle("folded", !storm);
+  if (storm && document.activeElement !== el("pwAcc")) el("pwAcc").value = pwAccFor(g.mw.lightning);
+  el("pwSum").classList.toggle("on", storm);
   el("pwRange").textContent = fill(t("pw_range"), {a: fmtNum(low, 1, 0), b: fmtNum(high)});
   el("pwSizes").replaceChildren(...(full ? PW_FULL : sun ? PW_PLANETS[g.planet][1] : PW_SIZES[g.kind]).map(n => {
     const b = document.createElement("button");
@@ -120,7 +150,7 @@ function powerFace() {
     el("pwSizes").append(b);
   }
   // Reactors and towers are whole: what they give, and one step down and up
-  const built = POWER.built, steps = built && built.kind === g.kind && built.steps || [], stepped = ["nuclear", "fusion", "heating"].includes(g.kind);
+  const built = POWER.built, steps = built && built.kind === g.kind && !burn && built.steps || [], stepped = ["nuclear", "fusion", "heating"].includes(g.kind);
   el("pwStepsBox").classList.toggle("folded", !stepped || !steps.some(n => n));
   if (stepped && steps.some(n => n)) {
     el("pwStepsWhat").textContent = fill(t(g.kind === "heating" ? "pw_steps_towers" : "pw_steps"), {n: fmtNum(built.counts[g.kind === "heating" ? "heating-tower" : `${g.kind}-reactor`]), mw: pwMw(built.planned_mw)});
@@ -132,17 +162,26 @@ function powerFace() {
       return b;
     }));
   }
+  // Reactors side by side add to each other: how much of the most a reactor can give this size gets out of it
+  const most = PW_REACTOR_MOST[g.kind], reactors = built && built.kind === g.kind && built.counts[`${g.kind}-reactor`];
+  el("pwUse").classList.toggle("folded", !most || !reactors);
+  if (most && reactors) {
+    const each = built.planned_mw / reactors, share = Math.min(1, each / most), mark = share >= .85 ? "top" : share >= .6 ? "good" : "low";
+    el("pwUse").dataset.mark = mark;
+    el("pwUse").querySelector("b").style.width = `${Math.round(100 * share)}%`;
+    el("pwUse").querySelector("small").textContent = fill(t(`pw_use_${mark}`), {a: pwMw(each), b: pwMw(most)});
+  }
   el("pwSizesName").textContent = t("pw_belts"); el("pwSizesName").classList.toggle("hidden", !full);
   const towers = g.kind === "heating";
-  el("pwFuelBox").classList.toggle("folded", g.kind !== "steam" && !towers);
-  el("pwBeltBox").classList.toggle("folded", g.kind !== "steam" && !towers && !full);
+  el("pwFuelBox").classList.toggle("folded", g.kind !== "steam" && !towers || burn && !g.burn.top);
+  el("pwBeltBox").classList.toggle("folded", g.kind !== "steam" && !towers && !full || burn);
   el("pwColBox").classList.toggle("folded", g.kind !== "lightning");
   el("pwCol").checked = g.collector;
   el("pwRowBox").classList.toggle("folded", g.kind !== "steam");
   powerRow();
-  const f = g.factory, burns = g.kind === "steam" && g.fuel === "solid-fuel";
-  el("pwFacBox").classList.toggle("folded", !burns);
-  el("pwFacMore").classList.toggle("folded", !full && (!burns || !f.on));
+  const f = g.factory, solid = g.kind === "steam" && g.fuel === "solid-fuel";
+  el("pwFacBox").classList.toggle("folded", !solid);
+  el("pwFacMore").classList.toggle("folded", !full && (!solid || !f.on));
   for (const id of ["pwFacStockBox", "pwFacOwnBox", "pwPartBox"]) el(id).classList.toggle("folded", full);
   el("pwFac").checked = f.on; el("pwFacOwn").checked = f.own_power;
   for (const [id, list, now] of [["pwFacModule", PW_MODULES, f.module], ["pwFacBeacon", PW_BEACONS, f.beacon], ["pwFacMinutes", PW_MINUTES, f.minutes]]) {
@@ -159,8 +198,8 @@ function powerFace() {
   el("pwRoboBox").classList.toggle("folded", !sun || block);
   el("pwPlanetBox").classList.toggle("folded", !sun);
   el("pwBlockBox").classList.toggle("folded", !sun);
-  el("pwMwBox").classList.toggle("folded", block || full);
-  el("pwSizes").classList.toggle("folded", block);
+  el("pwMwBox").classList.toggle("folded", block || full || burn && !g.burn.top);
+  el("pwSizes").classList.toggle("folded", block || burn);
   for (const o of el("pwPlanet").options) o.textContent = pwName(o.value) + (o.disabled ? ` (${t("pw_dark")})` : "");
   el("pwPlanet").value = g.planet; pwSkin("pwPlanet");
   el("pwBlock").replaceChildren(...PW_BLOCKS.map(n => {
@@ -174,13 +213,13 @@ function powerFace() {
     return b;
   }));
   el("pwBlockWhat").textContent = block ? t("pw_block_d") : "";
-  const burn = pwBurns(g.kind).join();
-  if (el("pwFuel").dataset.list !== burn) { el("pwFuel").replaceChildren(...burn.split(",").map(n => new Option("", n))); el("pwFuel").dataset.list = burn; }
+  const burns = pwBurns(pwSort()).join();
+  if (el("pwFuel").dataset.list !== burns) { el("pwFuel").replaceChildren(...burns.split(",").map(n => new Option("", n))); el("pwFuel").dataset.list = burns; }
   for (const o of el("pwFuel").options) o.textContent = pwName(o.value);
-  el("pwFuel").value = towers ? g.towerFuel : g.fuel; pwSkin("pwFuel");
+  el("pwFuel").value = burn ? g.burn.fuel : towers ? g.towerFuel : g.fuel; pwSkin("pwFuel");
   for (const o of el("pwBelt").options) o.hidden = o.disabled = o.value === "turbo-transport-belt" && !full;  // burner inserters miss what a turbo belt carries
   el("pwBeltName").textContent = t(full ? "pw_full_belt" : "pw_belt");
-  for (const o of el("pwBelt").options) o.textContent = full ? `${pwName(o.value)}: ${PW_BELTS[o.value]}/s` : fill(t(towers ? "pw_belt_most" : "pw_belt_to"), {a: pwName(o.value), b: pwMw(towers ? pwTowersMw(g.towerFuel, o.value) : pwBlockMw(g.fuel, o.value))});
+  for (const o of el("pwBelt").options) o.textContent = full ? `${pwName(o.value)}: ${PW_BELTS[o.value]}/s` : fill(t(towers ? "pw_belt_to" : pwRowFeeds(g.fuel, o.value) > PW_ROW_MOST ? "pw_belt_row_max" : "pw_belt_row"), {a: pwName(o.value), b: pwMw(towers ? pwTowersFeed(g.towerFuel, o.value) : pwRowMost(g.fuel, o.value) * 3.6)});
   el("pwBelt").value = full ? g.fullBelt : g.belt; pwSkin("pwBelt");
   el("pwRobo").checked = g.roboports;
   el("pwVerify").classList.toggle("hidden", noGame());
@@ -189,13 +228,53 @@ function powerFace() {
   el("pwStop").classList.toggle("hidden", !POWER.busy);
 }
 
+// Lightning is a sum both ways: average megawatts -> accumulators, and accumulators -> the average they carry (_accumulators in lightning.py)
+const pwAccFor = mw => Math.ceil(Math.ceil(mw * 1.08 * .52 * 180 / 5 - 1e-9) * 1.25 - 1e-9);
+const pwMwFrom = acc => Math.floor(100 * Math.floor(acc / 1.25 + 1e-9) / (1.08 * .52 * 36) + 1e-6) / 100;
+const pwBurnMw = () => 2.5 * Object.entries(POWER.gear.burn.items).reduce((s, [n, a]) => s + a * PW_SURPLUS[n], 0);
+const pwBurnGood = () => pwBurnMw() >= 1 && pwBurnMw() <= PW_LIMITS.burn[1] && Object.values(POWER.gear.burn.items).reduce((s, a) => s + a, 0) <= 54;  // one belt
+// What is left over on Gleba: one field for each thing, how much a second
+function powerSurplus() {
+  const g = POWER.gear, box = el("pwBurnItems");
+  el("pwBurnBox").classList.toggle("folded", g.kind !== "heating");
+  for (const b of document.querySelectorAll("#pwBurn .pw-kind")) {
+    const on = (b.dataset.burn === "1") === g.burn.on;
+    b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+  }
+  for (const id of ["pwBurnItemsBox", "pwBurnTopBox"]) el(id).classList.toggle("folded", !pwSurplus());
+  el("pwBurnTop").checked = g.burn.top;
+  if (!box.children.length) box.append(...Object.keys(PW_SURPLUS).map(n => {
+    const label = document.createElement("label"), name = document.createElement("span"), input = document.createElement("input");
+    label.className = "pw-left"; name.dataset.name = n;
+    input.type = "text"; input.inputMode = "decimal"; input.autocomplete = "off"; input.dataset.item = n;
+    input.oninput = () => {
+      const v = input.value.trim() ? calculate(input.value, undefined, true) : 0, good = v !== null && v <= 60;
+      input.classList.toggle("bad", !good);
+      if (!good || (POWER.gear.burn.items[n] || 0) === v) return;
+      if (v) POWER.gear.burn.items[n] = v; else delete POWER.gear.burn.items[n];
+      powerFace(); powerSoon();
+    };
+    input.onblur = () => { input.classList.remove("bad"); input.value = POWER.gear.burn.items[n] || ""; };
+    label.append(makeIcon(n), name, input);
+    return label;
+  }));
+  for (const s of box.querySelectorAll("[data-name]")) s.textContent = pwName(s.dataset.name);
+  for (const i of box.querySelectorAll("input")) if (document.activeElement !== i) i.value = g.burn.items[i.dataset.item] || "";
+  el("pwBurnSum").textContent = pwBurnGood() ? fill(t("pw_burn_sum"), {mw: pwMw(pwBurnMw())}) : t("pw_burn_bad");
+  el("pwBurnSum").classList.toggle("bad", !pwBurnGood());
+}
+
 // The longest row of boilers: what it burns at full load must fit on the belt
 function powerRow() {
   const g = POWER.gear, most = pwRowMost(g.fuel, g.belt), n = g.row ? Math.min(g.row, most) : most, mj = PW_MJ[g.fuel];
+  const feeds = pwRowFeeds(g.fuel, g.belt), why = n < most ? "pw_row_what" : feeds > most ? "pw_row_far" : "pw_row_most";
+  const pumps = Math.ceil(12 * n / PW_PUMP - 1e-9);  // two boilers in each column, 6 water a second each
+  // the first fuel on its way: every boiler takes 6 pieces for itself, then burns its share (fill_seconds in power_plants.py)
+  const speed = PW_BELTS[g.belt], burns = 1.8 / mj, first = 3 * n / (speed / 8) + 6 / burns * Math.log(speed / (speed - burns * 2 * n));
   el("pwRow").max = most;
   if (document.activeElement !== el("pwRow") || Number(el("pwRow").value) > most) el("pwRow").value = n;
-  el("pwRowWhat").textContent = fill(t(n === most && most < 100 ? "pw_row_most" : "pw_row_what"),
-    {n: fmtNum(n), mw: pwMw(3.6 * n), burn: fmtNum(3.6 * n / mj, mj > 50 ? 3 : 1), fuel: pwName(g.fuel), belt: fmtNum(PW_BELTS[g.belt])});
+  el("pwRowWhat").textContent = fill(pumps > 1 ? `${t(why)} ${t("pw_row_pumps")} ${t("pw_row_fill")}` : t(why),
+    {n: fmtNum(n), mw: pwMw(3.6 * n), burn: fmtNum(3.6 * n / mj, mj > 50 && n < 100 ? 3 : 1), fuel: pwName(g.fuel), belt: fmtNum(PW_BELTS[g.belt]), feeds: fmtNum(feeds), pumps: fmtNum(pumps), min: fmtNum(Math.ceil(first / 60))});
 }
 
 function pwRow(icon, label, value) {
@@ -209,9 +288,10 @@ function pwRow(icon, label, value) {
 
 function powerRender() {
   const p = pwShown(), c = POWER.check;
-  el("pwResult").classList.toggle("hidden", !p);
+  el("pwResult").classList.toggle("hidden", !p || !!p.needs);
   el("pwEmpty").classList.toggle("hidden", !!p);
   if (!p) return;
+  if (p.needs) { powerSum(p); return; }
   if (p.kind === "fuel") {
     const rate = x => `${fmtNum(x, 2)}/s`, whole = POWER.gear.kind === "fuel";
     el("pwKpis").replaceChildren(
@@ -220,30 +300,40 @@ function powerRender() {
       owLine(t("ow_size"), `${p.width}×${p.height}`, p.copies > 1 ? fill(t("pw_parts_n"), {n: p.copies}) : ""),
       owLine(t("ow_power"), pwMw(p.uses_mw), whole ? "" : p.own_mw ? fill(t("pw_fac_has"), {mw: pwMw(p.own_mw)}) : t("pw_fac_from")),
       ...(p.stock ? [owLine(t("pw_fac_stock"), fill(t("pw_minutes"), {n: fmtNum(p.stock_minutes, 0)}), `${fmtNum(p.stock)} × ${pwName("solid-fuel")}`)] : []));
-  } else if (p.needs) el("pwKpis").replaceChildren(  // lightning: a sum for the whole wish and one piece to paste many times
-    owLine(t("pw_gives"), pwMw(c && c.ok ? c.real_mw : p.planned_mw), t(c && c.ok ? "ow_by_game" : "pw_planned")),
-    owLine(pwName("accumulator"), fmtNum(p.needs.accumulators), fill(t("pw_lt_each"), {n: fmtNum(p.needs.accumulators_per_tile)})),
-    owLine(pwName(p.needs.attractor), fmtNum(p.needs.attractors), fill(t("pw_lt_apart"), {n: p.needs.spacing_tiles})),
-    owLine(t("pw_lt_piece"), `${p.width}×${p.height}`, fill(t("pw_lt_paste"), {n: fmtNum(p.needs.pastes)})),
-    owLine(t("pw_lt_charge"), fill(t("pw_minutes"), {n: fmtNum(Math.max(1, Math.ceil(p.needs.days_to_charge * 3)))}), t("pw_lt_empty")));  // a day of Fulgora: 3 minutes
-  else el("pwKpis").replaceChildren(
+  } else el("pwKpis").replaceChildren(
     owLine(t("pw_gives"), pwMw(c && c.ok ? c.real_mw : p.planned_mw), t(c && c.ok ? "ow_by_game" : "pw_planned")),
     owLine(t("ow_size"), `${p.width}×${p.height}`, p.copies > 1 && p.kind !== "solar" ? fill(t("pw_parts_n"), {n: p.copies}) : ""));
+  if (p.surplus) el("pwKpis").append(
+    ...(p.top_up ? [owLine(t("pw_burn_from"), pwMw(p.surplus_mw), t("pw_planned"))] : []),
+    owLine(t("pw_burn_warm"), fill(t("pw_minutes"), {n: fmtNum(Math.ceil(p.warm_minutes))}), t("pw_burn_first")));
   el("pwNeeds").replaceChildren(...p.supplies.map(s => pwRow(s.name,
-    s.name === "water" ? `${pwName(s.name)} (${Math.ceil(s.per_sec / PW_PUMP - 1e-9)} × ${pwName("offshore-pump")})` : pwName(s.name), `${pwAmount(s.per_sec)}/s`)));
+    s.name === "water" ? `${pwName(s.name)} (${Math.ceil(s.per_sec / PW_PUMP - 1e-9)} × ${pwName("offshore-pump")})` : pwName(s.name), `${p.top_up === s.name ? "0-" : ""}${pwAmount(s.per_sec)}/s`)));
   el("pwNeedsBox").classList.toggle("folded", !p.supplies.length);
   el("pwStart").replaceChildren(...Object.entries(p.first_start).map(([name, n]) => name === "electricity_mw"
     ? pwRow("medium-electric-pole", t("pw_first_power"), pwMw(n)) : pwRow(name, pwName(name), fmtNum(n))));
   el("pwStartBox").classList.toggle("folded", !Object.keys(p.first_start).length);
   el("pwNote").textContent = POWER.gear.kind === "fuel" ? t("pw_fuel_note") : p.kind === "fuel" ? [p.copies > 1 ? fill(t("pw_fac_copies"), {n: p.copies}) : t("pw_fac_note"), p.own_mw ? t("pw_fac_apart") : "", p.for_oil ? t("pw_fac_oil") : "", p.stock ? t("pw_fac_chests") : ""].join(" ").trim()
-    : p.kind !== "solar" ? t(`pw_${p.kind}_note`) : [fill(t("pw_sun_note"), {p: t("planet_on")[p.planet]}), p.planet === "fulgora" ? t("pw_rods") : ""].join(" ").trim();
-  el("pwPartsName").textContent = t(p.needs ? "pw_lt_parts" : "pw_parts");
+    : p.surplus ? t(p.top_up ? "pw_burn_note_top" : "pw_burn_note") : p.kind !== "solar" ? t(`pw_${p.kind}_note`) : [fill(t("pw_sun_note"), {p: t("planet_on")[p.planet]}), p.planet === "fulgora" ? t("pw_rods") : ""].join(" ").trim();
+  el("pwPartsName").textContent = t("pw_parts");
   el("pwCounts").replaceChildren(...Object.entries(p.counts).sort((a, b) => b[1] - a[1]).map(([name, n]) => pwRow(name, pwName(name), fmtNum(n))));
   el("pwSaid").textContent = !c ? "" : c.ok && p.kind === "fuel" ? fill(t(c.passed ? c.stock_minutes ? "pw_fac_ok_stock" : "pw_fac_ok" : "pw_low"), {a: `${fmtNum(c.real, 2)}/s`, b: `${fmtNum(c.planned, 2)}/s`, n: c.stock_minutes ? fmtNum(c.stock_minutes, 0) : ""}) : c.ok ? fill(t(c.passed ? "pw_ok" : "pw_low"), {a: pwMw(c.real_mw), b: pwMw(c.planned_mw)}) : `${t("ow_err")} ${c.error}`;
   el("pwSaid").classList.toggle("warn", !!c && !c.passed);
 }
 
-const pwAsk = () => { const g = POWER.gear; if (g.kind === "fuel") return {kind: "fuel", belt: g.fullBelt, belts: g.belts, module: g.factory.module, beacon: g.factory.beacon}; return {kind: g.kind, mw: g.mw[g.kind], fuel: g.kind === "heating" ? g.towerFuel : g.fuel, collector: g.collector, belt: g.belt, roboports: g.roboports, planet: g.planet, block: g.block, row: g.row,
+// Lightning has no drawing: islands are irregular, so the page only counts
+function powerSum(p) {
+  const n = p.needs, line = (icon, value, text) => {
+    const li = document.createElement("li"), b = document.createElement("b"), s = document.createElement("span");
+    b.textContent = value; s.textContent = text; li.append(makeIcon(icon), b, s);
+    return li;
+  }, list = document.createElement("ul"), note = document.createElement("p");
+  list.append(line("medium-electric-pole", pwMw(p.planned_mw), t("pw_lt_gives")), line("accumulator", fmtNum(n.accumulators), `${pwName("accumulator")}. ${t("pw_lt_charge")} ${t("pw_lt_empty")}: ${fill(t("pw_minutes"), {n: fmtNum(Math.max(1, Math.ceil(n.days_to_charge * 3)))})}`),  // a day of Fulgora: 3 minutes
+    line(n.attractor, fmtNum(n.attractors), `${pwName(n.attractor)}, ${fill(t("pw_lt_apart"), {n: n.spacing_tiles})}`));
+  note.textContent = t("pw_lightning_note");
+  el("pwSum").replaceChildren(list, note);
+}
+
+const pwAsk = () => { const g = POWER.gear; if (g.kind === "fuel") return {kind: "fuel", belt: g.fullBelt, belts: g.belts, module: g.factory.module, beacon: g.factory.beacon}; if (pwSurplus()) return {kind: "heating", surplus: g.burn.items, top_up: g.burn.top, mw: g.mw.burn, fuel: g.burn.fuel}; return {kind: g.kind, mw: g.mw[g.kind], fuel: g.kind === "heating" ? g.towerFuel : g.fuel, collector: g.collector, belt: g.belt, roboports: g.roboports, planet: g.planet, block: g.block, row: g.row,
   ...(pwMakesFuel() ? {factory: {module: g.factory.module, beacon: g.factory.beacon, minutes: g.factory.minutes, own_power: g.factory.own_power}} : {})}; };
 function pwSay(text, bad = false) { el("pwStatus").textContent = text; el("pwStatus").classList.toggle("bad", bad); }
 
@@ -261,7 +351,7 @@ async function powerBuild() {
     POWER.built = got;
     pwSay("");
     powerRender(); powerFace(); powerStage(true);
-  } catch (e) { if (no === POWER.ask) { powerRender(); pwSay(`${t("ow_err")} ${e.message}`, true); } }
+  } catch (e) { if (no === POWER.ask) { powerRender(); pwSay(pwSurplus() && !pwBurnGood() ? t("pw_burn_bad") : `${t("ow_err")} ${e.message}`, true); } }
   if (no === POWER.ask) pwWait(false);
 }
 
@@ -271,8 +361,8 @@ function powerWant(value, chosen = false) {
   const g = POWER.gear, [low, high] = pwLimits(), n = calculate(value, MW_UNITS);
   const good = n !== null && n >= low && n <= high;
   el("pwRange").classList.toggle("bad", !good);
-  if (!good || g.mw[g.kind] === n && !chosen) return;
-  g.mw[g.kind] = n;
+  if (!good || g.mw[pwSort()] === n && !chosen) return;
+  g.mw[pwSort()] = n;
   if (g.kind === "steam") g.longest = false;
   powerFace(); powerSoon();
 }
@@ -301,12 +391,26 @@ for (const b of document.querySelectorAll("#pwKind .pw-kind")) b.onclick = () =>
   POWER.gear.kind = b.dataset.kind;
   pwFit();
   el("pwRange").classList.remove("bad");
-  if (POWER.gear.kind !== "fuel") el("pwMw").value = POWER.gear.mw[POWER.gear.kind];
+  if (POWER.gear.kind !== "fuel") el("pwMw").value = POWER.gear.mw[pwSort()];
   powerFace(); powerSoon();
 };
+for (const b of document.querySelectorAll("#pwBurn .pw-kind")) b.onclick = () => {
+  const on = b.dataset.burn === "1";
+  if (POWER.gear.burn.on === on) return;
+  POWER.gear.burn.on = on; pwFit();
+  el("pwRange").classList.remove("bad"); el("pwMw").value = POWER.gear.mw[pwSort()];
+  powerFace(); powerSoon();
+};
+el("pwBurnTop").onchange = () => { POWER.gear.burn.top = el("pwBurnTop").checked; powerFace(); powerSoon(); };
 el("pwMw").oninput = () => powerWant(el("pwMw").value);
-el("pwMw").onblur = () => { el("pwRange").classList.remove("bad"); el("pwMw").value = POWER.gear.mw[POWER.gear.kind]; };
-el("pwFuel").onchange = () => { POWER.gear[POWER.gear.kind === "heating" ? "towerFuel" : "fuel"] = el("pwFuel").value; pwFit(); powerFace(); powerSoon(); };
+el("pwAcc").oninput = () => {
+  const n = calculate(el("pwAcc").value), mw = n === null ? 0 : pwMwFrom(n), good = mw >= PW_LIMITS.lightning[0] && mw <= PW_LIMITS.lightning[1];
+  el("pwRange").classList.toggle("bad", !good);
+  if (good) { POWER.gear.mw.lightning = mw; powerFace(); powerSoon(); }
+};
+el("pwAcc").onblur = () => { el("pwRange").classList.remove("bad"); el("pwAcc").value = pwAccFor(POWER.gear.mw.lightning); };
+el("pwMw").onblur = () => { el("pwRange").classList.remove("bad"); el("pwMw").value = POWER.gear.mw[pwSort()]; };
+el("pwFuel").onchange = () => { if (pwSurplus()) POWER.gear.burn.fuel = el("pwFuel").value; else POWER.gear[POWER.gear.kind === "heating" ? "towerFuel" : "fuel"] = el("pwFuel").value; pwFit(); powerFace(); powerSoon(); };
 el("pwCol").onchange = () => { POWER.gear.collector = el("pwCol").checked; powerSoon(); };
 el("pwBelt").onchange = () => { POWER.gear[POWER.gear.kind === "fuel" ? "fullBelt" : "belt"] = el("pwBelt").value; pwFit(); powerFace(); powerSoon(); };
 el("pwRow").oninput = () => {
@@ -315,6 +419,8 @@ el("pwRow").oninput = () => {
   g.row = n >= pwRowMost(g.fuel, g.belt) ? 0 : n;  // all the way: as long as the belt allows, also after a change of belt
   powerFace(); powerSoon();
 };
+el("pwKindTip").onclick = () => openTips(PW_KIND_TIP[POWER.gear.kind]);
+el("pwUseTip").onclick = () => openTips("nuclear_size");
 el("pwSunTip").onclick = () => openTips("solar_where");
 el("pwRowTip").onclick = () => openTips("steam_row");
 el("pwFacTip").onclick = () => openTips("power_spiral");
@@ -333,6 +439,6 @@ el("pwVerify").onclick = powerVerify;
 el("pwStop").onclick = powerStop;
 el("pwCopy").onclick = () => copyText(el("pwCopy"), () => POWER.built && pwShown().blueprint);
 
-for (const i of document.querySelectorAll("#pwKind [data-icon], #pwPart [data-icon]")) i.replaceWith(makeIcon(i.dataset.icon));
+for (const i of document.querySelectorAll("#pwKind [data-icon], #pwPart [data-icon], #pwBurn [data-icon]")) i.replaceWith(makeIcon(i.dataset.icon));
 const powerWords = () => { powerFace(); powerRender(); };  // after a change of language
 powerWords();

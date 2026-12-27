@@ -204,6 +204,9 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         if e.condition and "wire" in e.condition:
             dent.circuit_enabled = True
             dent.circuit_condition = Condition(first_signal=SignalID(name="signal-everything", type="virtual"), comparator="<", constant=e.condition["below"])
+        elif e.condition and "tower" in e.condition:
+            dent.circuit_enabled = True
+            dent.circuit_condition = Condition(first_signal=SignalID(name="signal-T", type="virtual"), comparator="<", constant=e.condition["below"])
         elif e.condition:
             dent.circuit_enabled = True
             dent.circuit_condition = Condition(first_signal=SignalID(name=e.condition["fluid"], type="fluid"), comparator=">", constant=e.condition["above"])
@@ -215,6 +218,10 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         if e.condition and "wire" in e.condition:
             for dx, dy in e.condition["wire"]:
                 bp.add_circuit_connection("red", bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == (e.x + dx, e.y + dy))], bp.entities[i])
+        elif e.condition and "tower" in e.condition:
+            tower = bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == (e.x + e.condition["tower"][0], e.y + e.condition["tower"][1]))]
+            tower.read_temperature, tower.temperature_signal = True, SignalID(name="signal-T", type="virtual")
+            bp.add_circuit_connection("red", tower, bp.entities[i])
         elif e.condition and "tank" in e.condition:
             tank = (e.x + e.condition["tank"][0], e.y + e.condition["tank"][1])
             bp.add_circuit_connection("red", bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == tank and t.name == "storage-tank")], bp.entities[i])

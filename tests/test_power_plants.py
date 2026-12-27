@@ -26,7 +26,7 @@ from bp_studio.power_plants import (
 )
 
 SIZES = {
-    "steam": [1, 1.8, 3, 7, 20, 54, 55, 111, 500],
+    "steam": [1, 1.8, 3, 7, 20, 54, 55, 111, 500, 2000],
     "solar": [1, 5, 24, 150],
     "nuclear": [10, 40, 41, 160, 300, 480, 800, 1120, 1121, 5000, 20_000],
     "fusion": [25, 88, 89, 200, 380, 450, 700, 1000, 1150, 1200, 5000, 20_000],
@@ -74,7 +74,7 @@ def test_a_faster_belt_makes_longer_steam_blocks(fuel: str, belt: str) -> None:
     _check(one)
     assert one.copies == 1
     assert one.supplies()[fuel] <= 0.9 * BELTS[belt].items_per_sec + 1e-6
-    assert one.supplies()["water"] <= 1200  # one offshore pump
+    assert [p["per_sec"] for p in one.ports if p["name"] == "water"] == [6.0 * one.counts["boiler"]]  # all of it at one end
     if full + 1 <= LIMITS["steam"][1]:
         assert build_plant("steam", full + 1, fuel, belt=belt).copies == 2  # type: ignore[arg-type]
 
@@ -131,6 +131,24 @@ def test_whole_reactors_get_everything_they_can_feed(kind: str, mw: float, react
         assert p.counts["heat-exchanger"] * 10 == gives
     if steps[0]:
         assert build_plant(kind, steps[0], "solid-fuel").planned_mw == steps[0]  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("kind", ["nuclear", "heating"])
+@pytest.mark.parametrize("mw", [40, 80, 160, 240, 480, 500])
+def test_the_left_half_is_like_the_right(kind: str, mw: float) -> None:
+    """The last level of turbines used to fill from the left and left a hole on one side."""
+    things = build_plant(kind, mw, "solid-fuel").variant.entities  # type: ignore[arg-type]
+    middles = []
+    for name in ("steam-turbine", "heat-exchanger"):
+        rows: dict[int, set[int]] = {}
+        for e in things:
+            if e.name == name:
+                rows.setdefault(e.y, set()).add(2 * e.x + e.width)
+        ends = {min(r) + max(r) for r in rows.values()}
+        assert len(ends) == 1
+        assert all({min(r) + max(r) - x for x in r} == r for r in rows.values())
+        middles.append(ends.pop() / 4)
+    assert abs(middles[0] - middles[1]) <= 1  # tiles; three wide turbines cannot always meet the middle
 
 
 def test_solar_with_roboports() -> None:
@@ -228,7 +246,7 @@ def test_every_strength_of_fuel_burns_in_factorio() -> None:
     """Weak fuel needs two burner inserters at each boiler; the best one lies on the belt for hours."""
     from bp_studio.power_test import measure_plants
 
-    report = measure_plants([build_plant("steam", 54, "carbon", belt="fast-transport-belt"), build_plant("steam", 27, "wood"), build_plant("steam", 100, "nuclear-fuel")])
+    report = measure_plants([build_plant("steam", 54, "wood", belt="fast-transport-belt"), build_plant("steam", 27, "coal"), build_plant("steam", 100, "nuclear-fuel")])
     assert report["ok"], report["error"]
     for r in report["results"]:
         assert r["passed"], r
@@ -300,3 +318,31 @@ def test_the_tip_on_the_page_says_what_the_blocks_have() -> None:
     for planet, (panels, stores, mw) in said.items():
         block = solar_tiles()[planet]["block"]
         assert (panels, stores) == (len(block["solar-panel"]), len(block["accumulator"])) and mw == pytest.approx(solar_mw(planet, "block"), rel=0.02)
+
+
+def test_a_steam_plant_burns_no_seeds_and_heating_towers_do() -> None:
+    for fuel in ("yumako-seed", "jellynut-seed", "carbon"):
+        with pytest.raises(PlantError, match="unknown fuel"):
+            build_plant("steam", 36, fuel)  # type: ignore[arg-type]
+    assert build_plant("heating", 40, "yumako-seed").supplies()["yumako-seed"] == 4.0
+
+
+@pytest.mark.parametrize(("mw", "row"), [(363.6, 0), (1350, 0), (1000, 150)])
+def test_a_long_row_has_one_whole_belt_and_pumps_after_every_100_boilers(mw: float, row: int) -> None:
+    p = build_plant("steam", mw, "rocket-fuel", row=row)
+    _check(p)
+    rows: dict[int, list[int]] = {}
+    for e in p.variant.entities:
+        if e.name == "transport-belt":
+            rows.setdefault(e.y, []).append(e.x)
+    assert len(rows) == p.copies
+    for xs in rows.values():  # one tile was missing at each gap once: the game left all boilers behind it cold
+        assert sorted(xs) == list(range(max(xs) + 1))
+    water = [q["per_sec"] for q in p.ports if q["name"] == "water"]
+    assert sum(water) == pytest.approx(6 * p.counts["boiler"], abs=0.1)
+    assert len(water) == p.copies and all(q["x"] == 0 for q in p.ports)
+    for y in rows:  # at every gap the pumps of both rows carry what all boilers behind them drink, with room to spare
+        things = [e for e in p.variant.entities if y - 14 <= e.y <= y + 14]
+        for x in {e.x for e in things if e.name == "pump"}:
+            behind = 6 * sum(e.name == "boiler" and e.x > x for e in things)
+            assert behind <= 0.61 * 1200 * sum(e.name == "pump" and e.x == x for e in things)

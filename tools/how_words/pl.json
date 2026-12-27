@@ -1,0 +1,67 @@
+{
+  "title": "Jak to działa: od „8 zielonych układów na sekundę” do sprawdzonego blueprinta",
+  "about": "Jak Blueprint Studio zamienia produkt i tempo w blueprint do Factorio: komórki, rzędy, swobodne szukanie, symulator i testy w grze.",
+  "link": "Jak to działa",
+  "lead": "Wybierasz produkt i tempo, naciskasz Start i dostajesz kod blueprinta. Oto, co dzieje się po drodze. Nie trzeba umieć programować, żeby to zrozumieć.",
+  "sections": {
+    "wish": {"h": "Od życzenia do listy maszyn", "p": [
+      "Załóżmy, że chcesz 8 zielonych układów (układów elektronicznych) na sekundę. Program bierze receptury i prędkości maszyn z danych samej gry i liczy wstecz. Przy automatach montażowych 2 bez modułów to 6 maszyn robiących układy i 8 robiących miedziany drut, zasilanych 12 miedzianymi i 8 żelaznymi płytkami na sekundę.",
+      "Lepsze maszyny, moduły i radionadajniki mocno zmieniają te liczby: to samo życzenie wymaga wtedy dużo mniej maszyn. Plan liczy też, ile zmieszczą taśmy i ile przeniosą podajniki."
+    ]},
+    "cells": {"h": "Jeden produkt, jedna komórka", "p": [
+      "Potem fabryka jest dzielona na komórki. Komórka to mała fabryczka z jednym własnym produktem. Półprodukty, których nie potrzebuje żadna inna komórka, powstają w środku, tuż obok maszyn, które je zużywają, więc często podajnik może je podać bezpośrednio.",
+      "Drut do naszych układów może powstawać w komórce układów albo we własnej komórce, która wysyła go taśmą. Program porównuje różne podziały i buduje te obiecujące."
+    ]},
+    "fill": {"h": "Dwa sposoby na zapełnienie komórki", "p": [
+      "Pierwszy to rzędy, tak jak budują ludzie: maszyny wzdłuż wspólnego korytarza taśm, z podajnikami w regularnym wzorze. Działa dla jednej receptury albo dla dwóch, które się nawzajem zasilają.",
+      "Drugi to swobodne szukanie, dla małych komórek do 12 maszyn. Komputer stawia maszyny gdziekolwiek, a potem tysiące razy je przesuwa, obraca i zamienia. Zostawia zmiany, które pomagają, a czasem też gorszą, żeby nie utknąć (to tzw. wyżarzanie). Taśmy prowadzi wyszukiwanie drogi, podobnie jak nawigacja szukająca trasy między budynkami.",
+      "Wszystkie układy konkurują ze sobą i każdy musi pokazać, że naprawdę robi swój produkt."
+    ]},
+    "puzzle": {"h": "Składanie komórek w całość", "p": [
+      "Gotowe komórki to klocki puzzli. Komputer rozrzuca je po planszy, obraca i przesuwa, a po każdej zmianie od nowa kładzie między nimi taśmy i rury. Zmiana zostaje, gdy całość nie wyszła gorzej.",
+      "Potem fabryka jest dociskana: znika kolumna albo rząd, najdłuższe taśmy się skracają, jeden układ komórki jest podmieniany na inny układ tego samego. Duże fabryki powstają też na inne sposoby, na przykład jako moduły wzdłuż wspólnej magistrali."
+    ]},
+    "sim": {"h": "Symulator odsiewa słabe układy", "p": [
+      "Sprawdzanie każdego pomysłu w grze trwałoby o wiele za długo. Dlatego program ma własny symulator, który liczy układ tick po ticku i mówi, ile ten robi na sekundę.",
+      "Porównano go z 608 układami zmierzonymi w Factorio 2.1.25, z czego około połowa była celowo zepsuta. Tempo z błędem do 3% podał dla 575 z nich. Z 323 układów, które uznał za działające, 3 w grze nie działały.",
+      "O komórce zwykle decyduje sam symulator. Gdy wynik jest blisko progu albo układu nie zna, wersja na komputer pyta grę. Z całych fabryk odrzuca tylko te wyraźnie za wolne."
+    ]},
+    "game": {"h": "Ostatnie słowo ma gra", "p": [
+      "Wersja na komputer uruchamia gotowy układ w Twoim Factorio, w osobnym środowisku testowym, które nie rusza Twoich zapisów, i liczy, co z niego wychodzi. Od 97% planu cel uznaje się za osiągnięty; układ, który go nie dowozi, jest tak oznaczony.",
+      "Kilka przykładowych blueprintów z projektu, plan i pomiar:"
+    ], "after": [
+      "W przeglądarce gry nie ma. Ocenia tam sam symulator i wymaga co najmniej 98% planu, więc wynik sprawdź u siebie w grze."
+    ]},
+    "rules": {"h": "Elektrownie i malle: według reguł", "p": [
+      "Niektórych rzeczy nie trzeba szukać, bo liczby z gry zostawiają jedną dobrą odpowiedź. Elektrownie (parowe, słoneczne, jądrowe, fuzyjne, wieże grzewcze) powstają według reguł: tyle kotłów na taśmę, tyle akumulatorów na panel.",
+      "Mall, czyli maszyny trzymające skrzynie pełne budynków, składa się z bloków o stałym kształcie, po jednej maszynie na produkt. Szukanie decyduje tylko, która maszyna gdzie stoi, żeby mall był węższy."
+    ]},
+    "limits": {"h": "Czego nie umie i gdzie się mylił", "p": [
+      "Nie ma pętli jakości, latających platform kosmicznych ani pociągów. Z 3367 blueprintów udostępnianych przez graczy potrafił odczytać 2029 (60%). Gleba i Aquilo są obsłużone tylko częściowo. A najmniejszy znaleziony układ nie ma dowodu, że jest najmniejszy z możliwych.",
+      "Pomyłka z podajnikami: w fabryce paliwa stałego uznano, że szybkiemu zakładowi chemicznemu wystarczy jeden podajnik. W grze jeden podajnik zostawia na pasie taśmy luki, których nic potem nie wypełnia, więc „pełna” taśma była pełna tylko w 97%. Szybkie maszyny mają teraz dwa.",
+      "Pomyłka z czasem: mall obiecywał, że fundamenty platformy kosmicznej będą gotowe po 26,7 minuty. W grze trwało to 57,7. Szacunek liczy teraz to, co następna maszyna bierze najpierw dla siebie, i mówi 65,1."
+    ]},
+    "made": {"h": "Jak powstał", "p": [
+      "Weekendowy projekt, który urósł. AI pomagało pisać kod; pomysł oraz setki poprawek i sprawdzeń w grze to praca człowieka. Całość jest open source na licencji AGPL-3.0."
+    ]}
+  },
+  "columns": ["Przykład", "Plan", "Zmierzone w Factorio"],
+  "examples": {"green-circuits": "Zielone układy", "big-factory": "Nauka chemiczna z płytek", "own-before-after": "Blueprint gracza po poprawce", "mall": "Mall z 25 produktami, pełne skrzynie"},
+  "minutes": "po {n} min",
+  "comma": ",",
+  "drawings": {
+    "want": "8 układów/s", "circuits": "układy", "cable": "drut", "iron": "żelazo 8/s", "copper": "miedź 12/s",
+    "cell_cable": "komórka: drut", "cell_circuits": "komórka: układy", "by_belt": "taśmą",
+    "rows": "rzędy", "free": "swobodnie",
+    "pieces": "komórki jak klocki", "tight": "dociśnięte",
+    "many": "wiele układów", "sim": "symulator", "best": "najmniejszy działający",
+    "alt_wish": "8 zielonych układów na sekundę to 6 maszyn z układami i 8 z drutem, zasilanych 8 żelaznymi i 12 miedzianymi płytkami na sekundę.",
+    "alt_cells": "Komórka robiąca drut wysyła go taśmą do komórki robiącej zielone układy.",
+    "alt_fill": "Z lewej maszyny w dwóch równych rzędach przy taśmach, z prawej ustawione swobodnie, z krętymi taśmami.",
+    "alt_puzzle": "Trzy komórki daleko od siebie, a potem te same dosunięte blisko, z krótkimi taśmami.",
+    "alt_funnel": "Wiele układów przechodzi przez symulator, mniej trafia do gry, a wychodzi najmniejszy, który działa."
+  },
+  "source": "Kod źródłowy na GitHubie",
+  "more_power": "Poradnik o prądzie",
+  "more_building": "Poradnik o budowaniu"
+}

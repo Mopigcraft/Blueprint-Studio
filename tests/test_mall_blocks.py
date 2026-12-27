@@ -8,8 +8,9 @@ import random
 import pytest
 
 from bp_studio.catalog import MACHINES, POLES
-from bp_studio.mall import PRESETS, MallProduct, MallRequest, build, uses, verify
+from bp_studio.mall import PRESETS, MallProduct, MallRequest, build, run_minutes, uses, verify
 from bp_studio.mall_blocks import BELT_Y, NoLayout, lay_out
+from bp_studio.mall_stations import STATIONS
 from bp_studio.oracle import oracle_available
 from mall_trace import starving
 
@@ -330,9 +331,23 @@ def test_no_machine_of_a_mall_waits_for_an_empty_lane() -> None:
     bad = {}
     for names in _lists_to_follow():
         built = build(_req(names, search_sec=0))
-        if idle := starving(built):
+        if idle := [i for i in starving(built) if i[0] not in STATIONS]:  # robots feed the stations, no belt
             bad[tuple(names)] = idle
     assert not bad, (len(bad), list(bad.items())[:3])
+
+
+def test_a_station_with_a_fluid_beside_a_block_gets_one_pole_on_a_tile() -> None:
+    build(_req(["foundation", "pipe-to-ground", "power-switch", "selector-combinator", "burner-inserter", "electric-mining-drill", "railgun"], search_sec=0))
+
+
+def test_parts_that_are_short_are_shared_evenly() -> None:
+    """The first machine on the belt took them all in the count, and "Defence" said 30 minutes for 23 in the game."""
+    from bp_studio.mall import _even_share
+
+    assert _even_share(1.2, [0.9, 0.6, 0.1]) == pytest.approx(0.55)
+    assert _even_share(5.0, [0.9, 0.6]) == float("inf")
+    built = build(_req(PRESETS["military"], machine="assembling-machine-2", search_sec=0))
+    assert 20.6 <= built["fill_minutes"] <= 26.4, built["fill_minutes"]  # 22.9 in the game
 
 
 def test_the_lubricant_pipe_of_one_express_product_does_not_stand_on_itself() -> None:
@@ -463,3 +478,22 @@ def test_the_verdict_follows_the_chests_and_the_game_time_said_is_the_one_used(m
     _game(monkeypatch, built, lambda m: (5, ["iron-plate"]) if m["recipe"] == "inserter" and product(m) else (1000, []))
     res = verify(built, req.fill_minutes)
     assert not res["ok"] and [m["recipe"] for m in res["machines"] if product(m) and not m["ok"]] == ["inserter"]
+
+
+def test_three_colours_of_belts_share_the_machines_that_make_gears() -> None:
+    """All three take gears from inner belt 1. Half of the gear machines filled inner belt 2, which nobody took from, one more
+    stood east of everybody: 8.7 minutes said, 31.3 in the game."""
+    from bp_studio import mall_blocks
+
+    req = MallRequest(products=[MallProduct(recipe=n) for n in ("transport-belt", "fast-transport-belt", "express-transport-belt")], search_sec=0)
+    lay = mall_blocks.lay_out(req)
+    takes = [(i, b, x) for m in lay["machines"] for i, b, x in m["takes"]]
+    heads = [m for m in lay["machines"] if m["head"]]
+    assert len(heads) >= 3
+    for m in heads:
+        assert any(i == m["item"] and b == m["puts"][0] and x > m["puts"][1] for i, b, x in takes)
+    # a machine for gears on the other belt helps nobody: the estimate must see it
+    said = run_minutes(req, lay)
+    moved = [{**m, "puts": ["I14", m["puts"][1]]} if m is not heads[0] and m["puts"] else m for m in lay["machines"]]
+    alone = {**lay, "machines": moved, "bus": [*lay["bus"], {"lanes": ["iron-gear-wheel", ""], "made": [True, False], "row": 14 - lay["cut"], "from": 0}]}
+    assert run_minutes(req, alone) > 1.8 * said

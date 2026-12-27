@@ -20,7 +20,7 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import chunking, fuel_factory, heat, mall, own, own_job, own_more, power_plants, simulator, smelting, tech_filter
+from bp_studio import chunking, fuel_factory, heat, heat_power, mall, mall_stations, own, own_job, own_more, platforms, power_plants, simulator, smelting, tech_filter
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.exporter import export_blueprint_string
@@ -511,14 +511,41 @@ class Studio:
             **({"gear": _gear(cfg)} if known is not None or "tech_stage" in args else {}),
         }
 
+    def design_platform(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+        try:
+            p = platforms.build_platform(args.get("science_per_min", 45))
+        except platforms.PlatformError as exc:
+            raise ToolError(str(exc)) from exc
+        out: dict[str, Any] = {
+            "science_per_min": p.spm, "width": p.variant.tile_width, "height": p.variant.tile_height, "foundation": len(p.tiles),
+            "materials": p.materials(), "rockets_with_starter_pack": p.rockets(), "rate_source": "plan",
+            "send_up_first": "space-platform-starter-pack (makes the platform and its hub), then the materials, which the platform asks for itself once the blueprint is pasted on it",
+            "science_comes_down": "Request space science packs at the cargo landing pad on Nauvis.",
+            "blueprint": platforms.blueprint_of(p),
+        }
+        if args.get("verify_in_game", False):
+            if not oracle_available():
+                raise ToolError("verify_in_game: Factorio is not installed here.")
+            from bp_studio.platform_test import measure_platforms
+
+            report = measure_platforms([p], stop=cancelled.is_set)
+            if not report["ok"]:
+                raise ToolError(f"The game could not measure it: {report['error'][-300:]}")
+            r = report["results"][0]
+            out |= {"rate_source": "game", "measured_science_per_min": r["real"], "passed": r["passed"]}
+        return out
+
     def design_power_plant(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
         kind = args["kind"]
         if kind == "fuel":
             return self._full_belts_of_fuel(args, cancelled)
-        if "megawatts" not in args and not (kind == "solar" and args.get("block")):
-            raise ToolError("megawatts: how much power is needed? Only a solar block and kind fuel go without it.")
+        surplus = args.get("burn_surplus")
+        if surplus is not None and kind != "heating":
+            raise ToolError("burn_surplus goes with kind heating.")
+        if "megawatts" not in args and not (kind == "solar" and args.get("block")) and not surplus:
+            raise ToolError("megawatts: how much power is needed? Only a solar block, burn_surplus and kind fuel go without it.")
         try:
-            p = power_plants.build_plant(kind, args.get("megawatts", 0.0), args.get("fuel", "coal"), args.get("roboports", False), args.get("belt", "transport-belt"),
+            p = heat_power.burn(surplus, "megawatts" in args, args.get("megawatts", 0.0), args.get("fuel", "rocket-fuel")) if surplus is not None else power_plants.build_plant(kind, args.get("megawatts", 0.0), args.get("fuel", "coal"), args.get("roboports", False), args.get("belt", "transport-belt"),
                                          args.get("planet", "nauvis"), args.get("block", 0), args.get("boilers_in_row", 0), args.get("collector", False))
         except power_plants.PlantError as exc:
             raise ToolError(str(exc)) from exc
@@ -526,11 +553,16 @@ class Studio:
             "kind": kind, "planned_mw": p.planned_mw, "width": p.variant.tile_width, "height": p.variant.tile_height,
             "entities_total": len(p.variant.entities), "materials": dict(sorted(p.counts.items(), key=lambda c: -c[1])),
             "inputs_per_sec": p.supplies(),
-            "ports": [{"item": q["name"], "way": q["way"], "x": q["x"], "y": q["y"], **({"per_sec": q["per_sec"]} if q["per_sec"] else {})} for q in p.ports[:60]],
+            "ports": [{"item": q["name"], "way": q["way"], "x": q["x"], "y": q["y"], **({"per_sec": q["per_sec"]} if q["per_sec"] else {}), **({"mixed_per_sec": q["mix"]} if "mix" in q else {})} for q in p.ports[:60]],
             "first_start": [power_plants.start_text(n, a) for n, a in p.first_start.items()],
             "blueprint": power_plants.blueprint_of(p), "rate_source": "calculation",
         }
-        if any(steps := power_plants.power_steps(kind, p.planned_mw)):
+        if surplus:
+            s = p.summary()
+            out |= {"surplus_mw": s["surplus_mw"], "minutes_to_warm_up": s["warm_minutes"]}
+            out["note"] = "Everything left over goes mixed on one belt; the towers burn all of it, whatever power is used, so that belt never stops." + (
+                " Fuel on the other belt is taken only while a tower is colder than 800 degrees." if s["top_up"] else " When the surplus ends, so does the power.")
+        elif any(steps := power_plants.power_steps(kind, p.planned_mw)):
             out["next_sizes_mw"] = steps
         if kind == "lightning":
             out["needs"] = p.summary()["needs"]
@@ -582,7 +614,7 @@ class Studio:
                 near = difflib.get_close_matches(name, RECIPES, 5, 0.5)
                 raise ToolError(f"products: unknown recipe '{name}'." + (f" Close names: {', '.join(near)}." if near else "") + " Use find_recipes to search.")
         # as on the page: a ready list leaves out what no assembler makes
-        wanted += [n for n in mall.PRESETS.get(args.get("preset", ""), []) if mall._assembler_can(n, "assembling-machine-3", fluids=True)]
+        wanted += [n for n in mall.PRESETS.get(args.get("preset", ""), []) if n in mall_stations.STATIONS or mall._assembler_can(n, "assembling-machine-3", fluids=True)]
         if not wanted:
             raise ToolError("Say what the mall should make: products (recipe names), a preset, or both.")
         fields = {k: args[k] for k in ("belt", "inserter", "machine", "pole", "chest", "fill_minutes", "search_sec") if k in args}
@@ -690,14 +722,19 @@ class Studio:
         whole = decode(built["whole"])["blueprint"]
         materials, modules = chunking.count_things(whole["entities"])
         left_out = _left_out(built["problems"], builder.req.machine)
+        away = {s["station"]: s["planet"] for s in built["segments"] if s.get("planet")}
+        here = len(away) < len(built["segments"])
         out["best"] = {
-            "width": built["width"], "height": built["height"], "area": built["area"],
+            "width": built.get("here_width", built["width"]), "height": built["height"], "area": built.get("here_width", built["width"]) * built["height"],
             "products": sum(not m["head"] and not m["helper"] for m in built["machines"]), "machines": len(built["machines"]),
             "fill_minutes": built["fill_minutes"], "fill_minutes_source": "estimate: minutes until the last chest is full; not measured in the game",
             "entities_total": len(whole["entities"]), "materials": materials, **({"modules": modules} if modules else {}),
             # a belt an agent has to feed: which item on which lane, '' for a lane that the mall fills itself or leaves empty
             "inputs": [{"x": int(k.split(",")[0]), "y": int(k.split(",")[1]), "north_lane": lanes[0], "south_lane": lanes[1]} for k, lanes in built["entries"].items()],
-            **({"fluid_inputs": [{"x": f["x"], "y": f["y"], "item": f["name"]} for f in built["fluids"]]} if built.get("fluids") else {}),
+            **({"fluid_inputs": [{"x": f["x"], "y": f["y"], "item": f["name"], **({"station_of": f["for"]} if "for" in f else {})}
+                                 for f in built["fluids"] if f.get("for") not in away or not here]} if built.get("fluids") else {}),
+            **({"other_planets": away, "other_planets_note": "These can be made only on that planet. They are not in the blueprint of the whole mall: "
+                "each planet has its own entry in blocks (build_on) and its own page of the book."} if away and here else {}),
             **({"requester_items": built["chest_items"], "requester_note": "These come on no belt: robots bring them to the requester chests, "
                 "or the player puts them there by hand."} if built["chest_items"] else {}),
             **({"left_out": left_out} if left_out else {}),
@@ -706,7 +743,7 @@ class Studio:
         if not over:
             out["best"]["note"] = "still searching; may get narrower"
         if max_width or max_height:
-            out |= _size_note([(built["width"], built["height"])], max_width, max_height)
+            out |= _size_note([(built.get("here_width", built["width"]), built["height"])], max_width, max_height)
         if include if include is not None else over:
             out["blueprint"] = built["whole"]
             out["blocks"] = _blocks(built)
@@ -976,12 +1013,22 @@ def _blocks(built: dict[str, Any]) -> list[dict[str, Any]]:
     """The blocks of a mall one by one; each works alone when the belts of the bus pass through it."""
     out = []
     pages = decode(built["book"])["blueprint_book"]["blueprints"][1:]
-    for k, (page, about) in enumerate(zip(pages, built["segments"]), 1):
+    parts = [s for s in built["segments"] if not s.get("planet")]
+    for planet in dict.fromkeys(s["planet"] for s in built["segments"] if s.get("planet")):  # one page holds all of a planet
+        own = [s for s in built["segments"] if s.get("planet") == planet]
+        ms = [m for s in own for m in s["machines"]]
+        parts.append({"planet": planet, "station": True, "products": [n for s in own for n in s["products"]], "heads": [], "machines": ms,
+                      "width": round(max(m["x"] + MACHINES[m["machine"]].width for m in ms) - min(m["x"] for m in ms))})
+    for k, (page, about) in enumerate(zip(pages, parts), 1):
         bp = page["blueprint"]
         # the machines are told by their place in the whole mall: the first one says how far its block was moved
-        here = min(e["position"]["x"] for e in bp["entities"] if e["name"] in MACHINES) - 1.5
+        here = min(e["position"]["x"] - MACHINES[e["name"]].width / 2 for e in bp["entities"] if e["name"] in MACHINES)
+        offset = round(min(m["x"] for m in about["machines"]) - here)
+        fluids = [{"x": f["x"] - offset, "y": f["y"], "item": f["name"], "station_of": f["for"]} for f in built.get("fluids", []) if f.get("for") in about["products"]]
         out.append({"index": k, "products": about["products"], **({"parts_made": about["heads"]} if about["heads"] else {}), "width": about["width"],
-                    "offset": {"x": round(min(m["x"] for m in about["machines"]) - here), "y": 0},
+                    **({"station": True} if about.get("station") else {}),
+                    # what only another planet allows is not a part of the whole, so it has no place in it
+                    **({"build_on": about["planet"], **({"note": "Everything freezes on Aquilo: lay heat pipes beside it."} if about["planet"] == "aquilo" else {}), **({"fluid_inputs": fluids} if fluids else {})} if about.get("planet") else {"offset": {"x": offset, "y": 0}}),
                     "entities_total": len(bp["entities"]), "blueprint": encode({"blueprint": bp})})
     return out
 
@@ -1036,7 +1083,9 @@ TOOLS = [
                   ("recipe", "rate_per_sec")), False),
     _tool("design_mall", "Design a mall",
           "Start building a mall: many building items (belts, inserters, machines...) in small amounts, one machine for each into its own chest, "
-          "fed by a bus of belts. Returns a job_id at once; design_status gives its size, materials, what to put on which belt, the "
+          "fed by a bus of belts. Turbo belts, concrete and a few other late things that need another machine or a fluid "
+          "stand as separate stations after the last block: robots bring their ingredients, the player connects one pipe (fluid_inputs). "
+          "Returns a job_id at once; design_status gives its size, materials, what to put on which belt, the "
           "blueprint of the whole and of every block. Give products, a preset, or both. Set belt, inserter, machine, pole and chest to what "
           "the player has. The fill time is an estimate, not a measurement in the game. Not for making one item in bulk: that is design_blueprint.",
           _object({"products": _s("array", "Recipe names of what the mall should make, e.g. ['transport-belt', 'inserter'].",
@@ -1050,6 +1099,13 @@ TOOLS = [
                    "fill_minutes": _s("number", "How fast an empty mall should fill its chests, minutes (default 10). Shorter needs more belts.", minimum=1, maximum=120),
                    "search_sec": _s("integer", "How long to look for a narrower layout (default 15).", minimum=0, maximum=60),
                    "max_entities": MAX_ENTITIES}), False),
+    _tool("design_platform", "Design a space platform",
+          "A space platform that stands over Nauvis and makes space science from asteroid chunks, at once: collectors, crushers, furnace, assemblers, "
+          "solar panels, foundation under everything. No engines and no flight. The answer has the blueprint string, the materials and rocket launches, "
+          "and how the science gets down. It needs no turrets: only harmless chunks reach a platform standing over Nauvis. "
+          "With verify_in_game the real Factorio runs it on a real platform for over an hour of game time (about two minutes).",
+          _object({"science_per_min": _s("integer", "Space science packs a minute (default 45).", enum=sorted(platforms.SIZES)),
+                   "verify_in_game": _BOOL("Default false: also measure it in the real Factorio.")}), True),
     _tool("design_power_plant", "Design a power plant",
           "A whole power plant that gives at least the wanted megawatts, at once: steam (boilers and steam engines), solar (panels and "
           "accumulators), nuclear, fusion or heating towers (Space Age), or lightning on Fulgora (there the answer is how many accumulators and rods or collectors, counting the luck of the storms, and one tile to paste many times). The answer has the blueprint string, the materials, what has to come in and where, and "
@@ -1057,17 +1113,20 @@ TOOLS = [
           _object({"kind": _s("string", "steam: early game; solar; nuclear: from 40 MW up sensible; fusion: Space Age; heating: heating towers (Space Age); lightning: Fulgora only, see `needs` in the answer; fuel: no plant, whole belts of solid fuel made from light oil.", enum=[*power_plants.KINDS, "fuel"]),
                    "megawatts": _s("number", "Power the factory needs. " + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in power_plants.LIMITS.items()) + ".",
                                    minimum=0.5, maximum=max(b for _, b in power_plants.LIMITS.values())),
-                   "fuel": _s("string", "steam and heating (default coal). Heating towers take no wood and no carbon.", enum=list(get_args(power_plants.Fuel))),
+                   "fuel": _s("string", "steam and heating (default coal). Steam burns wood, coal, solid, rocket or nuclear fuel; heating towers take no wood, but also yumako and jellynut seeds.", enum=list(get_args(power_plants.Fuel))),
                    "belt": _s("string", "steam and heating: the belt that brings the fuel (default transport-belt). A faster one makes longer and fewer blocks. fuel: the belts it fills, turbo only here.",
                               enum=[*get_args(power_plants.FuelBelt), "turbo-transport-belt"]),
                    "full_belts": _s("integer", "fuel only: how many full belts of solid fuel (default 1).", minimum=1, maximum=fuel_factory.MOST_BELTS),
-                   "boilers_in_row": _s("integer", "steam only: boilers side by side at most. Default: as many as the belt feeds at full load.", minimum=2, maximum=100),
+                   "boilers_in_row": _s("integer", "steam only: boilers side by side at most. Default: as many as the belt feeds at full load.", minimum=2, maximum=power_plants.ROW_MOST),
                    "fuel_factory": {**_object({
                        "module": _s("string", "In the chemical plants (default none).", enum=list(fuel_factory.MODULES)),
                        "beacon": _s("string", "Beacons with this module (default none).", enum=list(fuel_factory.BEACON_MODULES)),
                        "minutes": _s("number", "Stock in chests, minutes at full load (default 10, 0: none).", minimum=0, maximum=fuel_factory.MINUTES[1]),
                        "own_power": _BOOL("Default true: a few boilers of its own on a separate network, so a shortage elsewhere does not stop the fuel.")}),
                        "description": "steam with solid-fuel only: also a second blueprint that makes the fuel from light oil. Paste `copies` of it, one before each block of boilers; {} for the defaults."},
+                   "burn_surplus": {**_object({n: _s("number", f"{mj:g} MJ each.", minimum=0, maximum=60) for n, mj in heat_power.SURPLUS.items()}),
+                                    "description": "heating only: burn what Gleba has too much of, things a second, mixed on one belt (bioflux and nutrients do not burn in a tower). Without megawatts the power is what the surplus gives; "
+                                                   "with megawatts more towers add `fuel` (default rocket-fuel) when it is too little."},
                    "roboports": _BOOL("solar only: roboports among the panels."),
                    "collector": _BOOL("lightning only: lightning collectors instead of rods: fewer attractors."),
                    "planet": _s("string", "solar only (default nauvis): light and day of this planet. Not on Aquilo, it is too dark.", enum=list(power_plants.PLANET_SUN)),
