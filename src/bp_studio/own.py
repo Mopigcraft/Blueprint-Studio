@@ -20,7 +20,7 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from bp_studio import chests, compact, heat, own_machines, own_params, signals, simulator
-from bp_studio.catalog import ALL_POLES as POLES, BELTS, BURNERS, MACHINES, READ_ONLY, RECIPES, RESEARCH, Research, get_fluidbox_ports, get_recipe, loop_items, pipe_openings, pole_reach, research_of
+from bp_studio.catalog import ALL_POLES as POLES, BELTS, BURNERS, MACHINES, READ_ONLY, RECIPES, RESEARCH, SILO, STAYS, Research, get_fluidbox_ports, get_recipe, loop_items, pipe_openings, pole_reach, research_of, silo_rate
 from bp_studio.planner import WASTE
 from bp_studio.exporter import pole_wires
 from bp_studio.flow import UNDERGROUND_SPAN
@@ -189,8 +189,8 @@ def _refuse(bp: dict[str, Any], names: Counter[str]) -> None:
     # a pump that a condition or the robot network switches: what it lets through cannot be known
     if any(e["name"] == "pump" and e.get("control_behavior") for e in bp["entities"]):
         raise Refused("signals")
-    known = (set(MACHINES) - {"rocket-silo"}) | set(BURNERS) | set(READ_ONLY) | set(POLES) | set(SPEED) | KNOWN_ARMS | SIGNS | SCENERY | signals.STANDS | signals.SIGNALS | {"pipe", "pipe-to-ground", "pump", "storage-tank", "beacon", chests.ROBOPORT} | chests.ALL
-    if odd := sorted(n for n in names if n not in known or n in NEEDS_MORE - chests.LOGISTIC - {chests.ROBOPORT} - own_machines.LABS):
+    known = set(MACHINES) | set(BURNERS) | set(READ_ONLY) | set(POLES) | set(SPEED) | KNOWN_ARMS | SIGNS | SCENERY | signals.STANDS | signals.SIGNALS | {"pipe", "pipe-to-ground", "pump", "storage-tank", "beacon", chests.ROBOPORT} | chests.ALL
+    if odd := sorted(n for n in names if n not in known or n in NEEDS_MORE - chests.LOGISTIC - {chests.ROBOPORT} - own_machines.LABS - {SILO}):
         raise Refused("unknown_things", names=odd[:3])
 
 
@@ -412,6 +412,7 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
     if mixed:
         raise Refused(mixed)
     smelted |= assigned
+    smelted |= own_machines.silo_recipes(now["entities"])
     whole = now
     if smelted:  # read as if the blueprint said it; what is written back stays the player's own
         whole = {**now, "entities": [{**e, "recipe": smelted[i]} if i in smelted else e for i, e in enumerate(now["entities"])]}
@@ -456,7 +457,7 @@ def read_one(bp: dict[str, Any], label: str = "", product: str = "", answers: di
             raise Refused("off_grid")
         furnace = name in FURNACES
         machine = name in MACHINES or name in READ_ONLY
-        recipe_of = smelted.get(i) if furnace or name in READ_ONLY and name != "crusher" else e.get("recipe") if machine else None
+        recipe_of = smelted.get(i) if furnace or name == SILO or name in READ_ONLY and name != "crusher" else e.get("recipe") if machine else None
         if (machine or furnace) and not recipe_of:
             notes.append({"code": "idle_machine", "args": {"x": round(x), "y": round(y)}})
         role = (
@@ -897,7 +898,10 @@ def most_possible(own: Own) -> dict[str, tuple[int, float]]:
     for m, (speed, prod) in zip((e for e in v.entities if e.recipe), simulator.machine_effects(v)):
         r = get_recipe(m.recipe or "")
         n, had = out.get(m.recipe or "", (0, 0.0))
-        out[m.recipe or ""] = n + 1, had + speed / r.energy_required * own_machines.results(m.recipe)[0][1] * (1 + prod)
+        rate = speed / r.energy_required * own_machines.results(m.recipe)[0][1] * (1 + prod)
+        if m.name == SILO:  # its launches take time
+            rate = silo_rate(rate, m.quality)
+        out[m.recipe or ""] = n + 1, had + rate
     return out
 
 
@@ -920,6 +924,8 @@ def _spec(own: Own, entities: list[OwnEntity], entries: list[Port], exits: list[
     if not window:  # slow machines need a longer look: whole crafts are counted
         slow = max(get_recipe(e.recipe).energy_required / own_machines.machine_spec(e.name).crafting_speed for e in entities if e.recipe)
         window = max(WINDOW, min(28_800, int(slow * 60 * 20)))
+        if any(e.name == SILO for e in entities):
+            window = max(window, own_machines.SILO_WINDOW)
     wide = {(e.x, e.y): tiles_of(e) for e in entities if e.name in SPLITTERS}  # a splitter at the edge is two belts
     ins = [
         {"x": x, "y": y, "kind": p.kind, "name": n, **({"lane": k + 1} if p.kind == "item" and p.lanes[0] != p.lanes[-1] else {})}
@@ -1041,7 +1047,7 @@ def ask(own: Own, stop: Callable[[], bool] | None = None, threads: int = 8) -> A
     if not own.entries and not _starts(own) and not any(c.holds for c in own.chests.values()):
         raise Refused("no_entry")
     labs = own_machines.SCIENCE in own.products  # what labs make stays in them
-    if not own.exits and not labs and not any(c.away for c in own.chests.values()) and not chests.docks(own.entities):
+    if not own.exits and not labs and own.rival.product not in STAYS and not any(c.away for c in own.chests.values()) and not chests.docks(own.entities):
         raise Refused("no_exit")
     try:
         report = _tries([_spec(own, own.entities, own.entries, own.exits)], threads, stop)[0]
@@ -1320,7 +1326,7 @@ def delivered(own: Own, report: dict[str, Any], name: str = "", entities: list[O
     name = name or own.rival.product
     made = made_of(own, report, name)
     # ... and what a loop adds stays in it until the loop is full: what its machines add is what it gives in the long run
-    if _is_fluid(name) or name == own_machines.SCIENCE or any(name in own_machines.start_stock(r) for r in own.rival.recipes):
+    if _is_fluid(name) or name == own_machines.SCIENCE or name in STAYS or any(name in own_machines.start_stock(r) for r in own.rival.recipes):
         return made
     out = report["outs"].get(name, 0.0)
     # with a machine nobody empties, what is made is not what arrives: in a short look its stack is not full yet
@@ -1342,7 +1348,7 @@ def _not_emptied(entities: list[OwnEntity]) -> list[OwnEntity]:
             dx, dy = STEP[e.direction.value // 4]
             taken.add((e.x + dx * reach, e.y + dy * reach))
     return [e for e in entities if e.recipe and not taken & set(tiles_of(e)) and e.name != own_machines.RECYCLER
-            and any(k == "item" for _, _, k in get_recipe(e.recipe).results)]
+            and any(k == "item" and n not in STAYS for n, _, k in get_recipe(e.recipe).results)]
 
 
 def _answer(own: Own, report: dict[str, Any], entities: list[OwnEntity] | None = None) -> Answer:
@@ -1631,13 +1637,14 @@ def faster(own: Own, rate: float, top: int = len(TIERS) - 1, threads: int = 8, s
         return own.entities, rate
     k = next(k for k, x in enumerate(got) if x >= most * 0.995)
     best, have = options[k], got[k]
+    least = most * 0.995  # one measure for all the lines, or a small loss at every line adds up
     for line in sorted(lines, key=len, reverse=True):  # back to the player's belts wherever nothing is lost
         if stop():
             break
         back = list(best)
         for i in line:
             back[i] = own.entities[i]
-        if back != best and _tunnels_same(own.entities, back) and (x := rates([back])[0]) >= have * 0.995:
+        if back != best and _tunnels_same(own.entities, back) and (x := rates([back])[0]) >= least:
             best, have = back, x
     return best, have
 

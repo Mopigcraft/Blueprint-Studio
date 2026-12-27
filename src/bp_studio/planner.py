@@ -38,6 +38,7 @@ from bp_studio.models import (
     MachinePreferences,
     ModulePreset,
     PlacedEntity,
+    QualityTier,
     StudioConfig,
     SupplyChoices,
 )
@@ -857,6 +858,11 @@ def solve_production_dag(
     )
 
 
+# A beacon of higher quality draws less (`beacon_power_usage_multiplier` of the game)
+BEACON_POWER_MULT = {QualityTier.NORMAL: 1.0, QualityTier.UNCOMMON: 5 / 6, QualityTier.RARE: 4 / 6,
+                     QualityTier.EPIC: 3 / 6, QualityTier.LEGENDARY: 1 / 6}
+
+
 def estimate_power_mw(
     entities: list[PlacedEntity],
     beacon_counts_by_primary: list[int],
@@ -878,7 +884,7 @@ def estimate_power_mw(
             _, b_cons = compute_beacon_effects(bc, b_mod, config.quality)
             total_kw += mspec.power_kw * max(0.20, 1.0 + m_cons + b_cons)
         elif e.role == "beacon":
-            total_kw += BEACON_POWER_KW
+            total_kw += BEACON_POWER_KW * BEACON_POWER_MULT[e.quality]
         elif e.role == "inserter" and e.name in INSERTERS:
             total_kw += INSERTERS[e.name].power_kw
     return round(total_kw / 1000.0, 3)

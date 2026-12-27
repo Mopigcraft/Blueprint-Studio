@@ -117,7 +117,12 @@ def load(save_id: str) -> tuple[dict[str, Any], BlueprintVariant, StudioConfig]:
 
 def _print_of(v: BlueprintVariant) -> str:
     """The same layout always has the same one."""
-    things = sorted((e.name, e.x, e.y, e.direction.value, e.recipe or "") for e in v.entities)
+    things = sorted(
+        (e.name, e.x, e.y, e.direction.value, e.recipe or "")
+        # only when there is something to say: the files saved before keep their print
+        + ((sorted(e.modules.items()), e.quality.value) if e.modules or e.quality.value != "normal" else ())
+        for e in v.entities
+    )
     return hashlib.sha256(json.dumps(things).encode()).hexdigest()[:16]
 
 

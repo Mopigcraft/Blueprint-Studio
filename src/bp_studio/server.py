@@ -580,6 +580,17 @@ def api_power_build(payload: dict[str, Any]) -> dict[str, Any]:
     from bp_studio.power_plants import blueprint_of
 
     p = _plant(payload)
+    out = {**p.summary(), "supplies": [{"name": n, "per_sec": a} for n, a in p.supplies().items()], "blueprint": blueprint_of(p), "view": _plant_view(p)}
+    if payload.get("factory") is not None:  # {} asks for one with the defaults
+        from bp_studio import fuel_factory
+
+        f = _fuel_factory(payload)
+        out["factory"] = {**f.summary(), "supplies": [{"name": q["name"], "per_sec": q["per_sec"]} for q in f.ports if q["way"] == "in"],
+                          "blueprint": fuel_factory.blueprint_of(f), "view": _plant_view(f)}
+    return out
+
+
+def _plant_view(p: Any) -> dict[str, Any]:
     view = _serialize_variant(p.variant, p.config)
     ends = {(q["x"], q["y"]): q["way"] for q in p.ports}
     for e in view["entities"]:
@@ -587,7 +598,21 @@ def api_power_build(payload: dict[str, Any]) -> dict[str, Any]:
             e["port"] = ends.get((e["x"], e["y"]))
             if not e["flow_per_sec"]:
                 e["text"] = None  # filled once, then nothing flows in
-    return {**p.summary(), "supplies": [{"name": n, "per_sec": a} for n, a in p.supplies().items()], "blueprint": blueprint_of(p), "view": view}
+    return view
+
+
+def _fuel_factory(payload: dict[str, Any]) -> Any:
+    """The solid fuel factory in front of the steam plant that is asked for."""
+    from bp_studio.fuel_factory import FuelRequest
+    from bp_studio.power_plants import PlantError, PlantRequest
+
+    if payload.get("kind", "steam") != "steam" or payload.get("fuel") != "solid-fuel":
+        raise HTTPException(status_code=400, detail="a fuel factory goes with a steam plant that burns solid fuel")
+    try:
+        plant = PlantRequest.model_validate(payload)  # the same numbers the plant is built from, not the raw ones
+        return FuelRequest.model_validate(payload["factory"]).build(plant.mw, plant.belt, plant.row)
+    except (PlantError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 _POWER_CHECK: dict[str, bool] = {"stop": False}
@@ -601,11 +626,17 @@ def api_power_verify(payload: dict[str, Any]) -> dict[str, Any]:
     from bp_studio.power_test import measure_plants
 
     p = _plant(payload)
+    factory = _fuel_factory(payload) if payload.get("factory") is not None else None  # then this is what is measured
     if not oracle_available():
         return {"ok": False, "error": "Factorio.exe not found on this machine."}
     with _POWER_LOCK:
         _POWER_CHECK["stop"] = True  # only one test at a time
         check = _POWER_CHECK = {"stop": False}
+    if factory:
+        from bp_studio.fuel_test import measure_fuel
+
+        with watch("power"):
+            return measure_fuel(factory, stop=lambda: check["stop"])
     with watch("power"):
         report = measure_plants([p], stop=lambda: check["stop"])
     if not report["ok"]:
@@ -658,7 +689,7 @@ _BASE_CHECK: dict[str, bool] = {"stop": False}
 def api_base_verify(payload: dict[str, Any]) -> dict[str, Any]:
     """In the real game: a piece alone, a kit whole and on its own power."""
     global _BASE_CHECK
-    from bp_studio.base_test import measure_bases
+    from bp_studio.base_test import measure_kind
 
     blocks = _base(payload)
     if not oracle_available():
@@ -667,12 +698,7 @@ def api_base_verify(payload: dict[str, Any]) -> dict[str, Any]:
         _BASE_CHECK["stop"] = True  # only one test at a time
         check = _BASE_CHECK = {"stop": False}
     with watch("base"):
-        if payload.get("kind") == "scrap":
-            from bp_studio.scrap_test import measure_block
-
-            report = measure_block(blocks[0], stop=lambda: check["stop"])
-        else:
-            report = measure_bases([blocks], stop=lambda: check["stop"])
+        report = measure_kind(payload.get("kind", "kit"), blocks, stop=lambda: check["stop"])
     if not report["ok"]:
         return {"ok": False, "error": report["error"]}
     return {"ok": True, "elapsed_sec": report["elapsed_sec"], **report["results"][0]}

@@ -222,3 +222,11 @@ def _judged(blocks: list[Block], r: dict[str, Any]) -> dict[str, Any]:
     failed = list(r["failed"] or [])
     return {"name": last.name, "rates": rates, "failed": failed, "networks": r["networks"], "statuses": r["statuses"] or {}, "ports": r["ports"] or [],
             "passed": not failed and r["networks"] == 1 and all(q["real"] >= ENOUGH * q["planned"] for q in rates)}
+
+
+def measure_kind(kind: str, blocks: list[Block], stop: Callable[[], bool] | None = None) -> dict[str, Any]:
+    """The check of the page and the assistants: every kind with its own test."""
+    from bp_studio import crushers_test, fuel_test, scrap_test
+
+    one = {"scrap": scrap_test, "crushers": crushers_test, "oilfuel": fuel_test}.get(kind)
+    return one.measure_block(blocks[0], stop=stop) if one else measure_bases([blocks], stop=stop)

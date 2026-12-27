@@ -14,6 +14,8 @@ fusion    One block at any power: two rows of reactors, the second shifted by ha
           enough for the neighbour bonus, so each inner one has four neighbours and still a free side. There stand its fuel
           inserter and a zigzag column of generators (plasma goes only from a machine straight into the back of the next one).
           Cryogenic plants on both outer edges cool the fluoroketone; everything is one closed circuit.
+heating   Heating towers instead of reactors (`heat_power.py`).
+lightning Rods or collectors with accumulators, for Fulgora (`lightning.py`).
 """
 
 from __future__ import annotations
@@ -31,9 +33,9 @@ from pydantic import BaseModel, Field
 from bp_studio.catalog import BELTS, pole_reach
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
 
-PowerKind = Literal["steam", "solar", "nuclear", "fusion"]
+PowerKind = Literal["steam", "solar", "nuclear", "fusion", "heating", "lightning"]
 KINDS: tuple[PowerKind, ...] = get_args(PowerKind)
-Fuel = Literal["coal", "solid-fuel"]
+Fuel = Literal["coal", "solid-fuel", "rocket-fuel"]  # rocket fuel: heating towers only
 # No turbo belt: burner inserters further than about 100 tiles never start on it (measured), although fuel lies before them
 FuelBelt = Literal["transport-belt", "fast-transport-belt", "express-transport-belt"]
 
@@ -43,6 +45,7 @@ SIZE = {  # facing north: width, height
     "boiler": (3, 2), "steam-engine": (3, 5), "solar-panel": (3, 3), "accumulator": (2, 2), "substation": (2, 2),
     "nuclear-reactor": (5, 5), "heat-exchanger": (3, 2), "steam-turbine": (3, 5),
     "fusion-reactor": (6, 6), "fusion-generator": (3, 5), "cryogenic-plant": (5, 5), "roboport": (4, 4),
+    "chemical-plant": (3, 3), "heating-tower": (3, 3), "beacon": (3, 3), "splitter": (2, 1), "fast-splitter": (2, 1), "express-splitter": (2, 1),
 }
 
 ENGINE_MW = 0.9
@@ -71,8 +74,8 @@ FUSION_CELL_MJ = 40_000.0
 CRYO_MW = 1.5
 COOLED_PER_SEC = 4.0  # one cryogenic plant without modules
 
-LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 600.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0)}
-DEFAULT_MW = {"steam": 40.0, "solar": 10.0, "nuclear": 480.0, "fusion": 1000.0}
+LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 600.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0), "heating": (40.0, 500.0), "lightning": (1.0, 200.0)}
+DEFAULT_MW = {"steam": 40.0, "solar": 10.0, "nuclear": 480.0, "fusion": 1000.0, "heating": 120.0, "lightning": 48.0}
 COLUMNS = 100  # boilers side by side in one block at most: the water of one offshore pump, and pipes that long still work
 TURBINE_ROWS = 17  # turbines one behind another at most, the steam goes through all of them
 PIPES_WIDE = 306  # the game stops the flow in pipes that together reach further than 320 tiles
@@ -88,10 +91,11 @@ class PlantRequest(BaseModel):
     roboports: bool = False
     planet: Planet = "nauvis"
     row: int = Field(default=0, ge=0, le=1000)  # steam only: boilers side by side at most; 0: as many as the belt feeds
+    collector: bool = False  # lightning only: collectors instead of rods
     block: SolarBlock = 0  # solar only: so many roboports, each in a block of 50 x 50; `mw` is then not used
 
     def build(self) -> PowerPlant:
-        return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt, self.planet, self.block, self.row)
+        return build_plant(self.kind, self.mw, self.fuel, self.roboports, self.belt, self.planet, self.block, self.row, self.collector)
 
 
 class PlantError(ValueError):
@@ -129,7 +133,7 @@ class PowerPlant:
         return out
 
 
-MAIN = {"steam": "steam-engine", "solar": "solar-panel", "nuclear": "nuclear-reactor", "fusion": "fusion-reactor"}
+MAIN = {"steam": "steam-engine", "solar": "solar-panel", "nuclear": "nuclear-reactor", "fusion": "fusion-reactor", "heating": "heating-tower", "lightning": "lightning-rod"}
 
 
 class _Ground:
@@ -593,12 +597,20 @@ def _fusion(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
 # ----------------------------------------------------------------------------------------------------------------------
 
 def build_plant(kind: PowerKind, mw: float, fuel: Fuel = "coal", roboports: bool = False, belt: FuelBelt = "transport-belt",
-                planet: Planet = "nauvis", block: SolarBlock = 0, row: int = 0) -> PowerPlant:
+                planet: Planet = "nauvis", block: SolarBlock = 0, row: int = 0, collector: bool = False) -> PowerPlant:
     """A whole plant that gives at least `mw` megawatts. `fuel`, `belt` and `row` (boilers side by
     side at most, 0: as many as the belt feeds at full load) are for steam only; `roboports`, `planet` and `block` for solar
     only. With `block` (1, 4 or 9 roboports) the size is fixed and `mw` is not used."""
     if kind not in KINDS:
         raise PlantError(f"unknown kind of power plant: {kind}; one of {', '.join(KINDS)}")
+    if kind == "heating":
+        from bp_studio import heat_power
+
+        return heat_power.build(mw, fuel, belt)
+    if kind == "lightning":
+        from bp_studio import lightning
+
+        return lightning.build(mw, collector)
     low, high = LIMITS[kind]
     if kind == "solar":
         if planet not in PLANET_SUN:
@@ -671,7 +683,7 @@ def blueprint_of(p: PowerPlant) -> str:
 
 def start_text(name: str, amount: float) -> str:
     if name == "electricity_mw":
-        return f"{amount:g} MW from another plant until the reactors run"
+        return f"{amount:g} MW from another plant until it runs by itself"
     if name == "uranium-fuel-cell":
         return f"{amount:g} uranium fuel cells put in by hand if there is no power yet (one per reactor)"
     return f"{amount:g} {name.replace('-', ' ')}"

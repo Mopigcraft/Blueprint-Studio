@@ -8,10 +8,16 @@ tests/test_aquilo.py::test_heated_rows_work_on_aquilo[lithium-1.0]
 tests/test_aquilo.py::test_heated_rows_work_on_aquilo[lithium-plate-1.0]
 tests/test_aquilo.py::test_on_aquilo_the_game_freezes_what_has_no_heat_and_passes_what_has
 tests/test_bus.py::test_the_bus_brings_everything_in_factorio
+tests/test_crushers.py::test_crushers_in_the_game[metallic-14.0]
+tests/test_crushers.py::test_crushers_in_the_game[oxide-7.0]
 tests/test_egg_farm.py::test_in_the_game_nothing_hatches[max_prod_speed_beacons-rates1-True]
 tests/test_egg_farm.py::test_in_the_game_nothing_hatches[none-rates0-False]
 tests/test_egg_farm.py::test_in_the_game_three_blocks_on_one_belt
 tests/test_egg_farm.py::test_in_the_game_with_slow_gear
+tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[100-False-productivity-module-3-speed-module-3]
+tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[100-True-none-none]
+tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[5-True-none-none]
+tests/test_heat_power.py::test_heating_plants_give_the_planned_power_in_factorio
 tests/test_lab_chain.py::test_a_chain_of_labs_in_the_game
 tests/test_lamps.py::test_layout_with_lamps_in_real_factorio
 tests/test_liquefaction.py::test_coal_liquefaction_in_the_game
@@ -38,6 +44,8 @@ tests/test_planets.py::test_casting_on_nauvis_in_factorio[pipes]
 tests/test_planets.py::test_recipe_of_vulcanus_runs_in_factorio
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[fusion-sizes4]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[fusion-sizes5]
+tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[heating-sizes6]
+tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[lightning-sizes7]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[nuclear-sizes2]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[nuclear-sizes3]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[solar-sizes1]
@@ -58,8 +66,8 @@ tests/test_review.py::test_entries_in_the_corner
 tests/test_review.py::test_modules_that_use_one_lane_do_not_share_more_than_half_a_belt
 tests/test_roboports.py::test_a_search_with_roboports_measures_what_it_shows
 tests/test_roboports.py::test_layouts_with_roboports_in_real_factorio
-tests/test_scrap.py::test_a_block_that_cannot_destroy_ice_is_caught
 tests/test_scrap.py::test_a_block_at_full_speed_is_soon_back_after_a_full_holmium_belt
+tests/test_scrap.py::test_a_block_that_cannot_destroy_ice_is_caught
 tests/test_scrap.py::test_scrap_recycling_in_the_game
 tests/test_silo.py::test_silos_make_the_planned_parts_in_factorio
 tests/test_smelting.py::test_five_pasted_copies_work_in_the_game_and_come_back_after_a_cut

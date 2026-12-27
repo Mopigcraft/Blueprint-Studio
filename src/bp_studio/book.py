@@ -202,6 +202,12 @@ def _temperature(fluid: str) -> int:
     return int(fluids.raw.get(fluid, {}).get("default_temperature", 15))
 
 
+def _say_hand(bp: Any, names: list[str]) -> None:
+    """What the player has to put on the belts: no loader of the copy feeds one lane alone."""
+    if names:
+        bp.description = (bp.description or "") + "\nPut by hand on their lanes (two things on one entry belt): " + ", ".join(sorted(set(names)))
+
+
 def test_copy(v: BlueprintVariant, cfg: StudioConfig, description: str | None = None) -> str:
     """The layout with what Factorio's editor needs to run it alone: an endless chest and a loader at every item input, an
     endless pipe at every fluid input, and at every output a loader into a chest that empties itself. The same places as in
@@ -254,12 +260,14 @@ def test_copy(v: BlueprintVariant, cfg: StudioConfig, description: str | None = 
             sink = InfinityContainer("infinity-chest", tile_position=(x + 3 * dx, y + 3 * dy))
             sink.remove_unfiltered_items = True
             bp.entities.append(sink)
-        if hand:
-            bp.description = (bp.description or "") + "\nPut by hand on their lanes (two things on one entry belt): " + ", ".join(sorted(set(hand)))
+        _say_hand(bp, hand)
         bp.label = f"{bp.label} (test)"
         return bp.to_string()
     for p in into:
         x, y, west = p["x"], p["y"], _from_the_left(v, p)
+        if by_tile.get((x, y), 0) > 1 or "lane" in p:  # a second chest and loader would stand on the first
+            hand.append(p["name"])
+            continue
         if p["kind"] == "fluid":
             pipe = InfinityPipe("infinity-pipe", tile_position=(-1, y) if west else (x, y - 1))
             pipe.set_infinite_fluid(p["name"], 1.0, "at-least", _temperature(p["name"]))
@@ -280,5 +288,6 @@ def test_copy(v: BlueprintVariant, cfg: StudioConfig, description: str | None = 
         sink = InfinityContainer("infinity-chest", tile_position=(x + 3, y))
         sink.remove_unfiltered_items = True  # what comes in disappears
         bp.entities.append(sink)
+    _say_hand(bp, hand)
     bp.label = f"{bp.label} (test)"
     return bp.to_string()

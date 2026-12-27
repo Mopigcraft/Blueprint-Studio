@@ -1,0 +1,92 @@
+"""The solid fuel factory in front of a steam plant (`fuel_factory.py`): the block itself, the page, and in the real game."""
+
+from __future__ import annotations
+
+import threading
+
+from fastapi.testclient import TestClient
+import pytest
+
+from bp_studio import fuel_factory as ff
+from bp_studio.catalog import BELTS
+from bp_studio.fuel_test import measure_fuel
+from bp_studio.mcp_tools import Studio
+from bp_studio.oracle import oracle_available
+from bp_studio.power_plants import PlantError, build_plant
+from bp_studio.rivals import decode
+from bp_studio.server import app
+
+in_game = pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
+
+
+@pytest.mark.parametrize("belt", ["transport-belt", "fast-transport-belt", "express-transport-belt"])
+@pytest.mark.parametrize("module, beacon", [("none", "none"), ("speed-module-3", "speed-module-3"), ("productivity-module-3", "speed-module"), ("efficiency-module-2", "none"),
+                                            ("productivity-module-3", "none")])
+def test_every_size_is_built_and_fed(belt: str, module: str, beacon: str) -> None:
+    for mw in (1, 7, 40, 155, 325, 500):
+        f = ff.for_plant(mw, belt, module=module, beacon=beacon)
+        plant = build_plant("steam", mw, "solid-fuel", belt=belt)  # type: ignore[arg-type]
+        assert f.copies == plant.copies
+        assert f.copies * f.wanted >= plant.supplies()["solid-fuel"] - 1e-6
+        assert f.made >= f.wanted - 1e-9
+        assert f.wanted + f.own_mw / 12 <= BELTS[belt].items_per_sec + 1e-9
+        things = f.variant.entities
+        poles = [e for e in things if e.name == "medium-electric-pole"]
+        assert all(any(e.x - 4 < p.x < e.x2 + 3 and e.y - 4 < p.y < e.y2 + 3 for p in poles) for e in things
+                   if e.name in ("chemical-plant", "beacon", "steam-engine", "fast-inserter", "bulk-inserter"))
+
+
+def test_its_own_boilers_carry_the_factory_and_its_oil() -> None:
+    f = ff.for_plant(100, "transport-belt")
+    oil = next(p["per_sec"] for p in f.ports if p["name"] == ff.OIL)
+    assert f.own_mw >= f.uses_mw + oil * ff.OIL_MW
+    assert f.first_start == {"solid-fuel": ff.START_FUEL * f.own_mw / 1.8}
+    without = ff.for_plant(100, "transport-belt", own_power=False)
+    assert without.own_mw == 0 and "boiler" not in without.counts and without.wanted == f.wanted
+
+
+def test_a_hungry_factory_on_a_full_belt_carries_only_itself() -> None:
+    """Productivity modules 3 on a yellow belt: the fuel for the power of the refineries did not fit, and nothing was built."""
+    f = ff.for_plant(155, "transport-belt", module="productivity-module-3")
+    assert not f.for_oil and f.own_mw >= f.uses_mw
+    assert ff.for_plant(155, "transport-belt").for_oil
+
+
+def test_the_stock_is_as_long_as_wanted_and_needs_no_power() -> None:
+    f = ff.for_plant(40, "transport-belt", minutes=10, own_power=False)
+    assert 10 <= f.stock_minutes < 14
+    entities = decode(ff.blueprint_of(f))["blueprint"]["entities"]
+    chests = [e for e in entities if e["name"] == ff.CHEST]
+    assert sum(e["bar"] * ff.STACK for e in chests) == f.stock
+    assert sum(e["name"] == ff.BURNER for e in entities) == 2 * len(chests)
+    assert ff.CHEST not in ff.for_plant(40, "transport-belt", minutes=0).counts
+
+
+def test_what_cannot_be_built_is_told_in_words() -> None:
+    for wrong in ({"module": "quality-module"}, {"beacon": "productivity-module"}, {"minutes": 31}):
+        with pytest.raises(PlantError):
+            ff.for_plant(40, "transport-belt", **wrong)
+    with pytest.raises(PlantError):
+        ff.fuel_factory(16, "transport-belt")
+
+
+def test_the_page_and_the_assistants_get_it_beside_the_plant() -> None:
+    client = TestClient(app)
+    ask = {"kind": "steam", "mw": 40, "fuel": "solid-fuel", "factory": {"module": "speed-module", "beacon": "none", "minutes": 5, "own_power": True}}
+    got = client.post("/api/power/build", json=ask).json()
+    assert got["kind"] == "steam" and got["factory"]["kind"] == "fuel"
+    assert got["factory"]["blueprint"].startswith("0") and got["factory"]["blueprint"] != got["blueprint"]
+    assert "factory" not in client.post("/api/power/build", json={k: v for k, v in ask.items() if k != "factory"}).json()
+    assert client.post("/api/power/build", json={**ask, "fuel": "coal"}).status_code == 400
+    assert client.post("/api/power/build", json={**ask, "factory": {"minutes": 99}}).status_code == 400
+    told = Studio.design_power_plant(None, {"kind": "steam", "megawatts": 40, "fuel": "solid-fuel", "fuel_factory": {"minutes": 5}}, threading.Event())  # type: ignore[arg-type]
+    assert told["fuel_factory"]["stock"] > 0 and told["fuel_factory"]["blueprint"].startswith("0")
+
+
+@in_game
+@pytest.mark.parametrize("mw, own_power, module, beacon", [(100, True, "none", "none"), (100, False, "productivity-module-3", "speed-module-3"), (5, True, "none", "none")])
+def test_the_factory_and_its_stock_in_factorio(mw: float, own_power: bool, module: str, beacon: str) -> None:
+    """With power of its own the oil is cut off, without it the power: the stock has to last as planned."""
+    r = measure_fuel(ff.for_plant(mw, "transport-belt", module=module, beacon=beacon, minutes=5, own_power=own_power))
+    assert r["ok"], r["error"]
+    assert r["passed"], r["failed"]

@@ -22,6 +22,7 @@ from bp_studio import own_machines, simulator
 from bp_studio.beacons import reaches
 from bp_studio.catalog import BEACON_POWER_KW, INSERTERS, MACHINES, READ_ONLY, ALL_POLES as POLES, fuel_per_sec, get_fluidbox_ports, get_recipe, pole_reach, BEACON_EFF
 from bp_studio.models import QualityTier
+from bp_studio.planner import BEACON_POWER_MULT
 from bp_studio.procs import Stopped
 from bp_studio.rivals import _size
 
@@ -334,16 +335,20 @@ def _apply(g: _Ground, plan: dict[Key, Any]) -> list[own_.OwnEntity]:
         if kind == "beacon":
             beacons.append(v.beacon)
             poles.update({(p.x, p.y): p for p in v.poles})
-    if poles:
-        _chain_poles(g, poles)
+    if beacons:
+        _chain_poles(g, beacons, poles)
     return entities + beacons + [poles[t] for t in sorted(poles)]
 
 
-def _chain_poles(g: _Ground, poles: dict[tuple[int, int], own_.OwnEntity]) -> None:
-    """A new pole may hang on another new one, asked for by a beacon that is not here: that one comes along."""
+def _chain_poles(g: _Ground, beacons: list[own_.OwnEntity], poles: dict[tuple[int, int], own_.OwnEntity]) -> None:
+    """A beacon may get its power from a new pole, and a new pole may hang on another one, both asked for by a beacon
+    that is not here: those poles come along."""
     lit = own_.powered(g.o, list(g.o.entities))
     fixed = [e for e in g.o.entities if e.name in POLES and id(e) in lit]
     spare = {(p.x, p.y): p for place in g.places for p in place.poles}
+    for b in beacons:
+        if not any(_covers(p, b) for p in [*fixed, *poles.values()]):
+            poles.update(next(({t: p} for t, p in spare.items() if _covers(p, b)), {}))
     while True:
         joined, rest = list(fixed), list(poles.values())
         while more_ := [p for p in rest if any(_wired(p, q) for q in joined)]:
@@ -649,7 +654,7 @@ def power_mw(entities: list[own_.OwnEntity]) -> float:
                 extra += sum(simulator.module_effects(m, q)[2] * c * BEACON_EFF[b.quality] for b in near for m, q, c in simulator.modules_of(b)) / math.sqrt(len(near))
             total += kw * max(0.2, 1.0 + extra)
         elif e.name == "beacon":
-            total += BEACON_POWER_KW
+            total += BEACON_POWER_KW * BEACON_POWER_MULT[e.quality]
         elif e.name in INSERTERS:
             total += INSERTERS[e.name].power_kw
     return round(total / 1000.0, 2)

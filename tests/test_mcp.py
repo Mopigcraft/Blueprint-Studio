@@ -306,8 +306,11 @@ def test_two_jobs_at_once_and_stopping(client: Client) -> None:
     waiting = client.tool("design_status", job_id=second)
     assert waiting["state"] == "queued" and waiting["jobs_ahead"] == 1
     assert client.tool("stop_design", job_id=third)["state"] == "stopped"
-    assert client.tool("stop_design", job_id=first)["state"] == "stopped"
-    assert client.tool("design_status", job_id=first)["state"] == "stopped"
+    assert client.tool("stop_design", job_id=first)["state"] in ("stopping", "stopped")  # a busy computer needs a moment
+    deadline = time.monotonic() + 30
+    while (state := client.tool("design_status", job_id=first)["state"]) == "stopping" and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert state == "stopped"
     assert client.finish(second)["best"]["reaches_target"]
     assert "already finished" in client.tool("stop_design", job_id=second)["note"]
     assert client.tool("design_status", job_id=third)["state"] == "stopped"

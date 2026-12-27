@@ -141,7 +141,7 @@ function buildBeltNetworks(entities, ugPartner) {
 
 function drawSvg(v, autoFit = false) {
   // While the mall shows its result on this canvas, a layout of the production line waits for its return (mall.js)
-  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v.variant_id !== "mall" && v.variant_id !== "own" && !/^(power|base)-/.test(v.variant_id)) { MALL_STAGE.pending = [v, autoFit]; return; }
+  if (typeof MALL_STAGE !== "undefined" && MALL_STAGE.on && v !== MALL_STAGE.shown && v.variant_id !== "mall" && v.variant_id !== "own") { MALL_STAGE.pending = [v, autoFit]; return; }
   const cols = v.tile_width, rows = v.tile_height;
 
   // Precompute spatial hash (O(1) hover), pipe map, fluid machine tiles, underground links, and poles ONCE per variant!

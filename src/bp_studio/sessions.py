@@ -650,11 +650,11 @@ class StudioSessionManager(ModuleSearch, Joining):
             walls[k] = extra(walls[k])
         if whole.add_roboports and new:
             got = [v for v in new if has_roboports(v)]
+            new.sort(key=lambda v: (not has_roboports(v), v.score))  # first, so that the message is about the one shown
             if sim.req.modules == "repeat":
                 sim.log("Roboports: the piece to be repeated is made without them.")
             sim.log(f"Roboports: {sum(e.name == 'roboport' for e in new[0].entities)} in the best layout, {new[0].tile_width}x{new[0].tile_height}."
                     if got else "Roboports: no place for them was found that a pole can power.")
-            new.sort(key=lambda v: (not has_roboports(v), v.score))
         with sim.lock:
             sim.variants = new
             sim.version += 1

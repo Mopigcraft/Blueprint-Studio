@@ -3,7 +3,7 @@
 const TIPS = [
   ["tips_g_start", ["how", "first", "best", "drawing", "entries", "test", "keys"]],
   ["tips_g_mall", ["mall_lists", "mall_sources", "mall_gear", "mall_blocks", "mall_bus"]],
-  ["tips_g_game", ["belts_first", "lanes", "sideload", "long", "direct", "beacons", "sandwich", "modules", "mall_game", "byproduct", "bulk", "under", "steam_row", "power_spiral"]],
+  ["tips_g_game", ["belts_first", "lanes", "sideload", "one_lane", "long", "direct", "beacons", "sandwich", "modules", "mall_game", "byproduct", "bulk", "under", "steam_row", "power_spiral", "fuel_choice", "priority_stock", "scrap_jam"]],
 ];
 let tipShown = "how";
 

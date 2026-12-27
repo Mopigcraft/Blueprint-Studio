@@ -19,6 +19,8 @@
     --pressed: inset 0 2px 2px rgb(0 0 0 / .45), inset 0 -1px 0 rgb(255 255 255 / .35);
     --lift: inset 0 1px 0 rgb(255 255 255 / .1), inset 0 -2px 0 rgb(0 0 0 / .3);
     --sunk: inset 0 2px 4px rgb(0 0 0 / .5), inset 0 -1px 0 rgb(255 255 255 / .1);
+    /* the arrow of a list, in --muted (a picture cannot read a token) */
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23c2b9ac' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");
     --shadow-pop: 0 8px 24px rgb(0 0 0 / .45); --shadow-dlg: 0 16px 32px rgb(0 0 0 / .55), 0 0 0 1px #6a635a;
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
     --fs-xs: 12px; --fs-s: 13px; --fs-m: 14px; --fs-l: 16px; --fs-xl: 20px;
@@ -61,9 +63,11 @@
 
   .btn, select, input[type="text"], input[type="number"] { min-height: var(--ctl); padding: 0 var(--s3); border-radius: var(--r-s); }
   /* A field is a well sunk into the frame */
-  select, input[type="text"], input[type="number"], textarea, .btn.ml-pick-btn { background: var(--field); color: var(--text); border: 1px solid var(--line-strong); box-shadow: var(--sunk); font-weight: 400; }
-  :is(select, input[type="text"], input[type="number"], textarea, .btn.ml-pick-btn):hover:not(:disabled) { background: var(--field); color: var(--text); border-color: var(--accent); }
+  select, input[type="text"], input[type="number"], textarea, .btn.ml-pick-btn { background-color: var(--field); color: var(--text); border: 1px solid var(--line-strong); box-shadow: var(--sunk); font-weight: 400; }
+  :is(select, input[type="text"], input[type="number"], textarea, .btn.ml-pick-btn):hover:not(:disabled) { background-color: var(--field); color: var(--text); border-color: var(--accent); }
   select option { background: var(--field); color: var(--text); }
+  /* Plain lists wear the same arrow as the lists with pictures, not the browser's own */
+  select:not([multiple]) { appearance: none; background-image: var(--chevron); background-repeat: no-repeat; background-position: right var(--s3) center; padding-right: calc(var(--s3) * 2 + 12px); text-overflow: ellipsis; }
   /* A button is a steel plate: orange under the pointer, pushed in when pressed */
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); white-space: nowrap; background: var(--btn); color: var(--btn-ink); border: 1px solid var(--edge); box-shadow: var(--bevel); font-weight: 600; }
   a.btn { text-decoration: none; }
@@ -453,6 +457,14 @@
   .dlg-body.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: var(--s4) var(--s6); }
   .dlg-body.two > section { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
   .dlg-body.two > section.wide { grid-column: 1 / -1; padding-top: var(--s3); border-top: 1px solid var(--line); }
+  /* Parameters: the long technology column stands beside two shorter ones, so both sides end at about the same height */
+  #dlgInputs .shape { padding-top: var(--s3); border-top: 1px solid var(--line); }
+  #dlgInputs .dlg-body { grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 920px) {
+    #dlgInputs .dlg-body { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; }
+    #dlgInputs .dlg-body > section:nth-child(2) { grid-column: 2; grid-row: 1 / span 2; }
+    #dlgInputs .shape { grid-column: 1; grid-row: 2; }
+  }
   .dlg-body code { color: var(--text); overflow-wrap: anywhere; user-select: all; }
   .btn.icon { width: var(--ctl); padding: 0; }
   .btn.icon svg { transition: transform var(--calm) var(--soft); }
@@ -647,6 +659,7 @@
   .pw-kind:hover:not(:disabled) { background: var(--accent-soft); color: var(--head); border-color: var(--accent); }
   .pw-kind:active { box-shadow: var(--pressed); transform: translateY(1px); }
   .pw-kind.active, .pw-kind.active:hover { background: var(--accent); border-color: var(--edge); color: var(--accent-ink); box-shadow: var(--pressed); font-weight: 600; }
+  .pw-fac { display: grid; gap: var(--s4); align-content: start; }
   .pw-label { display: flex; align-items: center; gap: var(--s1); }
   .pw-label label { flex: 1; }
   .pw-row-in { width: 100%; }
@@ -1066,6 +1079,17 @@
     .ml-result { grid-template-rows: minmax(260px, 42dvh) auto; min-height: 0; }
     .ml-side { padding: var(--s2) var(--s3); }
     .ml-actions { order: -1; }
+  }
+
+/* ---- Phones: what still stuck out at 412 px ---- */
+  @media (max-width: 760px) {
+    #dlgChart { max-height: calc(100dvh - 72px); }  /* it stands 60 px above the bottom: taller, its Close left the screen */
+    #copyNoteText { max-height: none; mask-image: none; }  /* what to do with the copied text is read whole */
+    .layers { position: static; }  /* the list of Look hangs from the whole row of buttons, or its left side leaves the screen */
+    #saveFolder { overflow-wrap: anywhere; }  /* a long path must not make the window scroll sideways */
+    .r-more { min-width: 44px; }
+    .ml-name { white-space: normal; }  /* a long name on two lines, not cut */
+    .rail-actions > .btn { white-space: normal; line-height: 1.15; font-size: var(--fs-s); padding: 0 2px; }  /* three words on two lines, not over the next button */
   }
 
 /* ---- Low windows: a phone lying down. Bars on one line, the side panel beside the drawing and scrolling as one ---- */

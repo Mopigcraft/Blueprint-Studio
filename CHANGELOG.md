@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.5.4]
+More power plants, crushers for space platforms, and solid fuel straight from oil.
+
+**Power plants**
+- New: heating towers, 40 to 500 MW on coal, solid fuel or rocket fuel.
+- New: lightning on Fulgora, 1 to 200 MW day and night, with rods or collectors.
+- Choose a steam plant on solid fuel and get a second blueprint that makes that fuel from light oil: any belt, modules, with or without beacons.
+- It has its own small power plant on a separate network, so a power shortage elsewhere cannot stop the fuel.
+- Chests keep a stock for 5 to 30 minutes. They give it back even when there is no power.
+
+**First base**
+- New: a row of crushers for a space platform. Choose the kind of asteroid and how much iron ore, carbon or ice a second. Chunks that come back are crushed again.
+- New: solid fuel straight from crude oil, up to 45 a second. All three oils are used up, so nothing clogs.
+- All of this was run in Factorio 2.1 and gave what the plan says.
+
+**Your own blueprints**
+- Blueprints with a rocket silo can now be read.
+
+**Page**
+- Four new tips: when scrap jams, a stock without circuits, which fuel to choose, and why one lane of a belt fills first.
+- The Parameters window has two even columns. On a phone, nothing is cut off any more.
+
+**Fixes**
+- Layouts with other modules can be saved.
+- The mall test counts what lies in the chest correctly for recipes that give several items.
+- The power of beacons takes their quality into account.
+
 ## [1.5.3]
 Scrap recycling on Fulgora.
 

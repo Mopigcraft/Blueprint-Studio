@@ -197,6 +197,8 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
                     # Modules are quality of the config everywhere (planner, scoring), whatever the machine is
                     dent.request_modules(mn, range(slot_idx, slot_idx + cnt), quality=config.quality.value)
                     slot_idx += cnt
+        if e.slots is not None:
+            dent.bar = e.slots
         if e.hand:
             dent.override_stack_size = e.hand
         if e.condition and "wire" in e.condition:

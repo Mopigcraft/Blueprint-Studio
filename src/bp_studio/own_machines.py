@@ -15,12 +15,13 @@ import math
 from collections import Counter
 from typing import Any
 
-from bp_studio.catalog import BURNERS, MACHINES, READ_ONLY, READ_RECIPES, RECIPES, MachineSpec, RecipeSpec, get_recipe
+from bp_studio.catalog import BURNERS, MACHINES, READ_ONLY, READ_RECIPES, RECIPES, SILO, SILO_CYCLE, MachineSpec, RecipeSpec, get_recipe
 from bp_studio.pieces import tiles_of
 
 SCIENCE = "science"  # the pseudo product of labs: neither an item nor a fluid
 RECYCLER = "recycler"
 LABS = {"lab", "biolab"}
+SILO_WINDOW = 10 * max(SILO_CYCLE.values())  # ticks: rockets leave one by one, so a silo is watched longer
 UNIT_SECONDS = 60.0  # one unit of most researches; only shorter early ones differ
 # the usual order of research: what is taken when nothing says which packs are used
 PACKS = ("automation-science-pack", "logistic-science-pack", "military-science-pack", "chemical-science-pack",
@@ -170,7 +171,12 @@ def spouts(entities: list[Any]) -> list[tuple[int, tuple[int, int]]]:
     return out
 
 
-# -- what a recycler is given, what a lab is given --
+# -- what a silo, a recycler and a lab are given --
+def silo_recipes(raw: list[dict[str, Any]]) -> dict[int, str]:
+    """A blueprint need not say what a silo makes: it is always rocket parts."""
+    return {i: "rocket-part" for i, e in enumerate(raw) if e["name"] == SILO}
+
+
 def assign(raw: list[dict[str, Any]], es: list[Any], nxt: dict[int, list[int]], packs: Iterable[str]) -> tuple[dict[int, str], bool, str]:
     """Recipes of labs and recyclers: number of the entity -> recipe. `es`: the things with their places, in the order of
     `raw`; `nxt`: what every belt hands things to. Also: whether it had to guess, and a refusal code for a recycler

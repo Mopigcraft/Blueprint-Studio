@@ -327,7 +327,7 @@ local function setup_one(idx, r, force)
   end
   local produced = {}
   for _, e in ipairs(all) do
-    if e.valid and (e.type == "assembling-machine" or e.type == "furnace" or e.type == "lab") then
+    if e.valid and (e.type == "assembling-machine" or e.type == "furnace" or e.type == "lab" or e.type == "rocket-silo") then
       local recipe = recipe_of(e)
       st.machines[#st.machines + 1] = {ent = e, recipe = recipe and recipe.name or "", samples = {}, short = {}}
       if recipe then
@@ -643,6 +643,15 @@ local function count(st, target)
     for _, name in ipairs(st.packs) do used = used + force.get_item_production_statistics(surf).get_output_count(name) end
     return used / #st.packs
   end
+  if (target or st.target) == "rocket-part" then  -- parts stay in the silo: the rockets it started and the next one's
+    local parts = 0
+    for _, m in ipairs(st.machines) do
+      if m.ent.valid and m.ent.type == "rocket-silo" then
+        parts = parts + m.ent.products_finished * m.ent.prototype.rocket_parts_required + m.ent.rocket_parts
+      end
+    end
+    return parts
+  end
   local fluid = st.kind == "fluid"
   if target then fluid = not prototypes.item[target] end
   target = target or st.target
@@ -701,6 +710,11 @@ script.on_event(defines.events.on_tick, function(event)
       -- a real pipe never pauses: every 30 ticks a quick machine drank its share and waited
       if tick % 2 == 0 then refill(st) end
       if tick % 30 == 0 then restock(st) end
+      if tick % 30 == 0 then  -- a silo with a rocket ready waits to be told
+        for _, m in ipairs(st.machines) do
+          if m.ent.valid and m.ent.type == "rocket-silo" and m.ent.rocket_silo_status == defines.rocket_silo_status.rocket_ready then m.ent.launch_rocket() end
+        end
+      end
       if st.own then robots(st) end
       if tick % FILL_EVERY == 0 then
         for _, f in ipairs(st.fill or {}) do

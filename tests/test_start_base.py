@@ -115,3 +115,15 @@ def test_in_the_game() -> None:
     for r in report["results"]:
         print(r["name"], r["rates"])
         assert r["passed"], r
+
+
+@pytest.mark.parametrize("wish", [{"kind": "crushers", "asteroid": "oxide", "per_sec": 22.5}, {"kind": "oilfuel", "per_sec": 45, "belt": "express-transport-belt"}, {"kind": "oilfuel", "per_sec": 0.5}])
+def test_crushers_and_solid_fuel_from_oil_come_as_one_piece(wish: dict) -> None:
+    (b,) = BaseRequest(**wish).build()
+    assert b.key == wish["kind"] and list(b.makes.values()) == [wish["per_sec"]]
+    assert "plant" not in b.summary() and blueprint_of(b).startswith("0")
+
+
+def test_solid_fuel_from_oil_has_to_fit_on_its_belt() -> None:
+    with pytest.raises(ValueError):
+        BaseRequest(kind="oilfuel", per_sec=20).build()

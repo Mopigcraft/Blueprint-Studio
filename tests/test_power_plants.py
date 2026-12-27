@@ -196,7 +196,8 @@ def test_blueprint_string_holds_everything(kind: str) -> None:
 
 @pytest.mark.game
 @pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
-@pytest.mark.parametrize(("kind", "sizes"), [("steam", (20, 100)), ("solar", (5,)), ("nuclear", (40, 480)), ("nuclear", (5000,)), ("fusion", (80, 350, 1000)), ("fusion", (5000,))])
+@pytest.mark.parametrize(("kind", "sizes"), [("steam", (20, 100)), ("solar", (5,)), ("nuclear", (40, 480)), ("nuclear", (5000,)), ("fusion", (80, 350, 1000)), ("fusion", (5000,)),
+                                               ("heating", (120, 240)), ("lightning", (48,))])
 def test_plant_gives_the_planned_power_in_factorio(kind: str, sizes: tuple[float, ...]) -> None:
     from bp_studio.power_test import measure_plants
 

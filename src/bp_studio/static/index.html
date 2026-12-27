@@ -182,7 +182,6 @@
         </div></div>
         <label class="field"><span data-i18n="mod_preset"></span><select id="selModulePreset"></select></label>
         <div id="qualityNote" class="planet-note quiet" role="status"><div><p data-i18n="quality_last"></p></div></div>
-        <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="hint" data-i18n="speed_note"></span></div>
         <div class="cols">
           <label class="field"><span data-i18n="mach_elec"></span><select id="selMachElec"></select></label>
           <label class="field"><span data-i18n="mach_metal"></span><select id="selMachMetal"></select></label>
@@ -192,6 +191,14 @@
           <label class="field"><span data-i18n="ins_tier"></span><select id="selInserter"></select></label>
           <label class="field"><span data-i18n="power_dist"></span><select id="selPole"></select></label>
           <label class="field"><span data-i18n="quality_tier"></span><select id="selQuality"></select></label>
+        </div>
+        <div id="machineNote" class="planet-note quiet" role="status"><div><p id="machineNoteText"></p></div></div>
+        <form id="gearSave" class="bar-row"><input id="txtGearName" type="text" maxlength="24" data-i18n-placeholder="set_name" data-i18n-label="set_name"/><button class="btn" type="submit" data-i18n="set_save"></button></form>
+      </section>
+      <!-- How the factory is laid out: under the supplies on a wide window, after the technology on a narrow one -->
+      <section class="shape">
+        <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="hint" data-i18n="speed_note"></span></div>
+        <div class="cols">
           <label class="field"><span data-i18n="tile_axis"></span><select id="selTile"></select></label>
           <label class="field"><span data-i18n="mod_lbl"></span><select id="selModules">
             <option value="row" data-i18n="mod_row"></option>
@@ -200,8 +207,6 @@
             <option value="repeat" data-i18n="mod_repeat"></option>
           </select></label>
         </div>
-        <div id="machineNote" class="planet-note quiet" role="status"><div><p id="machineNoteText"></p></div></div>
-        <form id="gearSave" class="bar-row"><input id="txtGearName" type="text" maxlength="24" data-i18n-placeholder="set_name" data-i18n-label="set_name"/><button class="btn" type="submit" data-i18n="set_save"></button></form>
         <label class="tick"><input id="chkSignposts" type="checkbox" checked/> <span data-i18n="icon_panels"></span></label>
         <label class="tick" data-i18n-title="add_lamps_tip"><input id="chkLamps" type="checkbox"/> <span data-i18n="add_lamps"></span></label>
         <label class="tick" data-i18n-title="add_roboports_tip"><input id="chkRoboports" type="checkbox"/> <span data-i18n="add_roboports"></span></label>
@@ -527,6 +532,8 @@
             <button class="pw-kind" type="button" data-kind="solar"><i data-icon="solar-panel"></i><span data-i18n="pw_solar"></span></button>
             <button class="pw-kind" type="button" data-kind="nuclear"><i data-icon="nuclear-reactor"></i><span data-i18n="pw_nuclear"></span></button>
             <button class="pw-kind" type="button" data-kind="fusion"><i data-icon="fusion-reactor"></i><span data-i18n="pw_fusion"></span></button>
+            <button class="pw-kind" type="button" data-kind="heating"><i data-icon="heating-tower"></i><span data-i18n="pw_heating"></span></button>
+            <button class="pw-kind" type="button" data-kind="lightning"><i data-icon="lightning-collector"></i><span data-i18n="pw_lightning"></span></button>
           </div></div>
         <p id="pwKindWhat" class="ml-muted"></p>
         <label id="pwPlanetBox" class="ow-field ow-fold folded"><span data-i18n="pw_planet"></span><select id="pwPlanet"><option value="nauvis"></option><option value="vulcanus"></option><option value="gleba"></option><option value="fulgora"></option><option value="aquilo" disabled></option></select></label>
@@ -536,9 +543,20 @@
           <p id="pwSunWorth"></p><p class="ml-muted" data-i18n="pw_tip_all"></p></div></details>
         <label id="pwMwBox" class="ow-field ow-fold ow-tall"><span data-i18n="pw_mw"></span><input id="pwMw" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="pwRange"/><small id="pwRange" class="pw-range"></small></label>
         <div id="pwSizes" class="chips ow-fold" role="group" data-i18n-label="pw_mw"></div>
-        <label id="pwFuelBox" class="ow-field ow-fold"><span data-i18n="pw_fuel"></span><select id="pwFuel"><option value="coal"></option><option value="solid-fuel"></option></select></label>
+        <label id="pwFuelBox" class="ow-field ow-fold"><span data-i18n="pw_fuel"></span><select id="pwFuel"><option value="coal"></option><option value="solid-fuel"></option><option value="rocket-fuel"></option></select></label>
         <label id="pwBeltBox" class="ow-field ow-fold"><span data-i18n="pw_belt"></span><select id="pwBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option></select></label>
         <div id="pwRowBox" class="ow-field ow-fold ow-tall"><span class="pw-label"><label for="pwRow" data-i18n="pw_row"></label><button id="pwRowTip" class="btn icon" type="button" data-i18n-title="tip_steam_row_t" data-i18n-label="tip_steam_row_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><input id="pwRow" class="pw-row-in" type="range" min="2" step="1" aria-describedby="pwRowWhat"/><small id="pwRowWhat"></small></div>
+        <div id="pwFacBox" class="ow-field ow-fold ow-tall folded">
+          <span class="pw-label"><label class="ow-check"><input id="pwFac" type="checkbox"/><span data-i18n="pw_fac"></span></label><button id="pwFacTip" class="btn icon" type="button" data-i18n-title="tip_power_spiral_t" data-i18n-label="tip_power_spiral_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span>
+          <small data-i18n="pw_fac_d"></small></div>
+        <div id="pwFacMore" class="ow-fold ow-tall pw-fac folded">
+          <label class="ow-field"><span data-i18n="pw_fac_module"></span><select id="pwFacModule"></select></label>
+          <label class="ow-field"><span data-i18n="pw_fac_beacon"></span><select id="pwFacBeacon"></select></label>
+          <label class="ow-field"><span data-i18n="pw_fac_stock"></span><select id="pwFacMinutes"></select></label>
+          <label class="ow-check"><input id="pwFacOwn" type="checkbox"/><span data-i18n="pw_fac_own"></span></label>
+          <div class="ow-field"><span data-i18n="pw_show"></span><div id="pwPart" class="pw-kinds" role="group" data-i18n-label="pw_show"><button class="pw-kind" type="button" data-part="plant"><i data-icon="steam-engine"></i><span data-i18n="pw_part_plant"></span></button><button class="pw-kind" type="button" data-part="factory"><i data-icon="chemical-plant"></i><span data-i18n="pw_part_factory"></span></button></div></div>
+        </div>
+        <label id="pwColBox" class="ow-check ow-fold folded"><input id="pwCol" type="checkbox"/><span data-i18n="pw_collectors"></span></label>
         <label id="pwRoboBox" class="ow-check ow-fold folded"><input id="pwRobo" type="checkbox"/><span data-i18n="pw_robo"></span></label>
         <div id="pwResult" class="ow-result hidden">
           <div id="pwKpis" class="ml-kpis"></div>
@@ -572,11 +590,14 @@
             <button class="pw-kind" type="button" data-kind="mine"><i data-icon="electric-mining-drill"></i><span data-i18n="bs_mine"></span></button>
             <button class="pw-kind" type="button" data-kind="labs"><i data-icon="lab"></i><span data-i18n="bs_labs"></span></button>
             <button class="pw-kind" type="button" data-kind="scrap"><i data-icon="recycler"></i><span data-i18n="scr_kind"></span></button>
+            <button class="pw-kind" type="button" data-kind="crushers"><i data-icon="crusher"></i><span data-i18n="cru_kind"></span></button>
+            <button class="pw-kind" type="button" data-kind="oilfuel"><i data-icon="solid-fuel"></i><span data-i18n="oil_kind"></span></button>
           </div></div>
         <p id="bsKindWhat" class="ml-muted"></p>
         <label class="ow-field"><span id="bsRateName"></span><input id="bsRate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="bsRange"/><small id="bsRange" class="pw-range"></small></label>
         <div id="bsSizes" class="chips"></div>
         <label id="bsOreBox" class="ow-field ow-fold"><span data-i18n="bs_ore"></span><select id="bsOre"><option value="iron-ore"></option><option value="copper-ore"></option><option value="coal"></option><option value="stone"></option></select></label>
+        <label id="bsRockBox" class="ow-field ow-fold"><span data-i18n="cru_rock"></span><select id="bsRock"><option value="metallic"></option><option value="carbonic"></option><option value="oxide"></option></select></label>
         <label id="bsBeltBox" class="ow-field ow-fold"><span data-i18n="bs_belt"></span><select id="bsBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option></select></label>
         <label id="bsWidthBox" class="ow-field ow-fold"><span data-i18n="bs_width"></span><input id="bsWidth" type="text" inputmode="numeric" autocomplete="off"/></label>
         <div id="bsPacksBox" class="ow-field ow-fold ow-tall"><span data-i18n="bs_packs"></span><div id="bsPacks" role="group" data-i18n-label="bs_packs"><label class="ow-check"><input type="checkbox" value="automation-science-pack"/><i data-icon="automation-science-pack"></i><span></span></label><label class="ow-check"><input type="checkbox" value="logistic-science-pack"/><i data-icon="logistic-science-pack"></i><span></span></label><label class="ow-check"><input type="checkbox" value="military-science-pack"/><i data-icon="military-science-pack"></i><span></span></label><label class="ow-check"><input type="checkbox" value="chemical-science-pack"/><i data-icon="chemical-science-pack"></i><span></span></label></div></div>

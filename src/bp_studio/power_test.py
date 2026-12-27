@@ -21,7 +21,8 @@ from bp_studio.procs import remove_dir
 
 ENOUGH = 0.97  # of the plan has to arrive
 # run-up and measured time in ticks, and for how long the starter gives power; solar: one day, then two whole ones, of its planet
-TIMES = {"steam": (14_400, 7_200, 0), "nuclear": (36_000, 36_000, 1_800), "fusion": (60_000, 18_000, 3_600)}  # fusion: longer than the first filling of coolant lasts, or a dead cooler would not show
+TIMES = {"steam": (14_400, 7_200, 0), "nuclear": (36_000, 36_000, 1_800), "fusion": (60_000, 18_000, 3_600),
+         "heating": (36_000, 18_000, 24_000), "lightning": (21_600, 108_000, 0)}  # fusion: longer than the first filling of coolant lasts, or a dead cooler would not show
 
 _MOD_DATA = """
 local load = table.deepcopy(data.raw["electric-energy-interface"]["electric-energy-interface"])

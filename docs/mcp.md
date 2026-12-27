@@ -17,7 +17,7 @@ Serwer MCP pozwala agentowi (Claude Code, Claude Desktop i inne) zaplanować, za
 | `plan_factory` | etapy, liczba maszyn, wejścia, szacunek materiałów i liczby elementów; od razu |
 | `design_blueprint` | zaczyna szukanie, oddaje `job_id` |
 | `design_mall` | zaczyna projekt malla: wiele przedmiotów, po jednej maszynie na każdy, oddaje `job_id` |
-| `design_power_plant` | elektrownia na podane MW: parowa, słoneczna, jądrowa albo fuzyjna; od razu, bez szukania |
+| `design_power_plant` | elektrownia na podane MW: parowa, słoneczna, jądrowa, fuzyjna, z wież grzewczych albo z piorunów; od razu, bez szukania |
 | `design_first_base` | początek gry: kopalnia, laboratoria albo cały zestaw startowy; od razu, bez szukania |
 | `design_status` | postęp, najlepszy wynik, na końcu blueprint, lista materiałów i miejsca wejść |
 | `stop_design` | przerywa zadanie |
@@ -49,7 +49,7 @@ Każdy wynik mówi w polu `rate_source`, skąd jest tempo: `game` (prawdziwa gra
 - Moc fuzyjnej jest już po odjęciu tego, co zużywa sama elektrownia.
 
 ### Pierwsza baza (`design_first_base`)
-- `kind`: `mine` (kopalnia), `labs` (laboratoria), `kit` (cały zestaw: kopalnie, elektrownia parowa oraz blok z piecami, czerwoną nauką i laboratoriami). `per_sec`: ruda albo pakiety naukowe na sekundę.
+- `kind`: `mine` (kopalnia), `labs` (laboratoria), `kit` (cały zestaw: kopalnie, elektrownia parowa oraz blok z piecami, czerwoną nauką i laboratoriami), `scrap` (złom na Fulgorze), `crushers` (kruszarki na platformę, `asteroid`), `oilfuel` (paliwo stałe z ropy). `per_sec`: ruda, pakiety naukowe, złom albo produkt na sekundę.
 - Opcjonalnie: `ore`, `belt` (kopalnia), `patch_width` (ile pól rudy leży wzdłuż taśmy), `packs` (laboratoria, do 4 rodzajów), `research_sec` (czas kroku technologii, domyślnie 30), `exit`, `max_entities`.
 - Odpowiedź ma listę `pieces`. Każdy kawałek ma `blueprint`, `materials`, `ports`, a kopalnia także `ore_tiles_needed`. Taśmy między kawałkami kładzie się samemu, bo ruda, węgiel i woda leżą w różnych miejscach.
 - `verify_in_game`: 20 minut gry w Factorio. Zestaw działa wtedy w całości na własnej elektrowni.
@@ -119,7 +119,7 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - Factorio 2.1 + Space Age is optional. Without it (or with `--no-game`) every rate comes from the simulator.
 
 ### Tools
-`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_power_plant` (a steam, solar, nuclear or fusion plant for the megawatts you ask; instant), `design_first_base` (a mine, laboratories or a whole starter kit; instant), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
+`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_power_plant` (a steam, solar, nuclear, fusion, heating tower or lightning plant for the megawatts you ask; instant), `design_first_base` (a mine, laboratories or a whole starter kit; instant), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
 
 ### Only what you have (`plan_factory`, `design_blueprint`)
 | Field | What it does |
@@ -143,7 +143,7 @@ This MCP server lets an agent (Claude Code, Claude Desktop and others) plan, des
 - The power of a fusion plant is what is left after its own use.
 
 ### First base (`design_first_base`)
-- `kind`: `mine`, `labs`, or `kit` (mines, a steam plant, and a block with furnaces, red science and laboratories). `per_sec`: ore or science packs per second.
+- `kind`: `mine`, `labs`, or `kit` (mines, a steam plant, and a block with furnaces, red science and laboratories), `scrap` (Fulgora), `crushers` (space platform, `asteroid`) or `oilfuel` (solid fuel from crude oil). `per_sec`: ore, science packs, scrap or product per second.
 - Optional: `ore`, `belt` (mine), `patch_width` (tiles of ore along the belt), `packs` (labs, up to 4 kinds), `research_sec` (seconds per step of a technology, default 30), `exit`, `max_entities`.
 - The answer lists `pieces`. Each has `blueprint`, `materials` and `ports`, a mine also `ore_tiles_needed`. You lay the belts between the pieces yourself, because ore, coal and water lie in different places.
 - `verify_in_game`: 20 minutes of the game in Factorio. A kit then runs whole, on its own power plant.

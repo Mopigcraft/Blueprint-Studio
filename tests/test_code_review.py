@@ -1,6 +1,7 @@
 """Mistakes found by reading the code (a review by other models), each shown by a script before it was fixed."""
 from __future__ import annotations
 
+import math
 import socket
 import threading
 from types import SimpleNamespace
@@ -362,3 +363,15 @@ def test_a_solver_out_of_time_gets_a_second_try() -> None:
     assert _solved(s, None) and tried == [1.0, 8.0]
     s.solve = lambda m: (tried.append(0.0), cp_model.INFEASIBLE)[1]
     assert not _solved(s, None) and len(tried) == 3  # a real "no" is not asked twice
+
+
+def test_groups_of_poles_are_joined_around_a_corner() -> None:
+    """Pole by pole towards the other group ended in a blind alley, and a refinery with small poles was not offered, once in a while."""
+    from bp_studio.poles import pole_way
+
+    blind = [(x, 0) for x in range(1, 6)]  # comes close to the goal, but a wall ends it
+    around = [(0, y) for y in range(1, 8)] + [(x, 7) for x in range(1, 13)] + [(12, y) for y in range(1, 7)]
+    way = pole_way(blind + around, [(0, 0)], lambda t: math.dist(t, (12, 0)) <= 2, wire=2)
+    assert way and all(math.dist(a, b) <= 2 for a, b in zip([(0, 0), *way], way))
+    assert math.dist(way[-1], (12, 0)) <= 2
+    assert pole_way(blind, [(0, 0)], lambda t: t == (12, 0), wire=2) == []

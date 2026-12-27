@@ -148,6 +148,7 @@ class PlacedEntity(BaseModel):
     # Or a red wire from an inserter to other things (`wire`: tiles to each), over which it hears of a chest: it works only
     # while there is less than `below` of everything
     condition: dict[str, Any] | None = None
+    slots: int | None = None  # a chest that is filled up to so many slots only
     hand: int | None = None  # an inserter that carries at most so many at a time
     flow_per_sec: float | None = None  # panels: what has to come in, or be taken away, here
 

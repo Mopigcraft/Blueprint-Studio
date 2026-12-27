@@ -26,13 +26,13 @@ when its belt is full. No circuits, no quality modules.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 import math
 from typing import Any, Literal
 
 from bp_studio.catalog import BELTS, INSERTERS
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity
+from bp_studio.poles import POLE, feed_with_poles
 
 NORTH, EAST, SOUTH, WEST = (Direction21(d) for d in (0, 4, 8, 12))
 
@@ -57,7 +57,7 @@ PAIRS = {
     "iron-gear-wheel": 5.0, "copper-cable": 9.0, "steel-plate": 0.42, "iron-plate": 2.25, "copper-plate": 2.25, "stone-brick": 2.25,
     "iron-ore": 10.0, "plastic-bar": 10.0, "solid-fuel": 10.0, "ice": 10.0, "stone": 10.0,
 }
-RECYCLER, ARM, POLE, ROD, CHEST_MAKER = "recycler", "bulk-inserter", "medium-electric-pole", "lightning-rod", "assembling-machine-2"
+RECYCLER, ARM, ROD, CHEST_MAKER = "recycler", "bulk-inserter", "lightning-rod", "assembling-machine-2"
 SCRAP_EACH = 2.5  # scrap a second in one recycler
 ARM_RATE = 6.4  # a bulk inserter with the research of red and green science, the least this block is planned for
 RESEARCH = "green"
@@ -65,7 +65,6 @@ RESEARCH = "green"
 # At 60 a second the block is back at its rate after 6 minutes with 1.3, after 4 with 1.6 or 2 (measured)
 MARGIN = 1.6
 ROD_REACH = 15
-WIRE = 9.0  # of a medium pole
 PAIRS_TOGETHER = 4  # then a free column: a pole beside more of them does not reach the middle
 RECYCLER_KW = 180.0
 LIMITS = (5.0, 60.0)  # scrap a second
@@ -238,48 +237,6 @@ def _chest_maker(s: _Site, x: int) -> int:
     return x + 8
 
 
-def _pole_way(free: list[tuple[int, int]], poles: list[tuple[int, int]], good: Callable[[tuple[int, int]], bool]) -> list[tuple[int, int]]:
-    """The fewest poles, each in reach of the one before, from those that stand to a tile that is `good`."""
-    came: dict[tuple[int, int], tuple[int, int] | None] = dict.fromkeys(poles)
-    left, row = set(free), list(poles)
-    while row:
-        following = []
-        for t in row:
-            for n in sorted(n for n in left if math.dist(t, n) <= WIRE):
-                came[n] = t
-                left.discard(n)
-                following.append(n)
-        for n in following:
-            if good(n):
-                way, at = [], n
-                while at is not None and at not in poles:
-                    way.append(at)
-                    at = came[at]
-                return way[::-1]
-        row = following
-    raise AssertionError("no place for poles")
-
-
-def _power(s: _Site) -> None:
-    """Poles in the free tiles: the fewest greedy ones that feed every machine and arm, then joined."""
-    users = [e for e in s.things if e.name in (RECYCLER, ARM, CHEST_MAKER)]
-    x0, x1 = min(e.x for e in s.things), max(e.x2 for e in s.things)
-    y0, y1 = min(e.y for e in s.things), max(e.y2 for e in s.things)
-    free = [(x, y) for x in range(x0, x1) for y in range(y0, y1) if (x, y) not in s.at]
-    feeds = {t: {i for i, e in enumerate(users) if e.x - 4 < t[0] < e.x2 + 3 and e.y - 4 < t[1] < e.y2 + 3} for t in free}
-    left, poles = set(range(len(users))), []
-    while left:
-        near = [t for t in free if any(math.dist(t, q) <= WIRE for q in poles)] if poles else free
-        best = max(near, key=lambda t: len(feeds[t] & left), default=None)
-        way = [best] if best and feeds[best] & left else _pole_way(free, poles, lambda t: bool(feeds[t] & left))
-        for t in way:
-            poles.append(t)
-            left -= feeds[t]
-            free.remove(t)
-    for x, y in poles:
-        s.put(POLE, x, y, role="pole")
-
-
 def _lightning_rods(s: _Site) -> None:
     """Rods in free tiles until everything that stands is within the reach of one."""
     todo = list(s.things)
@@ -331,7 +288,7 @@ def build(scrap: float, outputs: list[str]) -> tuple[Plan, BlueprintVariant, lis
         if i not in splitters:
             s.lay(i, M)
     assert start == min(splitters)
-    _power(s)
+    feed_with_poles(s, [e for e in s.things if e.name in (RECYCLER, ARM, CHEST_MAKER)])
     _lightning_rods(s)
     return p, _variant(s, p), [{**q, "x": q["x"] + 1} for q in s.ports]
 

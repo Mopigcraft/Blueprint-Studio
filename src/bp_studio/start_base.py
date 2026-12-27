@@ -17,6 +17,8 @@ kit    Separate pieces, because ore, coal and water lie apart: the mines, the po
        machine for gears hands them straight to its neighbours; laboratories.
 
 scrap  The start on Fulgora: scrap recycled, the wanted things out, all the rest destroyed (`scrap.py`).
+crushers  A row of crushers for one kind of asteroid on a space platform (`crushers.py`).
+oilfuel  Solid fuel straight from crude oil (`fuel_refinery.py`).
 """
 
 from __future__ import annotations
@@ -27,12 +29,13 @@ from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, Field
 
-from bp_studio import scrap
+from bp_studio import fuel_refinery, scrap
 from bp_studio.catalog import BELTS
 from bp_studio.models import BlueprintVariant, Direction21, StudioConfig
 from bp_studio.power_plants import FUEL_MJ, SIZE, E, N, PowerPlant, S, W, _Ground, blueprint_of as plant_blueprint, build_plant
 
-BaseKind = Literal["mine", "labs", "kit", "scrap"]
+BaseKind = Literal["mine", "labs", "kit", "scrap", "crushers", "oilfuel"]
+Asteroid = Literal["metallic", "carbonic", "oxide"]
 KINDS: tuple[BaseKind, ...] = get_args(BaseKind)
 Ore = Literal["iron-ore", "copper-ore", "coal", "stone"]
 ORES: tuple[Ore, ...] = get_args(Ore)
@@ -53,7 +56,7 @@ KW = {DRILL: 90.0, LAB: 60.0, MAKER: 77.5, ARM: 13.6, LONG: 18.4}
 FURNACE_KW = 90.0
 RESEARCH_SEC = 30.0  # most technologies of the first hours take this long
 
-LIMITS = {"mine": (0.5, 90.0), "labs": (0.05, 3.0), "kit": (0.1, 1.5), "scrap": scrap.LIMITS}
+LIMITS = {"mine": (0.5, 90.0), "labs": (0.05, 3.0), "kit": (0.1, 1.5), "scrap": scrap.LIMITS, "crushers": (0.5, 22.5), "oilfuel": (0.5, 45.0)}
 
 
 class BaseError(ValueError):
@@ -86,7 +89,8 @@ class Block:
 
 
 class BaseRequest(BaseModel):
-    """What the page and the assistants ask for. `per_sec`: ore of the mine, or packs of each kind that are used up, or scrap."""
+    """What the page and the assistants ask for. `per_sec`: ore of the mine, or packs of each kind that are used up, or scrap;
+    crushers and oilfuel: what they make."""
 
     kind: BaseKind = "kit"
     per_sec: float = 0.5
@@ -97,6 +101,7 @@ class BaseRequest(BaseModel):
     research_sec: float = Field(RESEARCH_SEC, ge=5, le=120)
     exit: Side = "east"
     outputs: list[str] = Field(default_factory=lambda: [scrap.HOLMIUM], max_length=12)  # scrap: what leaves; holmium always does
+    asteroid: Asteroid = "metallic"  # crushers
 
     def build(self) -> list[Block]:
         low, high = LIMITS[self.kind]
@@ -111,6 +116,12 @@ class BaseRequest(BaseModel):
                 return [_called("scrap", scrap_block(self.per_sec, self.outputs))]
             except scrap.ScrapError as exc:
                 raise BaseError(str(exc)) from exc
+        if self.kind == "crushers":
+            from bp_studio import crushers  # it needs Block of this module
+
+            return [crushers.build(self.asteroid, self.per_sec)]
+        if self.kind == "oilfuel":
+            return [oilfuel_block(self.per_sec, self.belt)]
         return kit(self.per_sec, self.research_sec, self.patch_width)
 
 
@@ -121,6 +132,11 @@ def scrap_block(per_sec: float, outputs: list[str]) -> Block:
         counts[e.name] = counts.get(e.name, 0) + 1
     makes = {name: round(per_sec * scrap.ODDS[name], 4) for name in p.outputs}
     return Block("scrap recycling", v, counts, ports, makes, v.power_mw, {"outputs": p.outputs}, icon="iron-gear-wheel")
+
+
+def oilfuel_block(per_sec: float, belt: str) -> Block:
+    f = fuel_refinery.build(per_sec, belt)
+    return Block("solid fuel from oil", f.variant, f.counts, f.ports, {fuel_refinery.FUEL: per_sec}, round(f.uses_mw, 3), {"plant": f}, key="oilfuel", icon=fuel_refinery.FUEL)
 
 
 def _called(key: str, b: Block) -> Block:
@@ -386,7 +402,9 @@ def blueprint_of(b: Block) -> str:
     from bp_studio import __version__
     from bp_studio.exporter import to_draftsman_blueprint
 
-    plant: PowerPlant | None = b.notes.get("plant")
+    plant: PowerPlant | fuel_refinery.RefineryFuel | None = b.notes.get("plant")
+    if isinstance(plant, fuel_refinery.RefineryFuel):
+        return fuel_refinery.blueprint_of(plant)
     if plant:
         return plant_blueprint(plant)
     v = b.variant

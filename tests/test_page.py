@@ -523,14 +523,18 @@ def test_every_language_has_the_words_of_1_4_2(lang: str) -> None:
 
 
 def test_the_drawing_takes_what_the_first_base_sends() -> None:
-    """The canvas holds back what is not of the open mode, and knows that by the id: a first base stayed invisible."""
-    from bp_studio.start_base import BaseRequest
+    """The canvas holds back what is not of the open mode; two kinds with new names stayed invisible, so it goes by what is shown."""
+    from bp_studio.start_base import KINDS, LIMITS, BaseRequest
 
-    allowed = re.search(r"!/\^\((.*?)\)-/\.test\(v\.variant_id\)", _read("canvas.js"))
-    assert allowed
-    for kind in ("kit", "mine", "labs"):
-        for b in BaseRequest(kind=kind, per_sec=0.5).build():  # type: ignore[arg-type]
-            assert b.variant.variant_id.split("-")[0] in allowed[1].split("|")
+    canvas = _read("canvas.js")
+    assert "MALL_STAGE.on && v !== MALL_STAGE.shown" in canvas
+    marked = re.search(r"/\^\((.*?)\)-/\.test\(v\.variant_id\)", canvas)  # what gets the marks of machines
+    assert marked
+    page = _read("base.js")
+    for kind in KINDS:
+        assert f'"{kind}"' in page
+        for b in BaseRequest(kind=kind, per_sec=max(LIMITS[kind][0], 0.5)).build():
+            assert b.variant.variant_id.split("-")[0] in marked[1].split("|")
 
 
 def test_settings_keep_own_prefs_and_saves_restore_furnace() -> None:

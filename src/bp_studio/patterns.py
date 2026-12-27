@@ -28,6 +28,7 @@ from bp_studio.layout import _place_beacons, gap_pole
 from bp_studio.models import Direction21, PlacedEntity, StudioConfig
 from bp_studio.pieces import Piece, Port, Tile, tiles_of
 from bp_studio.planner import StagePlan, choose_inserter
+from bp_studio.poles import pole_way
 from bp_studio.strips import MAX_WIDTH, cropped
 
 NORTH, EAST, SOUTH, WEST = (Direction21(d) for d in (0, 4, 8, 12))
@@ -567,10 +568,9 @@ def _power(plan: _Plan, cfg: StudioConfig | None = None, beyond: int = 0) -> Non
         if len(group) == len(poles):
             break
         others = [p for p in poles if p not in group]
-        links = [t for t in spots if t not in poles and any(math.dist(t, a) <= pole.wire_reach for a in group)]
-        if not links:
+        # The whole way at once. Pole by pole it could go astray, and then a good layout was lost, now and then
+        way = pole_way((t for t in spots if t not in poles), group, lambda t: any(math.dist(t, b) <= pole.wire_reach for b in others), pole.wire_reach)
+        if not way:
             raise _No
-        poles.append(min(links, key=lambda t: min(math.dist(t, b) for b in others)))
-        if len(poles) > len(users):
-            raise _No
+        poles += way
     plan.entities += [PlacedEntity(name=pole.name, x=x, y=y, role="pole") for x, y in poles]

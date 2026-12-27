@@ -79,7 +79,7 @@ async function openReport() {
   renderReport();
   openDlg("dlgReport");
   const text = el("rpText"), from = text.value.indexOf(t("rp_here"));
-  text.focus();
+  if (!touchOnly()) text.focus();  // on a phone the keyboard would cover the window
   if (from >= 0) text.setSelectionRange(from, from + t("rp_here").length);  // the first words replace the hint
   text.scrollTop = 0;
 }

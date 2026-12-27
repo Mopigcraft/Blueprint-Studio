@@ -1793,10 +1793,12 @@ def verify(built: dict[str, Any], fill_minutes: float = 10.0, need: int = 3, fas
             pieces = made * RECIPES[m["recipe"]].results[0][1] if m["recipe"] in RECIPES else made
             short = sorted((got.get("short") or {}).keys()) if isinstance(got.get("short"), dict) else []
             light = m["head"] or m["helper"]
+            # in pieces, as `made`: "capacity" counts crafts, and a craft may give two (belts, cable, rails)
+            holds = m.get("holds") or m["capacity"] * RECIPES[m["recipe"]].results[0][1]
             c = chests.get(tuple(m["chest"])) if m.get("chest") else None
-            out.append({"segment": k + 1, "recipe": m["recipe"], "head": m["head"], "helper": m["helper"], "made": pieces, "in_chest": min(pieces, m["capacity"]) if not light else None, "short": short,
-                        "working_pct": round(float(got.get("working_pct") or 0.0), 1), "ok": made >= 1 if light else pieces >= m["capacity"] or (made >= need and not short),
-                        "full": not light and pieces >= m["capacity"],
+            out.append({"segment": k + 1, "recipe": m["recipe"], "head": m["head"], "helper": m["helper"], "made": pieces, "in_chest": min(pieces, holds) if not light else None, "short": short,
+                        "working_pct": round(float(got.get("working_pct") or 0.0), 1), "ok": made >= 1 if light else pieces >= holds or (made >= need and not short),
+                        "full": not light and pieces >= holds,
                         # minutes of game time until its chest had a first item, was half full, full (None: not in time)
                         "first_min": minute(c.get("first")) if c else None, "half_min": minute(c.get("half")) if c else None,
                         "full_min": minute(c.get("full")) if c else None})

@@ -1,26 +1,31 @@
-// The first base: a mine, laboratories, the whole starter kit in separate pieces, or scrap recycling on Fulgora. Everything at once, by rule, as with
+// The first base: a mine, laboratories, the whole starter kit in separate pieces, scrap recycling on Fulgora,
+// crushers of a space platform or solid fuel from crude oil. Everything at once, by rule, as with
 // the power plants; a kit shows one piece at a time and copies as one book.
 
-const BS_KINDS = ["kit", "mine", "labs", "scrap"], BS_SIDES = ["east", "south", "west", "north"];
+const BS_KINDS = ["kit", "mine", "labs", "scrap", "crushers", "oilfuel"], BS_SIDES = ["east", "south", "west", "north"];
 const BS_ORES = ["iron-ore", "copper-ore", "coal", "stone"];
 const BS_PACKS = ["automation-science-pack", "logistic-science-pack", "military-science-pack", "chemical-science-pack"];
-const BS_SIZES = {kit: [.3, .5, 1], mine: [5, 7.5, 15], labs: [.5, 1, 2], scrap: [10, 25, 60]};
-const BS_LIMITS = {kit: [.1, 1.5], mine: [.5, 90], labs: [.05, 3], scrap: [5, 60]};
+const BS_SIZES = {kit: [.3, .5, 1], mine: [5, 7.5, 15], labs: [.5, 1, 2], scrap: [10, 25, 60], crushers: [5, 10, 20], oilfuel: [3, 10, 15]};
+const BS_LIMITS = {kit: [.1, 1.5], mine: [.5, 90], labs: [.05, 3], scrap: [5, 60], crushers: [.5, 22.5], oilfuel: [.5, 45]};
+const BS_ROCKS = {metallic: "iron-ore", carbonic: "carbon", oxide: "ice"};  // what each kind of asteroid gives
+const BS_WORDS = {scrap: "scr", crushers: "cru", oilfuel: "oil"};  // kinds with words of their own
 // What scrap gives (scrap.py); holmium ore always leaves
 const BS_SCRAP = ["holmium-ore", "iron-gear-wheel", "solid-fuel", "concrete", "ice", "steel-plate", "battery", "stone", "advanced-circuit",
   "copper-cable", "processing-unit", "low-density-structure"];
 const BS_MORE = {width: [5, 400], sec: [5, 120]};
 const BASE = {built: null, check: null, busy: false, ask: 0, piece: 5,
-  gear: {kind: "kit", rate: {kit: .5, mine: 7.5, labs: .5, scrap: 25}, outputs: [BS_SCRAP[0]], ore: "iron-ore", belt: "transport-belt", width: 32, sec: 30, packs: [BS_PACKS[0]], exit: "east"}};
+  gear: {kind: "kit", rate: {kit: .5, mine: 7.5, labs: .5, scrap: 25, crushers: 10, oilfuel: 10}, rock: "metallic", outputs: [BS_SCRAP[0]], ore: "iron-ore", belt: "transport-belt", width: 32, sec: 30, packs: [BS_PACKS[0]], exit: "east"}};
 (() => {
   const kept = PREFS.base, g = BASE.gear;
   if (!kept || typeof kept !== "object") return;
-  for (const [key, all] of [["kind", BS_KINDS], ["ore", BS_ORES], ["belt", Object.keys(PW_BELTS)], ["exit", BS_SIDES]]) if (all.includes(kept[key])) g[key] = kept[key];
+  for (const [key, all] of [["kind", BS_KINDS], ["rock", Object.keys(BS_ROCKS)], ["ore", BS_ORES], ["belt", Object.keys(PW_BELTS)], ["exit", BS_SIDES]]) if (all.includes(kept[key])) g[key] = kept[key];
   for (const k of BS_KINDS) if (kept.rate && kept.rate[k] >= BS_LIMITS[k][0] && kept.rate[k] <= BS_LIMITS[k][1]) g.rate[k] = Number(kept.rate[k]);
   for (const [k, [low, high]] of Object.entries(BS_MORE)) if (kept[k] >= low && kept[k] <= high) g[k] = Number(kept[k]);
   if (Array.isArray(kept.packs)) { const p = BS_PACKS.filter(n => kept.packs.includes(n)); if (p.length) g.packs = p; }
   if (Array.isArray(kept.outputs)) g.outputs = BS_SCRAP.filter(n => n === BS_SCRAP[0] || kept.outputs.includes(n));
 })();
+// One belt takes all the solid fuel, so its speed is the most
+const bsLimits = () => { const g = BASE.gear, [low, high] = BS_LIMITS[g.kind]; return [low, g.kind === "oilfuel" ? Math.min(high, PW_BELTS[g.belt]) : high]; };
 const basePrefs = () => BASE.gear;
 const bsRate = x => `${fmtNum(x, 2)}/s`;
 const basePiece = () => BASE.built && BASE.built.pieces[Math.min(BASE.piece, BASE.built.pieces.length - 1)];  // a kit opens on its last piece, the main block
@@ -35,13 +40,13 @@ function baseStage(fit) {
 }
 
 function baseFace() {
-  const g = BASE.gear, [low, high] = BS_LIMITS[g.kind];
+  const g = BASE.gear, [low, high] = bsLimits(), own = BS_WORDS[g.kind];
   for (const b of document.querySelectorAll("#bsKind .pw-kind")) {
     const on = b.dataset.kind === g.kind;
     b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
   }
-  el("bsKindWhat").textContent = t(g.kind === "scrap" ? "scr_d" : `bs_${g.kind}_d`);
-  el("bsRateName").textContent = t(g.kind === "mine" ? "bs_rate_ore" : g.kind === "scrap" ? "scr_rate" : "bs_rate_packs");
+  el("bsKindWhat").textContent = t(own ? `${own}_d` : `bs_${g.kind}_d`);
+  el("bsRateName").textContent = t(g.kind === "mine" ? "bs_rate_ore" : own ? `${own}_rate` : "bs_rate_packs");
   if (document.activeElement !== el("bsRate")) el("bsRate").value = g.rate[g.kind];
   el("bsRange").textContent = fill(t("bs_range"), {a: fmtNum(low, 2), b: fmtNum(high, 2)});
   el("bsSizes").replaceChildren(...BS_SIZES[g.kind].map(n => {
@@ -51,9 +56,11 @@ function baseFace() {
     b.onclick = () => { el("bsRate").value = n; baseWant(n); };
     return b;
   }));
-  for (const [id, kinds] of [["bsOreBox", ["mine"]], ["bsBeltBox", ["mine"]], ["bsWidthBox", ["mine", "kit"]], ["bsPacksBox", ["labs"]], ["bsSecBox", ["labs", "kit"]], ["bsExitBox", ["mine", "labs"]], ["bsOutBox", ["scrap"]]])
+  for (const [id, kinds] of [["bsOreBox", ["mine"]], ["bsRockBox", ["crushers"]], ["bsBeltBox", ["mine", "oilfuel"]], ["bsWidthBox", ["mine", "kit"]], ["bsPacksBox", ["labs"]], ["bsSecBox", ["labs", "kit"]], ["bsExitBox", ["mine", "labs"]], ["bsOutBox", ["scrap"]]])
     el(id).classList.toggle("folded", !kinds.includes(g.kind));
   for (const id of ["bsOre", "bsBelt"]) for (const o of el(id).options) o.textContent = pwName(o.value);
+  for (const o of el("bsRock").options) o.textContent = `${pwName(`${o.value}-asteroid-chunk`)} → ${pwName(BS_ROCKS[o.value])}`;
+  el("bsRock").value = g.rock;
   for (const o of el("bsExit").options) o.textContent = t(`bs_${o.value}`);
   el("bsExitName").textContent = t(g.kind === "mine" ? "bs_exit" : "bs_labs_way");
   el("bsOre").value = g.ore; el("bsBelt").value = g.belt; el("bsExit").value = g.exit;
@@ -103,14 +110,14 @@ function baseRender() {
     el(id).replaceChildren(...rows);
     el(`${id}Box`).classList.toggle("folded", !rows.length);
   }
-  el("bsNote").textContent = scrap ? t("scr_note") : p.ore_needed ? fill(t("bs_ore_note"), {a: p.ore_needed[0], b: p.ore_needed[1]}) + (p.to ? ` ${fill(t("bs_to"), {a: t(`bs_p_${p.to}`)})}` : "")
+  el("bsNote").textContent = BS_WORDS[b.kind] ? t(`${BS_WORDS[b.kind]}_note`) : p.ore_needed ? fill(t("bs_ore_note"), {a: p.ore_needed[0], b: p.ore_needed[1]}) + (p.to ? ` ${fill(t("bs_to"), {a: t(`bs_p_${p.to}`)})}` : "")
     : p.first_coal ? fill(t("bs_power_note"), {n: p.first_coal}) : t(p.key === "labs" ? "bs_labs_note" : "bs_base_note");
   el("bsCounts").replaceChildren(...Object.entries(p.counts).sort((x, y) => y[1] - x[1]).map(([n, k]) => pwRow(n, pwName(n), fmtNum(k))));
   el("bsSaid").textContent = !c ? "" : c.ok ? fill(t(c.passed ? "bs_ok" : "bs_low"), {a: bsRate(real), b: bsRate(want)}) : `${t("ow_err")} ${c.error}`;
   el("bsSaid").classList.toggle("warn", !!c && !c.passed);
 }
 
-const bsAsk = () => { const g = BASE.gear; return {kind: g.kind, per_sec: g.rate[g.kind], ore: g.ore, belt: g.belt, patch_width: g.width, research_sec: g.sec, packs: g.packs, exit: g.exit, outputs: g.outputs}; };
+const bsAsk = () => { const g = BASE.gear; return {kind: g.kind, per_sec: g.rate[g.kind], ore: g.ore, belt: g.belt, patch_width: g.width, research_sec: g.sec, packs: g.packs, exit: g.exit, asteroid: g.rock, outputs: g.outputs}; };
 function bsSay(text, bad = false) { el("bsStatus").textContent = text; el("bsStatus").classList.toggle("bad", bad); }
 
 async function baseBuild() {
@@ -130,7 +137,7 @@ let bsTimer = 0;
 function baseSoon() { clearTimeout(bsTimer); bsTimer = setTimeout(baseBuild, 250); keepSoon(); }
 const bsNumber = text => calculate(text) ?? NaN;
 function baseWant(value) {
-  const g = BASE.gear, [low, high] = BS_LIMITS[g.kind], n = bsNumber(value), good = Number.isFinite(n) && n >= low && n <= high;
+  const g = BASE.gear, [low, high] = bsLimits(), n = bsNumber(value), good = Number.isFinite(n) && n >= low && n <= high;
   el("bsRange").classList.toggle("bad", !good);
   if (!good || g.rate[g.kind] === n) return;
   g.rate[g.kind] = n;
@@ -144,7 +151,7 @@ async function baseVerify() {
   baseFace(); baseRender();
   const bar = el("bsBar").firstElementChild;
   bar.style.width = "0"; el("bsBar").classList.add("on");
-  const still = gameClock("base", (text, share) => { bsSay(`${t(BASE.gear.kind === "scrap" ? "scr_checking" : "bs_checking")} ${text}`); bar.style.width = `${share * 100}%`; });
+  const still = gameClock("base", (text, share) => { bsSay(`${t(BS_WORDS[BASE.gear.kind] ? `${BS_WORDS[BASE.gear.kind]}_checking` : "bs_checking")} ${text}`); bar.style.width = `${share * 100}%`; });
   let check;
   try { check = await mlPost("/api/base/verify", bsAsk()); } catch (e) { check = {ok: false, error: e.message}; }
   still();
@@ -173,7 +180,12 @@ for (const [id, key] of [["bsWidth", "width"], ["bsSec", "sec"]]) {
   };
   el(id).onblur = () => { el(id).value = BASE.gear[key]; };
 }
-for (const [id, key] of [["bsOre", "ore"], ["bsBelt", "belt"], ["bsExit", "exit"]]) el(id).onchange = () => { BASE.gear[key] = el(id).value; baseSoon(); };
+for (const [id, key] of [["bsOre", "ore"], ["bsRock", "rock"], ["bsBelt", "belt"], ["bsExit", "exit"]]) el(id).onchange = () => {
+  const g = BASE.gear;
+  g[key] = el(id).value;
+  g.rate[g.kind] = Math.min(g.rate[g.kind], bsLimits()[1]);  // a slower belt takes less
+  baseFace(); baseSoon();
+};
 el("bsOutputs").replaceChildren(...BS_SCRAP.map((n, k) => {
   const label = document.createElement("label"), input = document.createElement("input");
   label.className = "ow-check"; input.type = "checkbox"; input.value = n; input.disabled = k === 0;  // holmium always leaves
