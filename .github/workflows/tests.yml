@@ -18,4 +18,10 @@ jobs:
       - run: cargo build --release
         working-directory: rust_sim
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest -q -p no:cacheprovider tests -m "not game"
+      # What failed is said on the page of the run, readable without signing in
+      - shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest -q -p no:cacheprovider --tb=short -rfE --durations=15 tests -m "not game" 2>&1 | tee out.txt && exit 0
+          grep -E "^(FAILED|ERROR|E  )" out.txt | head -9 | cut -c1-600 | sed "s/^/::error::/"
+          exit 1
