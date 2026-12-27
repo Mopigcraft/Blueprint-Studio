@@ -72,7 +72,7 @@ function mlGearBack(was) {
 // ---- end of undo of an answer ----
 
 function mallPrefs() {
-  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, mode: document.body.classList.contains("mode-base") ? "base" : document.body.classList.contains("mode-power") ? "power" : document.body.classList.contains("mode-own") ? "own" : document.body.classList.contains("mode-mall") ? "mall" : "line"};
+  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, mode: document.body.classList.contains("mode-power") ? "power" : document.body.classList.contains("mode-own") ? "own" : document.body.classList.contains("mode-mall") ? "mall" : "line"};
 }
 (() => {
   const kept = PREFS.mall;
@@ -127,29 +127,26 @@ function leaveModePick() {
   if (document.body.classList.contains("mode-picked")) hideModePick();
   else pickMode("line");
 }
-const modeName = () => t(document.body.classList.contains("mode-base") ? "md_base" : document.body.classList.contains("mode-power") ? "md_power" : document.body.classList.contains("mode-own") ? "md_own" : document.body.classList.contains("mode-mall") ? "md_mall" : "md_line");
+const modeName = () => t(document.body.classList.contains("mode-power") ? "md_power" : document.body.classList.contains("mode-own") ? "md_own" : document.body.classList.contains("mode-mall") ? "md_mall" : "md_line");
 function pickMode(mode) {
   hideModePick();
   // windows of one mode (progress chart, algorithms, saved) do not belong over the other one
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   if (typeof FIND !== "undefined" && FIND.open) findClose();  // the search belongs to the drawing of the mode left behind
-  const mall = mode === "mall", own = mode === "own", power = mode === "power", base = mode === "base";
+  const mall = mode === "mall", own = mode === "own", power = mode === "power";
   document.body.classList.add("mode-picked");
   mlStage(false);  // the drawing goes home first, whichever mode had it
   // "mode-mall": the bars of the production line are away; the player's own blueprint is shown that way too
-  document.body.classList.toggle("mode-mall", mall || own || power || base);
-  document.body.classList.toggle("mode-own", own || power || base);  // they have a panel on the left instead of the steps
+  document.body.classList.toggle("mode-mall", mall || own || power);
+  document.body.classList.toggle("mode-own", own || power);  // they have a panel on the left instead of the steps
   document.body.classList.toggle("mode-power", power);
-  document.body.classList.toggle("mode-base", base);
   el("mallView").classList.toggle("hidden", !mall);
   el("ownView").classList.toggle("hidden", !own);
   el("powerView").classList.toggle("hidden", !power);
-  el("baseView").classList.toggle("hidden", !base);
   el("btnModeName").textContent = modeName();
   if (mall) mlOpen();
   if (own && typeof ownOpen === "function") ownOpen();
   if (power && typeof powerOpen === "function") powerOpen();
-  if (base && typeof baseOpen === "function") baseOpen();
   keepSoon();
 }
 
@@ -335,7 +332,7 @@ function mlTogglePreset(key) {
 // A picture for every ready list, as the game shows its item groups
 const ML_PRESET_ICON = {all: "blueprint-book", early: "burner-mining-drill", belts: "transport-belt", inserters: "inserter", chests: "iron-chest",
   trains: "locomotive", power: "medium-electric-pole", fluids: "pipe", production: "assembling-machine-2", circuits: "arithmetic-combinator",
-  military: "gun-turret", robots: "construction-robot", modules: "speed-module"};
+  military: "gun-turret", space: "rocket-silo", robots: "construction-robot", modules: "speed-module"};
 function mlRenderPresets() {
   const box = el("mlPresets");
   if (!MALL.options) return;
@@ -1105,7 +1102,6 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && el("modePi
     el("btnModeName").textContent = modeName();
     if (typeof ownWords === "function") ownWords();
     if (typeof powerWords === "function") powerWords();
-    if (typeof baseWords === "function") baseWords();
     if (MALL.options) {
       el("mlPresets").replaceChildren();
       mlFillSelects();

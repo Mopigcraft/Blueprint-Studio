@@ -534,17 +534,17 @@
             <button class="pw-kind" type="button" data-kind="fusion"><i data-icon="fusion-reactor"></i><span data-i18n="pw_fusion"></span></button>
             <button class="pw-kind" type="button" data-kind="heating"><i data-icon="heating-tower"></i><span data-i18n="pw_heating"></span></button>
             <button class="pw-kind" type="button" data-kind="lightning"><i data-icon="lightning-collector"></i><span data-i18n="pw_lightning"></span></button>
+            <button class="pw-kind" type="button" data-kind="fuel"><i data-icon="solid-fuel"></i><span data-i18n="pw_fuel_kind"></span></button>
           </div></div>
         <p id="pwKindWhat" class="ml-muted"></p>
-        <label id="pwPlanetBox" class="ow-field ow-fold folded"><span data-i18n="pw_planet"></span><select id="pwPlanet"><option value="nauvis"></option><option value="vulcanus"></option><option value="gleba"></option><option value="fulgora"></option><option value="aquilo" disabled></option></select></label>
+        <div id="pwPlanetBox" class="ow-field ow-fold folded"><span class="pw-label"><label for="pwPlanet" data-i18n="pw_planet"></label><button id="pwSunTip" class="btn icon" type="button" data-i18n-title="pw_tip" data-i18n-label="pw_tip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><select id="pwPlanet"><option value="nauvis"></option><option value="vulcanus"></option><option value="gleba"></option><option value="fulgora"></option><option value="aquilo" disabled></option></select></div>
         <div id="pwBlockBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_shape"></span><div id="pwBlock" class="pw-kinds" role="group" data-i18n-label="pw_shape"></div><small id="pwBlockWhat"></small></div>
-        <details id="pwSunTip" class="ow-ways pw-sun-tip ow-fold ow-tall folded"><summary data-i18n="pw_tip"></summary><div class="ow-ways-in">
-          <table><thead><tr><th scope="col" data-i18n="pw_planet"></th><th scope="col" data-i18n="pw_tip_mix"></th><th scope="col" data-i18n="pw_tip_gives"></th></tr></thead><tbody id="pwSunRows"></tbody></table>
-          <p id="pwSunWorth"></p><p class="ml-muted" data-i18n="pw_tip_all"></p></div></details>
         <label id="pwMwBox" class="ow-field ow-fold ow-tall"><span data-i18n="pw_mw"></span><input id="pwMw" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="pwRange"/><small id="pwRange" class="pw-range"></small></label>
-        <div id="pwSizes" class="chips ow-fold" role="group" data-i18n-label="pw_mw"></div>
-        <label id="pwFuelBox" class="ow-field ow-fold"><span data-i18n="pw_fuel"></span><select id="pwFuel"><option value="coal"></option><option value="solid-fuel"></option><option value="rocket-fuel"></option></select></label>
-        <label id="pwBeltBox" class="ow-field ow-fold"><span data-i18n="pw_belt"></span><select id="pwBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option></select></label>
+        <span id="pwSizesName" class="hidden"></span>
+        <div id="pwSizes" class="chips ow-fold ow-tall" role="group" data-i18n-label="pw_mw"></div>
+        <div id="pwStepsBox" class="ow-field ow-fold ow-tall folded"><small id="pwStepsWhat"></small><div id="pwSteps" class="chips" role="group" aria-labelledby="pwStepsWhat"></div></div>
+        <label id="pwFuelBox" class="ow-field ow-fold"><span data-i18n="pw_fuel"></span><select id="pwFuel"></select></label>
+        <label id="pwBeltBox" class="ow-field ow-fold"><span id="pwBeltName"></span><select id="pwBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option><option value="turbo-transport-belt"></option></select></label>
         <div id="pwRowBox" class="ow-field ow-fold ow-tall"><span class="pw-label"><label for="pwRow" data-i18n="pw_row"></label><button id="pwRowTip" class="btn icon" type="button" data-i18n-title="tip_steam_row_t" data-i18n-label="tip_steam_row_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><input id="pwRow" class="pw-row-in" type="range" min="2" step="1" aria-describedby="pwRowWhat"/><small id="pwRowWhat"></small></div>
         <div id="pwFacBox" class="ow-field ow-fold ow-tall folded">
           <span class="pw-label"><label class="ow-check"><input id="pwFac" type="checkbox"/><span data-i18n="pw_fac"></span></label><button id="pwFacTip" class="btn icon" type="button" data-i18n-title="tip_power_spiral_t" data-i18n-label="tip_power_spiral_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span>
@@ -552,9 +552,9 @@
         <div id="pwFacMore" class="ow-fold ow-tall pw-fac folded">
           <label class="ow-field"><span data-i18n="pw_fac_module"></span><select id="pwFacModule"></select></label>
           <label class="ow-field"><span data-i18n="pw_fac_beacon"></span><select id="pwFacBeacon"></select></label>
-          <label class="ow-field"><span data-i18n="pw_fac_stock"></span><select id="pwFacMinutes"></select></label>
-          <label class="ow-check"><input id="pwFacOwn" type="checkbox"/><span data-i18n="pw_fac_own"></span></label>
-          <div class="ow-field"><span data-i18n="pw_show"></span><div id="pwPart" class="pw-kinds" role="group" data-i18n-label="pw_show"><button class="pw-kind" type="button" data-part="plant"><i data-icon="steam-engine"></i><span data-i18n="pw_part_plant"></span></button><button class="pw-kind" type="button" data-part="factory"><i data-icon="chemical-plant"></i><span data-i18n="pw_part_factory"></span></button></div></div>
+          <label id="pwFacStockBox" class="ow-field ow-fold"><span data-i18n="pw_fac_stock"></span><select id="pwFacMinutes"></select></label>
+          <label id="pwFacOwnBox" class="ow-check ow-fold"><input id="pwFacOwn" type="checkbox"/><span data-i18n="pw_fac_own"></span></label>
+          <div id="pwPartBox" class="ow-field ow-fold ow-tall"><span data-i18n="pw_show"></span><div id="pwPart" class="pw-kinds" role="group" data-i18n-label="pw_show"><button class="pw-kind" type="button" data-part="plant"><i data-icon="steam-engine"></i><span data-i18n="pw_part_plant"></span></button><button class="pw-kind" type="button" data-part="factory"><i data-icon="chemical-plant"></i><span data-i18n="pw_part_factory"></span></button></div></div>
         </div>
         <label id="pwColBox" class="ow-check ow-fold folded"><input id="pwCol" type="checkbox"/><span data-i18n="pw_collectors"></span></label>
         <label id="pwRoboBox" class="ow-check ow-fold folded"><input id="pwRobo" type="checkbox"/><span data-i18n="pw_robo"></span></label>
@@ -565,12 +565,13 @@
           <p id="pwNote" class="ow-limit"></p>
           <div id="pwNeedsBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="ow_needs"></h4><ul id="pwNeeds" class="ow-list ow-also"></ul></div>
           <div id="pwStartBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="pw_first"></h4><ul id="pwStart" class="ow-list ow-also"></ul></div>
-          <h4 data-i18n="pw_parts"></h4><ul id="pwCounts" class="ow-list ow-also"></ul>
+          <h4 id="pwPartsName" data-i18n="pw_parts"></h4><ul id="pwCounts" class="ow-list ow-also"></ul>
         </div>
       </aside>
       <div class="ow-right">
         <p id="pwEmpty" class="ow-empty" data-i18n="pw_empty"></p>
         <div id="pwStageSlot" class="ml-stage" role="img" data-i18n-label="pw_drawing"></div>
+        <div id="pwWait" class="pw-wait" role="status"><i aria-hidden="true"></i><span data-i18n="pw_counting"></span></div>
       </div>
     </div>
     <footer class="mall-foot">
@@ -578,53 +579,6 @@
       <div id="pwBar" class="ml-progress ow-bar-run pw-run" aria-hidden="true"><i></i></div>
       <div class="grow"></div>
       <button id="pwStop" class="btn stop hidden" type="button" data-i18n="ow_stop"></button>
-    </footer>
-  </section>
-
-  <section id="baseView" class="mall own hidden" data-i18n-label="md_base">
-    <div class="own-body">
-      <aside class="ml-side">
-        <div class="ow-field"><span data-i18n="bs_kind"></span>
-          <div id="bsKind" class="pw-kinds" role="group" data-i18n-label="bs_kind">
-            <button class="pw-kind" type="button" data-kind="kit"><i data-icon="automation-science-pack"></i><span data-i18n="bs_kit"></span></button>
-            <button class="pw-kind" type="button" data-kind="mine"><i data-icon="electric-mining-drill"></i><span data-i18n="bs_mine"></span></button>
-            <button class="pw-kind" type="button" data-kind="labs"><i data-icon="lab"></i><span data-i18n="bs_labs"></span></button>
-            <button class="pw-kind" type="button" data-kind="scrap"><i data-icon="recycler"></i><span data-i18n="scr_kind"></span></button>
-            <button class="pw-kind" type="button" data-kind="crushers"><i data-icon="crusher"></i><span data-i18n="cru_kind"></span></button>
-            <button class="pw-kind" type="button" data-kind="oilfuel"><i data-icon="solid-fuel"></i><span data-i18n="oil_kind"></span></button>
-          </div></div>
-        <p id="bsKindWhat" class="ml-muted"></p>
-        <label class="ow-field"><span id="bsRateName"></span><input id="bsRate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="bsRange"/><small id="bsRange" class="pw-range"></small></label>
-        <div id="bsSizes" class="chips"></div>
-        <label id="bsOreBox" class="ow-field ow-fold"><span data-i18n="bs_ore"></span><select id="bsOre"><option value="iron-ore"></option><option value="copper-ore"></option><option value="coal"></option><option value="stone"></option></select></label>
-        <label id="bsRockBox" class="ow-field ow-fold"><span data-i18n="cru_rock"></span><select id="bsRock"><option value="metallic"></option><option value="carbonic"></option><option value="oxide"></option></select></label>
-        <label id="bsBeltBox" class="ow-field ow-fold"><span data-i18n="bs_belt"></span><select id="bsBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option></select></label>
-        <label id="bsWidthBox" class="ow-field ow-fold"><span data-i18n="bs_width"></span><input id="bsWidth" type="text" inputmode="numeric" autocomplete="off"/></label>
-        <div id="bsPacksBox" class="ow-field ow-fold ow-tall"><span data-i18n="bs_packs"></span><div id="bsPacks" role="group" data-i18n-label="bs_packs"><label class="ow-check"><input type="checkbox" value="automation-science-pack"/><i data-icon="automation-science-pack"></i><span></span></label><label class="ow-check"><input type="checkbox" value="logistic-science-pack"/><i data-icon="logistic-science-pack"></i><span></span></label><label class="ow-check"><input type="checkbox" value="military-science-pack"/><i data-icon="military-science-pack"></i><span></span></label><label class="ow-check"><input type="checkbox" value="chemical-science-pack"/><i data-icon="chemical-science-pack"></i><span></span></label></div></div>
-        <div id="bsOutBox" class="ow-field ow-fold ow-tall"><span data-i18n="scr_outputs"></span><div id="bsOutputs" role="group" data-i18n-label="scr_outputs"></div></div>
-        <label id="bsSecBox" class="ow-field ow-fold"><span data-i18n="bs_sec"></span><input id="bsSec" type="text" inputmode="decimal" autocomplete="off"/></label>
-        <label id="bsExitBox" class="ow-field ow-fold"><span id="bsExitName"></span><select id="bsExit"><option value="east"></option><option value="south"></option><option value="west"></option><option value="north"></option></select></label>
-        <div id="bsResult" class="ow-result hidden">
-          <div id="bsKpis" class="ml-kpis"></div>
-          <div class="pw-actions"><button id="bsCopy" class="btn primary" type="button" data-i18n="btn_copy_bp"></button><button id="bsVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button></div>
-          <p id="bsSaid" class="ow-said" role="status"></p>
-          <div id="bsPiecesBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="bs_pieces"></h4><ol id="bsPieces"></ol></div>
-          <p id="bsNote" class="ow-limit"></p>
-          <div id="bsNeedsBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="ow_needs"></h4><ul id="bsNeeds" class="ow-list ow-also"></ul></div>
-          <div id="bsGivesBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="pw_gives"></h4><ul id="bsGives" class="ow-list ow-also"></ul></div>
-          <h4 data-i18n="pw_parts"></h4><ul id="bsCounts" class="ow-list ow-also"></ul>
-        </div>
-      </aside>
-      <div class="ow-right">
-        <p id="bsEmpty" class="ow-empty" data-i18n="bs_empty"></p>
-        <div id="bsStageSlot" class="ml-stage" role="img" data-i18n-label="bs_drawing"></div>
-      </div>
-    </div>
-    <footer class="mall-foot">
-      <span id="bsStatus" class="ml-muted" role="status"></span>
-      <div id="bsBar" class="ml-progress ow-bar-run pw-run" aria-hidden="true"><i></i></div>
-      <div class="grow"></div>
-      <button id="bsStop" class="btn stop hidden" type="button" data-i18n="ow_stop"></button>
     </footer>
   </section>
 
@@ -644,9 +598,6 @@
         <button class="mode-card" type="button" data-mode="power">
           <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M26 5L11 27h12l-2 16 16-23H25z"/></svg>
           <b data-i18n="md_power"></b><span data-i18n="md_power_d"></span></button>
-        <button class="mode-card" type="button" data-mode="base">
-          <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 42V20l18-14 18 14v22z"/><path d="M19 42V28h10v14"/></svg>
-          <b data-i18n="md_base"></b><span data-i18n="md_base_d"></span></button>
       </div>
     </div>
   </div>
@@ -759,7 +710,7 @@ if (API) {
 <script src="/static/mall.js?v=__V__"></script>
 <script src="/static/own.js?v=__V__"></script>
 <script src="/static/power.js?v=__V__"></script>
-<script src="/static/base.js?v=__V__"></script>
+<script src="/static/start.js?v=__V__"></script>
 <script src="/static/find.js?v=__V__"></script>
 <script src="/static/tips.js?v=__V__"></script>
 <script src="/static/flow.js?v=__V__"></script>

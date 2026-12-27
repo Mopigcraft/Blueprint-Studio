@@ -54,6 +54,11 @@ PRESETS: dict[str, list[str]] = {
                  "programmable-speaker", "display-panel", "power-switch"],
     "military": ["stone-wall", "gate", "gun-turret", "laser-turret", "flamethrower-turret", "radar", "firearm-magazine",
                  "piercing-rounds-magazine", "grenade", "land-mine", "repair-pack"],
+    # What a rocket and the first platforms ask for. The three parts of the rocket itself are not here: a silo eats a thousand
+    # of each, that is work for a production line
+    "space": ["rocket-silo", "cargo-landing-pad", "space-platform-starter-pack", "space-platform-foundation", "cargo-bay", "asteroid-collector",
+              "crusher", "thruster", "solar-panel", "accumulator", "electric-furnace", "assembling-machine-3", "chemical-plant", "gun-turret",
+              "piercing-rounds-magazine", "rocket-turret", "rocket", "storage-tank", "pump", "pipe", "pipe-to-ground"],
     "robots": ["roboport", "logistic-robot", "construction-robot", "passive-provider-chest", "requester-chest", "storage-chest", "buffer-chest"],
     "modules": ["speed-module", "efficiency-module", "productivity-module", "beacon"],
 }
@@ -1350,6 +1355,7 @@ def fill_limit(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
 
 # The run-through of `run_minutes`; the two numbers were fitted to 14 lists measured in the game (2026-12-24)
 INSERTER_PER_SEC = 2.1  # what a machine takes of one ingredient through a plain inserter; faster inserters in proportion
+AHEAD = 4  # crafts a machine takes the parts for ahead of its chest: a finished one, one in work, two waiting (measured: 300 platform foundations for the first starter pack, not 60)
 BELT_DELAY = 0.5  # share of the time the belts need to fill before plates reach the machines
 
 
@@ -1387,6 +1393,7 @@ def run_minutes(req: MallRequest, lay: dict[str, Any], step: float = 4.0, most: 
     goal = {u.key: u.capacity for u in units if u.kind == "product"}
     chest: Counter[int] = Counter()  # what waits for the machine east of it
     pool: Counter[str] = Counter()  # made parts on their lanes
+    ahead = {u.key: AHEAD * beside[1] for u, _w, _o, _c, beside in jobs if beside}
     start = lay.get("fill_first_min", 0.0) * 60.0 * BELT_DELAY
     t = 0.0
     while goal and t < most * 60.0:
@@ -1400,6 +1407,9 @@ def run_minutes(req: MallRequest, lay: dict[str, Any], step: float = 4.0, most: 
             else:  # a head stops when its lanes are full (half a minute of them)
                 crafts = min(crafts, (parts[u.item] * 30.0 - pool[u.item]) / heads[u.item] / out)
             if beside:
+                more = min(ahead[u.key], chest[beside[0]], takes * step)
+                ahead[u.key] -= more
+                chest[beside[0]] -= more
                 crafts = min(crafts, chest[beside[0]] / beside[1])
             for n, a in wants:
                 crafts = min(crafts, left.get(n, 0.0) / a)

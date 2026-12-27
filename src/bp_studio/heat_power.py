@@ -12,12 +12,12 @@ import math
 from bp_studio.catalog import BELTS
 from bp_studio.models import BlueprintVariant, StudioConfig
 from bp_studio.power_plants import (
-    E, EXCHANGER_MW, EXCHANGER_WATER, N, S, TURBINE_MW, TURBINE_ROWS, W, PlantError, PowerPlant, _Ground,
+    E, EXCHANGER_MW, EXCHANGER_WATER, FUEL_MJ, N, S, TURBINE_MW, TURBINE_ROWS, W, PlantError, PowerPlant, _Ground,
 )
 
 TOWER_MW = 40.0  # heat
 TOWER_FUEL_MW = 16.0  # 40 MW of heat at 250%
-FUELS = {"coal": 4.0, "solid-fuel": 12.0, "rocket-fuel": 100.0}  # MJ per item. No spoilage: one tower would need a whole belt of it
+FUELS = {n: mj for n, mj in FUEL_MJ.items() if mj > 3}  # MJ per item. No wood, carbon or spoilage: two fast inserters do not bring a tower enough
 LIMITS = (40.0, 500.0)
 ARM_EXCHANGERS = 12  # on one tooth of the comb at most (both sides together), so that the heat still arrives at its end
 
@@ -105,6 +105,7 @@ def build(mw: float, fuel: str = "solid-fuel", belt: str = "transport-belt") -> 
     rows = 1 if mw <= 2 * TOWER_MW else 2
     one = mw / rows
     towers = math.ceil(one / TOWER_MW - 1e-9)
+    one = towers * TOWER_MW  # a tower burns its fuel at full anyway: use all of its heat
     exchangers, turbines = math.ceil(one / EXCHANGER_MW - 1e-9), math.ceil(one / TURBINE_MW - 1e-9)
     eaten = towers * TOWER_FUEL_MW / FUELS[fuel]
     if eaten > 0.9 * BELTS[belt].items_per_sec:

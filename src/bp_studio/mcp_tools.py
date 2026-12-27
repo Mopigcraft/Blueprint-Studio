@@ -20,7 +20,7 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import chunking, fuel_factory, heat, mall, own, own_job, own_more, power_plants, scrap, simulator, smelting, start_base, tech_filter
+from bp_studio import chunking, fuel_factory, heat, mall, own, own_job, own_more, power_plants, simulator, smelting, tech_filter
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.exporter import export_blueprint_string
@@ -513,8 +513,10 @@ class Studio:
 
     def design_power_plant(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
         kind = args["kind"]
+        if kind == "fuel":
+            return self._full_belts_of_fuel(args, cancelled)
         if "megawatts" not in args and not (kind == "solar" and args.get("block")):
-            raise ToolError("megawatts: how much power is needed? Only a solar block goes without it.")
+            raise ToolError("megawatts: how much power is needed? Only a solar block and kind fuel go without it.")
         try:
             p = power_plants.build_plant(kind, args.get("megawatts", 0.0), args.get("fuel", "coal"), args.get("roboports", False), args.get("belt", "transport-belt"),
                                          args.get("planet", "nauvis"), args.get("block", 0), args.get("boilers_in_row", 0), args.get("collector", False))
@@ -528,6 +530,13 @@ class Studio:
             "first_start": [power_plants.start_text(n, a) for n, a in p.first_start.items()],
             "blueprint": power_plants.blueprint_of(p), "rate_source": "calculation",
         }
+        if any(steps := power_plants.power_steps(kind, p.planned_mw)):
+            out["next_sizes_mw"] = steps
+        if kind == "lightning":
+            out["needs"] = p.summary()["needs"]
+            out["note"] = (f"Blueprint, materials and size are of one tile: paste it {p.copies} times, side by side (rows may bend with the island). "
+                           "`needs` has the totals: accumulators and attractors, tiles of spacing between attractors, days to fill from empty, "
+                           "about how much ground. A steady load was not short in the game.")
         if kind == "solar":
             out["planet"] = p.planet
             out["note"] = f"Average over day and night on {p.planet.capitalize()}; the mix of panels and accumulators is made for this planet only."
@@ -552,54 +561,19 @@ class Studio:
                 f = fuel_factory.FuelRequest.model_validate(wishes).build(args["megawatts"], args.get("belt", "transport-belt"), args.get("boilers_in_row", 0))
             except power_plants.PlantError as exc:
                 raise ToolError(str(exc)) from exc
-            part = {k: v for k, v in f.summary().items() if k not in ("kind", "counts", "ports")}
-            part |= {"materials": dict(sorted(f.counts.items(), key=lambda c: -c[1])), "blueprint": fuel_factory.blueprint_of(f), "rate_source": "calculation",
-                     "ports": [{"item": q["name"], "way": q["way"], "x": q["x"], "y": q["y"], "per_sec": q["per_sec"]} for q in f.ports]}
-            if args.get("verify_in_game", False):
-                from bp_studio.fuel_test import measure_fuel
-
-                r = measure_fuel(f, stop=cancelled.is_set)
-                if not r["ok"]:
-                    raise ToolError(f"The game could not measure it: {r['error'][-300:]}")
-                part |= {"rate_source": "game", "measured_per_sec": r["real"], "measured_stock_minutes": r["stock_minutes"], "passed": r["passed"]}
-            if most:
-                part |= _chunks(part["blueprint"], most)
-            out["fuel_factory"] = part
+            out["fuel_factory"] = _fuel_told(f, args, cancelled)
         return out
 
-    def design_first_base(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+    @staticmethod
+    def _full_belts_of_fuel(args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+        """Whole belts of solid fuel from light oil, without a plant."""
+        wish = args.get("fuel_factory") or {}
         try:
-            blocks = start_base.BaseRequest.model_validate({k: v for k, v in args.items() if k not in ("verify_in_game", "max_entities")}).build()
-        except (start_base.BaseError, power_plants.PlantError) as exc:
+            f = fuel_factory.FullBeltsRequest.model_validate({"belt": args.get("belt", "transport-belt"), "belts": args.get("full_belts", 1),
+                                                              **{k: wish[k] for k in ("module", "beacon") if k in wish}}).build()
+        except ValueError as exc:  # PlantError too
             raise ToolError(str(exc)) from exc
-        most, pieces, total = args.get("max_entities"), [], 0
-        for b in blocks:
-            text = start_base.blueprint_of(b)
-            total += len(b.variant.entities)
-            pieces.append({
-                "name": b.name, "width": b.variant.tile_width, "height": b.variant.tile_height, "entities_total": len(b.variant.entities),
-                "materials": dict(sorted(b.counts.items(), key=lambda c: -c[1])), "power_mw": b.power_mw,
-                **({"uses_per_sec" if args["kind"] == "labs" else "makes_per_sec": b.makes} if b.makes else {}),
-                "ports": [{"item": q["name"], "way": q["way"], "x": q["x"], "y": q["y"], **({"per_sec": q["per_sec"]} if q["per_sec"] else {})} for q in b.ports],
-                **({"belt_goes_to": b.notes["to"]} if "to" in b.notes else {}), **({"ore_tiles_needed": b.notes["ore_needed"]} if "ore_needed" in b.notes else {}),
-                **({"planned_mw": b.notes["planned_mw"], "first_start": f"Put {b.notes['first_coal']} coal into the boilers by hand: the coal mine needs power too."}
-                   if "first_coal" in b.notes else {}),
-                "blueprint": text, **(_chunks(text, most) if most else {}),
-            })
-        out: dict[str, Any] = {"kind": args["kind"], "pieces": pieces, "entities_total": total, "rate_source": "calculation"}
-        if len(blocks) > 1:
-            out["note"] = "Build the pieces in this order. Lay the belts between them yourself and join all poles into one network."
-        if args.get("verify_in_game", False):
-            if not oracle_available():
-                raise ToolError("verify_in_game: Factorio is not installed here.")
-            from bp_studio.base_test import measure_kind
-
-            report = measure_kind(args["kind"], blocks, stop=cancelled.is_set)
-            if not report["ok"]:
-                raise ToolError(f"The game could not measure it: {report['error'][-300:]}")
-            r = report["results"][0]
-            out |= {"rate_source": "game", "measured": r["rates"], "passed": r["passed"]}
-        return out
+        return {"kind": "fuel", **_fuel_told(f, args, cancelled)}
 
     def design_mall(self, args: dict[str, Any], _: threading.Event) -> dict[str, Any]:
         wanted = list(args.get("products", []))
@@ -956,6 +930,23 @@ def _pick(variants: list[BlueprintVariant], cfg: StudioConfig, known: tech_filte
     return pool[0], out
 
 
+def _fuel_told(f: fuel_factory.FuelFactory, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+    """A factory of solid fuel for the assistants, measured in the game when they ask for it."""
+    out = {k: v for k, v in f.summary().items() if k not in ("kind", "counts", "ports")}
+    out |= {"materials": dict(sorted(f.counts.items(), key=lambda c: -c[1])), "blueprint": fuel_factory.blueprint_of(f), "rate_source": "calculation",
+            "ports": [{"item": q["name"], "way": q["way"], "x": q["x"], "y": q["y"], "per_sec": q["per_sec"]} for q in f.ports]}
+    if args.get("verify_in_game", False):
+        from bp_studio.fuel_test import measure_fuel
+
+        r = measure_fuel(f, stop=cancelled.is_set)
+        if not r["ok"]:
+            raise ToolError(f"The game could not measure it: {r['error'][-300:]}")
+        out |= {"rate_source": "game", "measured_per_sec": r["real"], "measured_stock_minutes": r["stock_minutes"], "passed": r["passed"]}
+    if most := args.get("max_entities"):
+        out |= _chunks(out["blueprint"], most)
+    return out
+
+
 def _chunks(text: str, most: int) -> dict[str, Any]:
     """The blueprint in pieces, when it has more entities than can be placed at once."""
     try:
@@ -1061,14 +1052,15 @@ TOOLS = [
                    "max_entities": MAX_ENTITIES}), False),
     _tool("design_power_plant", "Design a power plant",
           "A whole power plant that gives at least the wanted megawatts, at once: steam (boilers and steam engines), solar (panels and "
-          "accumulators), nuclear, fusion or heating towers (Space Age), or lightning on Fulgora. The answer has the blueprint string, the materials, what has to come in and where, and "
-          "what the first start needs. planned_mw is what is left for the factory. With verify_in_game the real Factorio runs it under full load (about 15 s).",
-          _object({"kind": _s("string", "steam: early game; solar; nuclear: from 40 MW up sensible; fusion: Space Age; heating: heating towers (Space Age); lightning: Fulgora only.", enum=list(power_plants.KINDS)),
+          "accumulators), nuclear, fusion or heating towers (Space Age), or lightning on Fulgora (there the answer is how many accumulators and rods or collectors, counting the luck of the storms, and one tile to paste many times). The answer has the blueprint string, the materials, what has to come in and where, and "
+          "what the first start needs. planned_mw is what is left for the factory; nuclear, fusion and heating plants are made of whole reactors or towers, so it is rounded up to all they give (next_sizes_mw: one step down and up). With verify_in_game the real Factorio runs it under full load (about 15 s).",
+          _object({"kind": _s("string", "steam: early game; solar; nuclear: from 40 MW up sensible; fusion: Space Age; heating: heating towers (Space Age); lightning: Fulgora only, see `needs` in the answer; fuel: no plant, whole belts of solid fuel made from light oil.", enum=[*power_plants.KINDS, "fuel"]),
                    "megawatts": _s("number", "Power the factory needs. " + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in power_plants.LIMITS.items()) + ".",
-                                   minimum=1, maximum=max(b for _, b in power_plants.LIMITS.values())),
-                   "fuel": _s("string", "steam and heating (default coal); rocket-fuel for heating only.", enum=list(get_args(power_plants.Fuel))),
-                   "belt": _s("string", "steam and heating: the belt that brings the fuel (default transport-belt). A faster one makes longer and fewer blocks.",
-                              enum=list(get_args(power_plants.FuelBelt))),
+                                   minimum=0.5, maximum=max(b for _, b in power_plants.LIMITS.values())),
+                   "fuel": _s("string", "steam and heating (default coal). Heating towers take no wood and no carbon.", enum=list(get_args(power_plants.Fuel))),
+                   "belt": _s("string", "steam and heating: the belt that brings the fuel (default transport-belt). A faster one makes longer and fewer blocks. fuel: the belts it fills, turbo only here.",
+                              enum=[*get_args(power_plants.FuelBelt), "turbo-transport-belt"]),
+                   "full_belts": _s("integer", "fuel only: how many full belts of solid fuel (default 1).", minimum=1, maximum=fuel_factory.MOST_BELTS),
                    "boilers_in_row": _s("integer", "steam only: boilers side by side at most. Default: as many as the belt feeds at full load.", minimum=2, maximum=100),
                    "fuel_factory": {**_object({
                        "module": _s("string", "In the chemical plants (default none).", enum=list(fuel_factory.MODULES)),
@@ -1077,29 +1069,11 @@ TOOLS = [
                        "own_power": _BOOL("Default true: a few boilers of its own on a separate network, so a shortage elsewhere does not stop the fuel.")}),
                        "description": "steam with solid-fuel only: also a second blueprint that makes the fuel from light oil. Paste `copies` of it, one before each block of boilers; {} for the defaults."},
                    "roboports": _BOOL("solar only: roboports among the panels."),
-                   "collector": _BOOL("lightning only: lightning collectors instead of rods, more power from the same ground."),
+                   "collector": _BOOL("lightning only: lightning collectors instead of rods: fewer attractors."),
                    "planet": _s("string", "solar only (default nauvis): light and day of this planet. Not on Aquilo, it is too dark.", enum=list(power_plants.PLANET_SUN)),
                    "block": _s("integer", "solar only, instead of megawatts: a square of 50x50 blocks with one roboport each, to be tiled. How many roboports.", enum=[1, 4, 9]),
                    "verify_in_game": _BOOL("Default false: also measure it in the real Factorio."),
                    "max_entities": MAX_ENTITIES}, ("kind",)), True),
-    _tool("design_first_base", "Design a mine, laboratories or a starter base",
-          "The start of the game at once, without splitters or undergrounds (needs only Automation and electric drills). mine: electric drills on "
-          "both sides of a belt, for a wanted amount of ore per second. scrap: recycling of scrap on Fulgora, chosen things out on their own belts, the rest destroyed. crushers: a row of crushers for a space platform, one kind of asteroid. oilfuel: solid fuel straight from crude oil, all three oils used up. labs: as many laboratories as use up the wanted science packs. kit: a whole "
-          "first base in pieces with matching numbers (mines, steam plant, and one block with furnaces, red science and laboratories). "
-          "Every piece has its blueprint, materials, size and where belts come in and go out; you choose the place and lay the belts between them.",
-          _object({"kind": _s("string", "What to build.", enum=list(start_base.KINDS)),
-                   "outputs": _s("array", "scrap only: what leaves on its own belt, holmium-ore always (default only that).", items={"type": "string", "enum": list(scrap.OUTPUTS)}, maxItems=12),
-                   "per_sec": _s("number", "scrap: scrap per second; crushers, oilfuel: product per second; mine: ore per second; labs, kit: science packs of each kind per second. "
-                                 + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in start_base.LIMITS.items()) + ".", minimum=0.05, maximum=90),
-                   "asteroid": _s("string", "crushers only (default metallic): metallic gives iron ore, carbonic carbon, oxide ice.", enum=list(get_args(start_base.Asteroid))),
-                   "ore": _s("string", "mine only (default iron-ore).", enum=list(start_base.ORES)),
-                   "belt": _s("string", "mine, oilfuel (default transport-belt).", enum=list(get_args(start_base.MineBelt))),
-                   "patch_width": _s("integer", "mine, kit: tiles of ore along the belt (default 32). Shorter patches get more rows.", minimum=5, maximum=400),
-                   "packs": _s("array", "labs only: which science packs (default red only).", items={"type": "string", "enum": list(start_base.PACKS)}, minItems=1, maxItems=4),
-                   "research_sec": _s("number", "labs, kit: seconds per step of the technologies to research (default 30).", minimum=5, maximum=120),
-                   "exit": _s("string", "mine, labs: where the belt runs to (default east).", enum=list(start_base.SIDES)),
-                   "verify_in_game": _BOOL("Default false: also measure it in the real Factorio (about 20 s)."),
-                   "max_entities": MAX_ENTITIES}, ("kind", "per_sec")), True),
     _tool("design_status", "Status of a job",
           "Progress and result of a job of design_blueprint, design_mall, improve_blueprint or check_blueprint. rate_source says whether a rate "
           "was measured in the real game ('game') or only by the built-in simulator ('simulator'): tell the player which one. "

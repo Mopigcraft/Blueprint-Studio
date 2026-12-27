@@ -191,6 +191,10 @@ def measure_plants(
     exe = find_factorio_exe()
     if exe is None:
         return {"ok": False, "elapsed_sec": 0.0, "results": [], "error": "Factorio.exe not found on this machine."}
+    if plants[0].kind == "lightning":  # one tile and how often it is pasted: the game gets all of them
+        from bp_studio import lightning
+
+        plants = [lightning.field(p) if p.copies > 1 else p for p in plants]
     if plants[0].planet == "fulgora" and len(plants) > 1:  # there is one Fulgora in a game: one after another
         runs = [measure_plants([p], times, timeout_sec, stop) for p in plants]
         return {"ok": all(r["ok"] for r in runs), "elapsed_sec": round(sum(r["elapsed_sec"] for r in runs), 1),

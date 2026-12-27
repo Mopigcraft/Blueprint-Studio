@@ -45,7 +45,6 @@ async function setLang(lang) {
   if (typeof mlRender === "function" && typeof MALL !== "undefined" && MALL.options) { el("mlPresets").replaceChildren(); mlFillSelects(); mlRender(); }
   if (typeof ownWords === "function") ownWords();
   if (typeof powerWords === "function") powerWords();
-  if (typeof baseWords === "function") baseWords();
   setRate(rateNow);
 }
 

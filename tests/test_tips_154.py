@@ -22,7 +22,8 @@ def test_the_new_tips_are_listed() -> None:
 def test_every_tip_has_a_title_and_a_body(lang: str) -> None:
     words = (STATIC / "lang" / f"{lang}.js").read_text(encoding="utf-8")
     for tip in TIPS:
-        for key in (f"tip_{tip}_t", f"tip_{tip}_b"):
+        # the tip about solar fields is put together from the words of the power plants
+        for key in ("pw_tip", "pw_tip_all", "pw_worth_fulgora") if tip == "solar_where" else (f"tip_{tip}_t", f"tip_{tip}_b"):
             assert re.search(rf'^\s*{key}: ".+",', words, re.M), f"{lang} lacks {key}"
 
 

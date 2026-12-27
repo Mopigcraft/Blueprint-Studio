@@ -15,7 +15,7 @@ fusion    One block at any power: two rows of reactors, the second shifted by ha
           inserter and a zigzag column of generators (plasma goes only from a machine straight into the back of the next one).
           Cryogenic plants on both outer edges cool the fluoroketone; everything is one closed circuit.
 heating   Heating towers instead of reactors (`heat_power.py`).
-lightning Rods or collectors with accumulators, for Fulgora (`lightning.py`).
+lightning One tile of a rod or collector with accumulators and how often to paste it, for Fulgora (`lightning.py`).
 """
 
 from __future__ import annotations
@@ -35,9 +35,10 @@ from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, Studio
 
 PowerKind = Literal["steam", "solar", "nuclear", "fusion", "heating", "lightning"]
 KINDS: tuple[PowerKind, ...] = get_args(PowerKind)
-Fuel = Literal["coal", "solid-fuel", "rocket-fuel"]  # rocket fuel: heating towers only
+# Everything that burns and does not spoil. Spoilage is missing: a boiler would need 7.2 of it a second, more than its inserters bring
+Fuel = Literal["wood", "coal", "carbon", "solid-fuel", "rocket-fuel", "nuclear-fuel", "yumako-seed", "jellynut-seed"]
 # No turbo belt: burner inserters further than about 100 tiles never start on it (measured), although fuel lies before them
-FuelBelt = Literal["transport-belt", "fast-transport-belt", "express-transport-belt"]
+FuelBelt = Literal["transport-belt", "fast-transport-belt", "express-transport-belt"]  # not the turbo belt: burner inserters are too slow to catch things on it (216 MW planned, 117 measured)
 
 N, E, S, W = Direction21.NORTH, Direction21.EAST, Direction21.SOUTH, Direction21.WEST
 STEP = {N: (0, -1), E: (1, 0), S: (0, 1), W: (-1, 0)}
@@ -45,13 +46,14 @@ SIZE = {  # facing north: width, height
     "boiler": (3, 2), "steam-engine": (3, 5), "solar-panel": (3, 3), "accumulator": (2, 2), "substation": (2, 2),
     "nuclear-reactor": (5, 5), "heat-exchanger": (3, 2), "steam-turbine": (3, 5),
     "fusion-reactor": (6, 6), "fusion-generator": (3, 5), "cryogenic-plant": (5, 5), "roboport": (4, 4),
-    "chemical-plant": (3, 3), "heating-tower": (3, 3), "beacon": (3, 3), "splitter": (2, 1), "fast-splitter": (2, 1), "express-splitter": (2, 1),
+    "chemical-plant": (3, 3), "heating-tower": (3, 3), "beacon": (3, 3), "splitter": (2, 1), "fast-splitter": (2, 1), "express-splitter": (2, 1), "turbo-splitter": (2, 1),
 }
 
 ENGINE_MW = 0.9
 BOILER_MW = 1.8
 BOILER_WATER = 6.0  # per second
-FUEL_MJ = {"coal": 4.0, "solid-fuel": 12.0}
+FUEL_MJ = {"wood": 2.0, "coal": 4.0, "carbon": 2.0, "solid-fuel": 12.0, "rocket-fuel": 100.0, "nuclear-fuel": 1210.0, "yumako-seed": 4.0, "jellynut-seed": 4.0}
+WEAK_FUEL_MJ = 3.0  # below this one burner inserter (0.6 a second) does not keep up with a boiler
 PANEL_PEAK_MW = 0.06  # at noon in full light
 ACCUMULATOR_MJ = 5.0
 ACCUMULATOR_FLOW_MW = 0.3
@@ -74,7 +76,7 @@ FUSION_CELL_MJ = 40_000.0
 CRYO_MW = 1.5
 COOLED_PER_SEC = 4.0  # one cryogenic plant without modules
 
-LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 600.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0), "heating": (40.0, 500.0), "lightning": (1.0, 200.0)}
+LIMITS: dict[str, tuple[float, float]] = {"steam": (1.0, 500.0), "solar": (1.0, 600.0), "nuclear": (10.0, 20_000.0), "fusion": (25.0, 20_000.0), "heating": (40.0, 500.0), "lightning": (0.5, 1000.0)}
 DEFAULT_MW = {"steam": 40.0, "solar": 10.0, "nuclear": 480.0, "fusion": 1000.0, "heating": 120.0, "lightning": 48.0}
 COLUMNS = 100  # boilers side by side in one block at most: the water of one offshore pump, and pipes that long still work
 TURBINE_ROWS = 17  # turbines one behind another at most, the steam goes through all of them
@@ -123,7 +125,7 @@ class PowerPlant:
         v = self.variant
         return {"kind": self.kind, "wanted_mw": self.wanted_mw, "planned_mw": self.planned_mw, "width": v.tile_width, "height": v.tile_height,
                 "counts": self.counts, "ports": self.ports, "first_start": self.first_start, "copies": self.copies,
-                "planet": self.planet, "block": self.block}
+                "planet": self.planet, "block": self.block, "steps": power_steps(self.kind, self.planned_mw)}
 
     def supplies(self) -> dict[str, float]:
         out: dict[str, float] = {}
@@ -286,7 +288,8 @@ def _steam_block(boilers: int, fuel: str, belt: str) -> _Ground:
         for k in range(count):
             x = 3 * k
             h.put("boiler", x, 11)
-            h.inserter("burner-inserter", x + 1, 13, S)
+            for i in (1,) if FUEL_MJ[fuel] > WEAK_FUEL_MJ else (0, 2):
+                h.inserter("burner-inserter", x + i, 13, S)
             h.put("steam-engine", x, 6)
             h.pipe([(x + 1, 5)], "steam")
             h.put("steam-engine", x, 0)
@@ -486,7 +489,7 @@ def _nuclear_half(columns: int, exchangers: int, turbines: int, wide: int) -> _G
 def _nuclear(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
     # With r reactors in a row two rows give 160 (2r - 1) MW: one long block always needs fewer reactors than several short ones
     columns, rows = (1, 1) if mw <= REACTOR_MW else (max(1, math.ceil((mw / (4 * REACTOR_MW) + 1) / 2 - 1e-9)), 2)
-    one = mw / rows
+    one = (nuclear_mw(columns) if rows == 2 else REACTOR_MW) / rows  # all the reactors give: they burn their fuel at full anyway
     exchangers, turbines = math.ceil(one / EXCHANGER_MW - 1e-9), math.ceil(one / TURBINE_MW - 1e-9)
     g = _nuclear_half(columns, exchangers, turbines, _turbines_wide(columns, exchangers, turbines))
     if rows == 2:
@@ -579,19 +582,37 @@ def _fusion_block(reactors: int, generators: int) -> tuple[_Ground, int]:
     return g, sum(shares)
 
 
-def _fusion(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
-    def net(reactors: int, generators: int) -> float:
-        plants = max(_coolers(generators, reactors), min(reactors, 2))
-        return generators * FUSION_GEN_MW - reactors * (FUSION_OWN_MW + 0.02) - plants * CRYO_MW - 0.1  # the inserters too
+def _fusion_net(reactors: int) -> float:
+    """What so many reactors leave for the factory with all the generators they can feed."""
+    generators = int(fusion_mw(reactors) / FUSION_GEN_MW)
+    plants = max(_coolers(generators, reactors), min(reactors, 2))
+    return generators * FUSION_GEN_MW - reactors * (FUSION_OWN_MW + 0.02) - plants * CRYO_MW - 0.1  # the inserters too
 
+
+def power_steps(kind: str, made: float) -> tuple[float | None, float | None]:
+    """The next smaller and the next bigger plant of whole reactors or towers; None where there is none."""
+    if kind == "nuclear":
+        sizes = [REACTOR_MW, *(nuclear_mw(n) for n in range(1, 70))]
+    elif kind == "fusion":
+        sizes = [_fusion_net(n) for n in range(1, 60)]
+    elif kind == "heating":
+        sizes = [40.0, *(80.0 * n for n in range(1, 8))]
+    else:
+        return None, None
+    most = next((s for s in sizes if s >= LIMITS[kind][1]), sizes[-1]) if kind in LIMITS else sizes[-1]
+    sizes = [round(s, 3) for s in sizes]
+    return (max((s for s in sizes if s < made - 0.5), default=None), min((s for s in sizes if made + 0.5 < s <= most), default=None))
+
+
+def _fusion(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
     reactors = 1
-    while net(reactors, int(fusion_mw(reactors) / FUSION_GEN_MW)) < mw - 1e-9:
+    while _fusion_net(reactors) < mw - 1e-9:
         reactors += 1
-    generators = next(n for n in range(reactors, int(fusion_mw(reactors) / FUSION_GEN_MW) + 1) if net(reactors, n) >= mw - 1e-9)
+    generators = int(fusion_mw(reactors) / FUSION_GEN_MW)  # a reactor cannot be halved: as many as it feeds
     g, _plants = _fusion_block(reactors, generators)
     g.join_poles()
     volume = 100.0 * sum(e.name in ("pipe", "pipe-to-ground") and e.fluid_name == "fluoroketone-cold" for e in g.things) + 1000.0 * reactors
-    return g, net(reactors, generators), {"fusion-power-cell": float(reactors), "fluoroketone-cold": volume, "electricity_mw": reactors * FUSION_OWN_MW}, 1
+    return g, _fusion_net(reactors), {"fusion-power-cell": float(reactors), "fluoroketone-cold": volume, "electricity_mw": reactors * FUSION_OWN_MW}, 1
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -668,6 +689,9 @@ def blueprint_of(p: PowerPlant) -> str:
     lines = [f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)", f"{p.planned_mw:g} MW planned | {v.tile_width}x{v.tile_height}"]
     lines += [f"In: {name.replace('-', ' ')} {amount:.3g}/s" for name, amount in p.supplies().items()]
     lines += [f"For the first start: {start_text(name, amount)}" for name, amount in p.first_start.items()]
+    if p.kind == "lightning":
+        lines = [lines[0], f"{p.planned_mw:g} MW planned: paste this {v.tile_width}x{v.tile_height} tile {p.copies} times, side by side; the islands may break the rows.",
+                 "The accumulators need a few nights to fill."]
     if p.kind == "solar":
         lines.append(f"Average over a day and a night on {p.planet.capitalize()}; the accumulators need one sunny day to fill.")
         if p.block:
@@ -675,9 +699,9 @@ def blueprint_of(p: PowerPlant) -> str:
     bp = to_draftsman_blueprint(v, p.config, "\n".join(lines))
     where = f" {p.planet.capitalize()}" if p.kind == "solar" else ""
     bp.label = f"{p.kind.capitalize()} power{where} {p.planned_mw:g} MW [{v.tile_width}x{v.tile_height}]"
-    if p.block:
+    if p.block or p.kind == "lightning":
         bp.snapping_grid_size = (v.tile_width, v.tile_height)
-        bp.absolute_snapping = True
+        bp.absolute_snapping = bool(p.block)
     return bp.to_string()
 
 

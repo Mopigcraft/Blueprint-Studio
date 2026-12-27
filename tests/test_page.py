@@ -512,29 +512,10 @@ def test_every_language_has_the_words_of_1_4_2(lang: str) -> None:
     assert len(used) > 12
     _has(lang, *used)
     assert "innerHTML" not in _read("power.js")
-    base = set(re.findall(r'"(bs_\w+)"', _read("base.js") + _read("index.html")))
-    assert len(base) > 20 and "innerHTML" not in _read("base.js")
-    _has(lang, *base, "md_base", "md_base_d", *(f"bs_{k}{end}" for k in ("kit", "mine", "labs") for end in ("", "_d")),
-         *(f"bs_{s}" for s in ("east", "south", "west", "north")), *(f"bs_p_{k}" for k in ("fuel", "power", "iron", "copper", "coal", "base", "mine", "labs")))
     more = re.search(r"const FL_MORE = \[(.*?)\]", _read("flow.js"))
     assert more
     names = re.findall(r'"(\w+)"', more[1])
     _has(lang, "fm_title", *(f"fm_{n}{end}" for n in names for end in ("", "_d")))
-
-
-def test_the_drawing_takes_what_the_first_base_sends() -> None:
-    """The canvas holds back what is not of the open mode; two kinds with new names stayed invisible, so it goes by what is shown."""
-    from bp_studio.start_base import KINDS, LIMITS, BaseRequest
-
-    canvas = _read("canvas.js")
-    assert "MALL_STAGE.on && v !== MALL_STAGE.shown" in canvas
-    marked = re.search(r"/\^\((.*?)\)-/\.test\(v\.variant_id\)", canvas)  # what gets the marks of machines
-    assert marked
-    page = _read("base.js")
-    for kind in KINDS:
-        assert f'"{kind}"' in page
-        for b in BaseRequest(kind=kind, per_sec=max(LIMITS[kind][0], 0.5)).build():
-            assert b.variant.variant_id.split("-")[0] in marked[1].split("|")
 
 
 def test_settings_keep_own_prefs_and_saves_restore_furnace() -> None:
@@ -577,3 +558,14 @@ console.log(JSON.stringify([least("heat-exchanger"), least("nuclear-reactor"), t
     assert exchanger == 1 and reactor > 0
     assert turned == [[1, 1, 0, 1], [0, 1, -1, 0], [1, 0, 0, -1], [1, 1, 1, 0]]  # the middle of the back, whichever way it stands
     assert long == [4, 34, 82, 82] and square == [4, 4, 82, 82]
+
+
+@pytest.mark.parametrize(("kept", "opens"), [("base", "choice"), ("power", "power")])
+def test_a_kept_mode_that_is_gone_shows_the_choice(kept: str, opens: str) -> None:
+    """A browser that was left in the first base, a mode until 1.5.4, keeps its name in the settings."""
+    code = f"""
+const PREFS = {{mall: {{mode: "{kept}"}}, base: {{kind: "kit"}}}};
+let opened = "";
+const el = () => ({{}}), t = k => k, pickMode = mode => opened = mode, showModePick = () => opened = "choice";
+""" + _read("start.js") + "console.log(JSON.stringify(opened));"
+    assert _node(code) == opens

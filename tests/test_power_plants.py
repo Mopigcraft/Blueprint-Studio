@@ -118,6 +118,21 @@ def test_no_hot_pipe_at_the_cold_side_of_a_fusion_reactor(mw: float) -> None:
                 assert pipes.get((x, y)) != "fluoroketone-hot", f"{mw} MW: hot pipe at the cold opening {x},{y}"
 
 
+@pytest.mark.parametrize(("kind", "mw", "reactors", "gives", "steps"), [
+    ("nuclear", 10, 1, 40, (None, 160)), ("nuclear", 500, 6, 800, (480, 1120)), ("nuclear", 20_000, 126, 20_000, (19_680, None)),
+    ("fusion", 25, 1, 86.88, (None, 375.36)), ("fusion", 500, 3, 863.84, (375.36, 1352.32)), ("heating", 100, 4, 160, (80, 240)),
+])
+def test_whole_reactors_get_everything_they_can_feed(kind: str, mw: float, reactors: int, gives: float, steps: tuple[float | None, float | None]) -> None:
+    """500 MW used to get 6 reactors, enough for 800, with turbines for 500 only."""
+    p = build_plant(kind, mw, "solid-fuel")  # type: ignore[arg-type]
+    assert (p.counts["heating-tower" if kind == "heating" else f"{kind}-reactor"], p.planned_mw) == (reactors, gives)
+    assert p.summary()["steps"] == steps
+    if kind != "fusion":
+        assert p.counts["heat-exchanger"] * 10 == gives
+    if steps[0]:
+        assert build_plant(kind, steps[0], "solid-fuel").planned_mw == steps[0]  # type: ignore[arg-type]
+
+
 def test_solar_with_roboports() -> None:
     p = build_plant("solar", 20, roboports=True)
     _check(p)
@@ -178,7 +193,7 @@ def test_what_cannot_be_built_says_so() -> None:
         with pytest.raises(PlantError):
             build_plant("solar", 50, **more)  # type: ignore[arg-type]
     with pytest.raises(PlantError):
-        build_plant("steam", 10, fuel="wood")  # type: ignore[arg-type]
+        build_plant("steam", 10, fuel="spoilage")  # type: ignore[arg-type]
     with pytest.raises(PlantError):
         build_plant("steam", 10, belt="turbo-transport-belt")  # type: ignore[arg-type]
 
@@ -202,6 +217,18 @@ def test_plant_gives_the_planned_power_in_factorio(kind: str, sizes: tuple[float
     from bp_studio.power_test import measure_plants
 
     report = measure_plants([build_plant(kind, mw) for mw in sizes])  # type: ignore[arg-type]
+    assert report["ok"], report["error"]
+    for r in report["results"]:
+        assert r["passed"], r
+
+
+@pytest.mark.game
+@pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
+def test_every_strength_of_fuel_burns_in_factorio() -> None:
+    """Weak fuel needs two burner inserters at each boiler; the best one lies on the belt for hours."""
+    from bp_studio.power_test import measure_plants
+
+    report = measure_plants([build_plant("steam", 54, "carbon", belt="fast-transport-belt"), build_plant("steam", 27, "wood"), build_plant("steam", 100, "nuclear-fuel")])
     assert report["ok"], report["error"]
     for r in report["results"]:
         assert r["passed"], r

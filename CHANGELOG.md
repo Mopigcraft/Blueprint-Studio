@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.5.5]
+**Power plants**
+- New: full belts of solid fuel from light oil. Choose the colour and the number of belts.
+- Steam plants burn wood, coal, carbon, seeds, solid fuel, rocket fuel or nuclear fuel.
+- One click gives the longest row of boilers your belt and fuel can feed.
+- Lightning on Fulgora is now a calculator: how many accumulators and rods or collectors your load needs, with the luck of the storms counted in, and one piece to paste many times.
+- Nuclear, fusion and heating plants get enough exchangers, turbines and generators for all the power of their reactors, and show one step down and up.
+- A sign shows that a big plant is still being drawn.
+
+**Mall**
+- New ready list: Space, with 21 products for rockets and platforms.
+
+**AI assistants**
+- New download: an extension that Claude Desktop installs with a double click. No Python needed.
+
+**Page**
+- Lists of belts, fuels, planets and modules show pictures.
+- Two new tips: where solar power pays, and why fusion reactors stand like bricks.
+- The mode "First base" is gone.
+
 ## [1.5.4]
 More power plants, crushers for space platforms, and solid fuel straight from oil.
 

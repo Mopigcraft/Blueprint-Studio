@@ -83,6 +83,42 @@ def test_the_page_and_the_assistants_get_it_beside_the_plant() -> None:
     assert told["fuel_factory"]["stock"] > 0 and told["fuel_factory"]["blueprint"].startswith("0")
 
 
+@pytest.mark.parametrize("beacon", ["none", "speed-module-3"])
+def test_full_belts_share_one_pipe_of_light_oil(beacon: str) -> None:
+    """With beacons the pipe between the copies was missing: two of three belts stayed empty in the game (44.8 of 135/s)."""
+    f = ff.full_belts("express-transport-belt", 3, beacon=beacon)
+    assert f.wanted == 135 and [p["per_sec"] for p in f.ports if p["way"] == "out"] == [45] * 3
+    pipes = {(e.x, e.y): e for e in f.variant.entities if e.name in ("pipe", "pipe-to-ground")}
+    port = next(p for p in f.ports if p["way"] == "in")
+    seen, row = {(port["x"], port["y"])}, [(port["x"], port["y"])]
+    while row:
+        x, y = row.pop()
+        near = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+        if pipes[x, y].name == "pipe-to-ground":  # and the other end of the tunnel
+            near += [(x + d, y) for d in range(-11, 12) if (x + d, y) in pipes and pipes[x + d, y].name == "pipe-to-ground"]
+        for n in near:
+            if n in pipes and n not in seen:
+                seen.add(n)
+                row.append(n)
+    assert seen == set(pipes)
+
+
+def test_full_belts_on_the_page_and_for_the_assistants() -> None:
+    client = TestClient(app)
+    got = client.post("/api/power/build", json={"kind": "fuel", "belt": "turbo-transport-belt", "belts": 2, "module": "none", "beacon": "none"}).json()
+    assert got["kind"] == "fuel" and got["wanted"] == 120 and got["supplies"] == [{"name": "light-oil", "per_sec": 1200.0}]
+    assert client.post("/api/power/build", json={"kind": "fuel", "belts": 99}).status_code == 400
+    told = Studio.design_power_plant(Studio, {"kind": "fuel", "belt": "fast-transport-belt", "full_belts": 2}, threading.Event())  # type: ignore[arg-type]
+    assert told["wanted"] == 60 and told["blueprint"].startswith("0")
+
+
+@in_game
+def test_full_belts_in_factorio() -> None:
+    r = measure_fuel(ff.full_belts("express-transport-belt", 3, "speed-module-3", "speed-module-3"))
+    assert r["ok"], r["error"]
+    assert r["passed"], r["failed"]
+
+
 @in_game
 @pytest.mark.parametrize("mw, own_power, module, beacon", [(100, True, "none", "none"), (100, False, "productivity-module-3", "speed-module-3"), (5, True, "none", "none")])
 def test_the_factory_and_its_stock_in_factorio(mw: float, own_power: bool, module: str, beacon: str) -> None:

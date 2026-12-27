@@ -33,6 +33,6 @@ def test_the_clock_says_how_much_is_left(tmp_path: Path, monkeypatch: pytest.Mon
 
 def test_every_test_in_the_game_writes_its_tick() -> None:
     src = Path(game_clock.__file__).parent
-    for name in ("oracle", "rival_measure", "power_test", "base_test"):
+    for name in ("oracle", "rival_measure", "power_test"):
         text = (src / f"{name}.py").read_text(encoding="utf-8")
         assert "game_clock.LUA" in text and "run_game(cmd, sandbox," in text, name

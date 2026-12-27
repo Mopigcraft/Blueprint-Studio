@@ -206,7 +206,7 @@ def api_read_game_save(req: GameSaveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": exc.code, "text": str(exc)}) from exc
 
 
-PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "base.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
+PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "start.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
 
 
 @app.get("/static/{name}")
@@ -369,7 +369,7 @@ def api_supply_preview(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/api/game-clock/{name}")
-def api_game_clock(name: Literal["line", "mall", "power", "base", "own"]) -> dict[str, Any]:
+def api_game_clock(name: Literal["line", "mall", "power", "own"]) -> dict[str, Any]:
     """How far the test in Factorio that this mode of the page waits for has come."""
     return game_clock.status(name)
 
@@ -579,15 +579,30 @@ def _plant(payload: dict[str, Any]) -> Any:
 def api_power_build(payload: dict[str, Any]) -> dict[str, Any]:
     from bp_studio.power_plants import blueprint_of
 
+    if payload.get("kind") == "fuel":
+        return _fuel_answer(_full_belts(payload))
     p = _plant(payload)
     out = {**p.summary(), "supplies": [{"name": n, "per_sec": a} for n, a in p.supplies().items()], "blueprint": blueprint_of(p), "view": _plant_view(p)}
     if payload.get("factory") is not None:  # {} asks for one with the defaults
-        from bp_studio import fuel_factory
-
-        f = _fuel_factory(payload)
-        out["factory"] = {**f.summary(), "supplies": [{"name": q["name"], "per_sec": q["per_sec"]} for q in f.ports if q["way"] == "in"],
-                          "blueprint": fuel_factory.blueprint_of(f), "view": _plant_view(f)}
+        out["factory"] = _fuel_answer(_fuel_factory(payload))
     return out
+
+
+def _fuel_answer(f: Any) -> dict[str, Any]:
+    from bp_studio.fuel_factory import blueprint_of
+
+    return {**f.summary(), "supplies": [{"name": q["name"], "per_sec": q["per_sec"]} for q in f.ports if q["way"] == "in"],
+            "blueprint": blueprint_of(f), "view": _plant_view(f)}
+
+
+def _full_belts(payload: dict[str, Any]) -> Any:
+    """Whole belts of solid fuel, without a plant."""
+    from bp_studio.fuel_factory import FullBeltsRequest
+
+    try:
+        return FullBeltsRequest.model_validate(payload).build()
+    except ValueError as exc:  # PlantError too
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _plant_view(p: Any) -> dict[str, Any]:
@@ -625,8 +640,8 @@ def api_power_verify(payload: dict[str, Any]) -> dict[str, Any]:
     global _POWER_CHECK
     from bp_studio.power_test import measure_plants
 
-    p = _plant(payload)
-    factory = _fuel_factory(payload) if payload.get("factory") is not None else None  # then this is what is measured
+    p = _plant(payload) if payload.get("kind") != "fuel" else None
+    factory = _full_belts(payload) if p is None else _fuel_factory(payload) if payload.get("factory") is not None else None  # then this is what is measured
     if not oracle_available():
         return {"ok": False, "error": "Factorio.exe not found on this machine."}
     with _POWER_LOCK:
@@ -648,66 +663,6 @@ def api_power_verify(payload: dict[str, Any]) -> dict[str, Any]:
 def api_power_verify_stop() -> dict[str, Any]:
     with _POWER_LOCK:
         _POWER_CHECK["stop"] = True
-    return {"ok": True}
-
-
-# ---------------------------------------------------------------- the first base
-
-
-def _base(payload: dict[str, Any]) -> list[Any]:
-    from bp_studio.start_base import BaseRequest
-
-    try:
-        return BaseRequest.model_validate(payload).build()
-    except ValueError as exc:  # BaseError and PlantError too
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/base/build")
-def api_base_build(payload: dict[str, Any]) -> dict[str, Any]:
-    from bp_studio.start_base import blueprint_of, book_of
-
-    blocks, pieces = _base(payload), []
-    keys = {b.name: b.key for b in blocks}
-    for b in blocks:
-        view = _serialize_variant(b.variant, b.config)
-        ends = {(q["x"], q["y"]): q["way"] for q in b.ports}
-        for e in view["entities"]:
-            if e["icon_name"]:
-                e["port"] = ends.get((e["x"], e["y"]))
-                if not e["flow_per_sec"]:
-                    e["text"] = None
-        pieces.append({**b.summary(), "to": keys.get(b.notes.get("to", "")), "view": view})
-    whole = blueprint_of(blocks[0]) if len(blocks) == 1 else book_of(blocks, "Starter kit")
-    return {"kind": payload.get("kind", "kit"), "pieces": pieces, "blueprint": whole}
-
-
-_BASE_CHECK: dict[str, bool] = {"stop": False}
-
-
-@app.post("/api/base/verify")
-def api_base_verify(payload: dict[str, Any]) -> dict[str, Any]:
-    """In the real game: a piece alone, a kit whole and on its own power."""
-    global _BASE_CHECK
-    from bp_studio.base_test import measure_kind
-
-    blocks = _base(payload)
-    if not oracle_available():
-        return {"ok": False, "error": "Factorio.exe not found on this machine."}
-    with _POWER_LOCK:
-        _BASE_CHECK["stop"] = True  # only one test at a time
-        check = _BASE_CHECK = {"stop": False}
-    with watch("base"):
-        report = measure_kind(payload.get("kind", "kit"), blocks, stop=lambda: check["stop"])
-    if not report["ok"]:
-        return {"ok": False, "error": report["error"]}
-    return {"ok": True, "elapsed_sec": report["elapsed_sec"], **report["results"][0]}
-
-
-@app.post("/api/base/verify/stop")
-def api_base_verify_stop() -> dict[str, Any]:
-    with _POWER_LOCK:
-        _BASE_CHECK["stop"] = True
     return {"ok": True}
 
 

@@ -270,11 +270,13 @@ function skinSelect(sel, icon) {
     return a;
   };
   let show = () => {};
+  const picture = n => { const at = icon(n); return at ? makeIcon(at) : Object.assign(document.createElement("i"), {className: "ico-sm"}); };  // no picture: its place stays empty
   for (const o of sel.options) {
-    const b = document.createElement("button");
+    if (o.hidden) continue;
+    const b = document.createElement("button"); b.disabled = o.disabled;
     b.type = "button"; b.dataset.value = o.value; b.setAttribute("role", "option");
     const name = document.createElement("span"); name.textContent = o.textContent;
-    b.append(makeIcon(icon(o.value)), name);
+    b.append(picture(o.value), name);
     b.onclick = () => {
       show(false); btn.focus();
       if (sel.value === o.value) return;
@@ -286,7 +288,7 @@ function skinSelect(sel, icon) {
   sel.pickFace = () => {
     const o = sel.selectedOptions[0];
     const name = document.createElement("span"); name.className = "pick-name"; name.textContent = o ? o.textContent : "";
-    btn.replaceChildren(makeIcon(icon(sel.value)), name, arrow());
+    btn.replaceChildren(...(icon(sel.value) ? [makeIcon(icon(sel.value))] : []), name, arrow());
     for (const b of menu.children) b.setAttribute("aria-checked", String(b.dataset.value === sel.value));
   };
   skin.replaceChildren(btn, menu);

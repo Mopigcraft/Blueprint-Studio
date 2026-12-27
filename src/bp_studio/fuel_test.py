@@ -27,7 +27,7 @@ WARM, RUN = 5 * 3600, 5 * 3600  # ticks
 
 _CONTROL = """
 local f = require("fuel_data")
-local s = {failed = {}, ents = {}, supply = {}, debt = 0, taken = 0, chests = {}, wrong = 0}
+local s = {failed = {}, ents = {}, supply = {}, outs = {}, debt = 0, taken = 0, chests = {}, wrong = 0}
 
 script.on_init(function()
   local force = game.forces.player
@@ -71,7 +71,7 @@ script.on_init(function()
       local ip = surf.create_entity{name = "infinity-pipe", position = {x + port.dx, y + port.dy}, force = force}
       ip.set_infinity_pipe_filter{name = port.name, percentage = 1, mode = "at-least"}
       s.supply[port.name] = ip
-    else s.out = surf.find_entities_filtered{position = {x, y}, type = "transport-belt"}[1] end
+    else s.outs[#s.outs + 1] = surf.find_entities_filtered{position = {x, y}, type = "transport-belt"}[1] end
   end
   if not f.own then
     local out = surf.create_entity{name = "substation", position = {ox - 6, oy + 3}, force = force}
@@ -88,9 +88,9 @@ local function held()
 end
 
 local function take()
-  s.debt = math.min(s.debt + f.wanted / 60, 4)
-  for lane = 1, 2 do
-    local line = s.out.get_transport_line(lane)
+  s.debt = math.min(s.debt + f.wanted / 60, 4 * #s.outs)
+  for i = 0, 2 * #s.outs - 1 do
+    local line = s.outs[math.floor(i / 2) + 1].get_transport_line(i %% 2 + 1)
     for _, item in pairs(line.get_contents()) do
       if item.name ~= "solid-fuel" then s.wrong = s.wrong + item.count end
       local n = math.min(item.count, math.floor(s.debt))
@@ -190,12 +190,3 @@ def measure_fuel(f: FuelFactory, stock: bool = True, timeout_sec: float = 900.0,
                 "stock": r["held"], "stock_minutes": round(r["lasted"] / 60, 1) if stock else None, "statuses": r["statuses"] or {}, "left": r["left"], "oil": OIL, "error": None}
     finally:
         remove_dir(sandbox)
-
-
-def measure_block(b: Any, stop: Callable[[], bool] | None = None) -> dict[str, Any]:
-    """A block of the first base that makes solid fuel from crude oil, in the shape of `base_test.measure_bases`."""
-    r = measure_fuel(b.notes["plant"], stop=stop)
-    if not r["ok"]:
-        return {"ok": False, "elapsed_sec": r["elapsed_sec"], "results": [], "error": r["error"]}
-    result = {"name": b.name, "rates": [{"name": FUEL, "planned": r["planned"], "real": r["real"]}], "failed": r["failed"], "statuses": r["statuses"], "passed": r["passed"]}
-    return {"ok": True, "elapsed_sec": r["elapsed_sec"], "results": [result], "error": None}

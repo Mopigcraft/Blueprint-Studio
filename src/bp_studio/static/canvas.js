@@ -50,6 +50,8 @@ function iconBox(rx, ry, rw, rh, pad) {
   const side = Math.max(6, Math.min(rw, rh) - pad * 2);
   return [rx + (rw - side) / 2, ry + (rh - side) / 2, side, side];
 }
+// A machine that lies on its side has a picture that lies too: a quarter of a turn, as the machine itself was turned
+const iconTurn = e => e.width !== e.height && machineMarks(e).length && e.direction % 8 === 4 ? e.direction * Math.PI / 8 : 0;
 // ---- end of heat and long machines ----
 
 // 60 FPS GPU-Accelerated HTML5 Canvas Blueprint Renderer (Frustum Culling + LOD + Icon Cache + O(1) Hover)
@@ -896,7 +898,12 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
         const iconId = e.role === "signpost" ? (e.icon_name || e.name) : e.name;
         const img = getCachedIcon(iconId);
         const pad = e.role === "signpost" ? 2 : 4;
-        if (img) ctx.drawImage(img, ...iconBox(rx, ry, rw, rh, pad));
+        const turn = iconTurn(e);
+        if (img && turn) {
+          ctx.save(); ctx.translate(cx, cy); ctx.rotate(turn);
+          ctx.drawImage(img, ...iconBox(-rw / 2, -rh / 2, rw, rh, pad));
+          ctx.restore();
+        } else if (img) ctx.drawImage(img, ...iconBox(rx, ry, rw, rh, pad));
         if (pxPerTile > FAR_PX) drawMarks(ctx, e, cx, cy);  // from far away they would only be noise
         if (e.role === "primary" && e.recipe) {
           const rImg = getCachedIcon(e.recipe);
@@ -912,7 +919,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     }
   }
   drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy);
-  if ((v.variant_id === "own" || /^(power|base)-/.test(v.variant_id)) && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
+  if ((v.variant_id === "own" || /^power-/.test(v.variant_id)) && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
 
   // 5. Power wire overlay
   if (el("ovPower").checked) {

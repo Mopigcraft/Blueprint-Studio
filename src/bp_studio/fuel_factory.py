@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 import math
 from typing import Any, Literal, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from bp_studio.catalog import BELTS, MACHINES
 from bp_studio.models import BlueprintVariant, StudioConfig
@@ -307,6 +307,42 @@ class FuelRequest(BaseModel):
 
     def build(self, mw: float, belt: str, row: int = 0) -> FuelFactory:
         return for_plant(mw, belt, row, **self.model_dump())
+
+
+MOST_BELTS = 8
+
+
+class FullBeltsRequest(BaseModel):
+    """Whole belts of solid fuel, without a power plant."""
+
+    belt: Literal["transport-belt", "fast-transport-belt", "express-transport-belt", "turbo-transport-belt"] = "transport-belt"
+    belts: int = Field(default=1, ge=1, le=MOST_BELTS)
+    module: Module = "none"
+    beacon: BeaconModule = "none"
+
+    def build(self) -> FuelFactory:
+        return full_belts(self.belt, self.belts, self.module, self.beacon)
+
+
+def full_belts(belt: str, belts: int = 1, module: str = "none", beacon: str = "none") -> FuelFactory:
+    """`belts` full belts of solid fuel: the same factory again and again, one above another, with one pipe of light oil for all."""
+    rate = BELTS[belt].items_per_sec
+    p = _plan(rate, belt, module, beacon, 0, False)
+    one = fuel_factory(rate, belt, module, beacon, 0, False)
+    high = one.variant.tile_height
+    g, pipe = _Ground(), next(q for q in one.ports if q["way"] == "in")
+    for k in range(belts):
+        for e in one.variant.entities:
+            g._take(e.model_copy(update={"y": e.y + k * high, "icon_name": None, "icon_type": None, "flow_per_sec": 0.0} if e.name == "pipe" else {"y": e.y + k * high}))
+        g.ports += [{**q, "y": q["y"] + k * high} for q in one.ports if q["way"] == "out"]
+    trunk = -1  # left of everything, also of the beacons, which reach over the pipes of their own factory
+    for k in range(belts):
+        g.pipe([(x, pipe["y"] + k * high) for x in range(trunk, pipe["x"])], OIL)
+    g.pipe([(trunk, y) for y in range(pipe["y"], pipe["y"] + (belts - 1) * high + 1)], OIL)
+    g.port("in", OIL, "fluid", trunk, pipe["y"], W, pipe["per_sec"] * belts)
+    g.join_poles()
+    whole = _Plan(p.rows * belts, p.made * belts, p.uses_mw * belts, 0, 0, 0, False)
+    return _finished(g, rate * belts, whole, 0, 1)
 
 
 def blueprint_of(f: FuelFactory) -> str:

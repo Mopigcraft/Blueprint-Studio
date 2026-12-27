@@ -13,12 +13,11 @@ Blueprint Studio designs compact blueprints for **Factorio 2.1 with Space Age** 
 | Uranium: centrifuges, and Kovarex that feeds itself | Aquilo: heated layouts for six products, the last step only; the rest would freeze there | Cargo for rockets, silos in your own blueprint |
 | Rocket silo, from ready ingredients or from plates | Big rocket factories without beacons: the size varies a lot | |
 | Malls | | |
-| The first base: mines, laboratories, a starter kit | | |
 | Power plants: steam, solar, nuclear, fusion | | |
 | Oil refineries with all three products | | |
 | The simulator, and the whole program in the browser | | |
 
-The way so far and ahead: **1.0** lines and malls, **1.1** the whole program in the browser, **1.3** your own blueprints, **1.4** what a new player needs first (furnaces, uranium, the rocket silo) and power plants, **1.5** the first base, solar fields for four planets, heated layouts for Aquilo, **2.0** an AI (Claude) plays the game to the end with these tools. 2.0 is a goal, with no date.
+The way so far and ahead: **1.0** lines and malls, **1.1** the whole program in the browser, **1.3** your own blueprints, **1.4** what a new player needs first (furnaces, uranium, the rocket silo) and power plants, **1.5** solar fields for four planets, heated layouts for Aquilo, **2.0** an AI (Claude) plays the game to the end with these tools. 2.0 is a goal, with no date.
 
 It also **improves blueprints you already have**: paste one, see what it makes and what holds it back, then get the same rate on fewer tiles or more production in the same place. And it builds **malls**: rows of machines that keep chests of buildings full, from one list of products.
 
@@ -66,7 +65,6 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 - **Your own blueprint**: reads more than half of the blueprints people share (2029 of 3367 tried), with roboports, chests, circuits, furnaces, recyclers, labs and several products. In a newly drawn sample its count was within 5% of the game for 35 of 51, so check the result in your game.
 - **Gleba**: 21 recipes with things that spoil, among them bioflux and carbon fiber, and agricultural science that breeds its own eggs. Spoilage leaves on its own belt, and the factory comes back to its rate after a standstill.
 - **Power plants**: say how many megawatts you need and get a whole steam, solar, nuclear or fusion plant, nuclear and fusion as one block up to 20 GW. Every kind was measured in Factorio under full load. Solar fields fit Nauvis, Vulcanus, Gleba or Fulgora, also as square blocks with 1, 4 or 9 roboports.
-- **First base**: a mine, laboratories, or a starter kit with power, furnaces and red science, from the rate you ask for; no splitters or undergrounds.
 - **Aquilo**: rows with heat pipes for cryogenic science, fluoroketone, lithium, lithium plates and rocket fuel, tested on the planet itself.
 - **Oil and molten metal**: refineries with all three products, and foundries fed from pipes or from ore melted with calcite, on any planet.
 - **Lamps and roboports**: added to a finished layout when you switch them on; a layout with roboports is measured again.
@@ -74,7 +72,7 @@ Every one was run in Factorio; plan, measured rate and the blueprint to paste ar
 - **Malls**: blocks that work on their own, one machine per product, chests with a slot limit, a bus of plates, and a time until every chest is full, measured in the game.
 - **Saved layouts** with notes, settings and the log of the search, kept on your computer.
 - **Tests**: a fixed set of tasks (`benchmarks/suite/tasks.json`), each measured in the game with every version: area against the floor (the machines alone), rate measured against the plan, power. Run it with `python -m bp_studio.suite run`.
-- **For AI agents**: an MCP server lets Claude and others plan, design, check and improve blueprints on your computer; set it up as [docs/mcp.md](docs/mcp.md) says (needs the code, see below).
+- **For AI agents**: an MCP server lets Claude and others plan, design, check and improve blueprints on your computer; on Windows download the `.mcpb` extension from [Releases](https://github.com/Mopigcraft/Blueprint-Studio/releases) and double-click it (Claude Desktop), or see [docs/mcp.md](docs/mcp.md).
 - **Links and reports**: copy a link to your settings, report a problem with one button, or take a product from a FactorioLab list.
 - **Example blueprints**: measured in the game, ready to paste: [examples/](examples/README.md) (also as one blueprint book).
 
@@ -120,7 +118,7 @@ bp-studio --host 127.0.0.1 --port 8765
 | `rust_sim/`, `src/bp_studio/simulator.py`, `judge.py` | the simulator of the game, and when it decides |
 | `src/bp_studio/patterns.py`, `rows.py`, `sandwich.py`, `chains.py`, `towers.py` | shapes people build |
 | `src/bp_studio/smelting.py`, `loops.py`, `liquefaction.py`, `silo.py` | furnace rows, Kovarex, coal liquefaction, rocket silos |
-| `src/bp_studio/power_plants.py`, `start_base.py`, `egg_farm.py`, `aquilo.py` | power plants, the first base, agricultural science, heated rows |
+| `src/bp_studio/power_plants.py`, `egg_farm.py`, `aquilo.py` | power plants, agricultural science, heated rows |
 | `src/bp_studio/flow.py` | the flow check, lane by lane |
 | `src/bp_studio/oracle.py`, `rival_measure.py` | runs and measures layouts in Factorio |
 | `src/bp_studio/mall.py`, `mall_blocks.py` | malls |

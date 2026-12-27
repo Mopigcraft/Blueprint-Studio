@@ -35,7 +35,11 @@ function ownOpen() {
 
 function ownFace() {
   // here and not once at the start: the names of the game come a moment after the page
-  for (const id of ["owBelt", "owArm", "owMachine"]) for (const o of el(id).options) if (o.value) o.textContent = owName(o.value);
+  for (const id of ["owBelt", "owArm", "owMachine"]) {
+    for (const o of el(id).options) o.textContent = o.value ? owName(o.value) : t(o.dataset.i18n);
+    const words = [...el(id).options].map(o => o.textContent).join("|");
+    if (el(id).dataset.words !== words) { el(id).dataset.words = words; skinSelect(el(id), n => n); }  // a picture at every name
+  }
   for (const b of document.querySelectorAll("#owGoal .om-btn")) {
     const on = b.dataset.goal === OWN.gear.goal;
     b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));

@@ -1,5 +1,6 @@
 """The helper (1.0.0): Blueprint Studio packed as one program for Windows. It starts the app on this computer, opens the
-page in the browser and stays in a small window; closing the window stops it. Built by tools/build_helper.py."""
+page in the browser and stays in a small window; closing the window stops it. `BlueprintStudio.exe mcp` is the server for AI
+assistants instead (docs/mcp.md). Built by tools/build_helper.py."""
 
 from __future__ import annotations
 
@@ -33,6 +34,12 @@ def _busy() -> bool:
 
 def main() -> None:
     multiprocessing.freeze_support()  # the search runs parts in other processes of this same program
+    if sys.argv[1:2] == ["mcp"]:  # nothing may be printed: the assistant reads this output
+        from bp_studio.mcp_server import main as assistant
+
+        del sys.argv[1]
+        assistant()
+        return
     from bp_studio import __version__
 
     print(f"Blueprint Studio {__version__}\n")

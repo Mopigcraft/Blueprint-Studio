@@ -10,6 +10,7 @@ The engine: rustup target add wasm32-unknown-unknown, then in rust_vlsi:
                -C link-arg=--export=run_part -C link-arg=--export=merge" cargo build --release --target wasm32-unknown-unknown
 
 Writes out_dir (default: site/):
+- guide/, sitemap.xml, llms.txt: plain pages for search engines and assistants (site_words.py);
 - index.html and static/: the same page as the desktop app serves;
 - sw.js: makes the page isolated (needed for memory shared between threads) and serves the icons;
 - web/: bridge.js, py-worker.js, engine-worker.js, engine.wasm, simulator.wasm, bundle.zip (the program, its libraries, the game's names)
@@ -40,6 +41,8 @@ PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"
 PY_VERSION = (3, 14)  # of that Pyodide
 HIGHS = "https://cdn.jsdelivr.net/npm/highs@1.16.1/build/"
 sys.path.insert(0, str(ROOT / "src"))
+
+from site_words import add_words, head  # noqa: E402
 
 
 def python_for_bytecode() -> list[str] | None:
@@ -164,7 +167,8 @@ def build(out: Path) -> Path:
     page = page.replace("<!-- No app: the page says so", boot + "\n<!-- No app: the page says so", 1)
     page = page.replace('href="/static/', 'href="static/').replace("__V__", __version__)
     page = page.replace("__PREFS__", json.dumps({"file": "", "values": {}}))
-    (out / "index.html").write_text(page, encoding="utf-8")
+    (out / "index.html").write_text(head(page), encoding="utf-8")
+    add_words(out)
     (out / ".nojekyll").write_text("", encoding="utf-8")  # files are served as they are
     return out
 

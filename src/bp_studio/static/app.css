@@ -651,9 +651,7 @@
   body.mode-mall .ask, body.mode-mall .rate-min, body.mode-mall .seg, body.mode-mall #btnStart, body.mode-mall #btnStop,
   body.mode-mall .stage, body.mode-mall .rail, body.mode-mall .foot { display: none !important; }
   /* ---- Power plants: like the own blueprint, with a choice of kinds ---- */
-  #powerView p, #baseView p { margin: 0; }
-  #bsPieces { display: grid; gap: var(--s1); margin: 0; padding: 0; list-style: none; }
-  .bs-piece { width: 100%; text-align: left; }
+  #powerView p { margin: 0; }
   .pw-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
   .pw-kind { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: var(--s1) var(--s3); text-align: left; font-size: var(--fs-s); color: var(--text); background: var(--raised); border: 1px solid var(--line-strong); box-shadow: var(--lift); border-radius: var(--r-s); transition: border-color var(--quick), background var(--calm), transform var(--quick); }
   .pw-kind:hover:not(:disabled) { background: var(--accent-soft); color: var(--head); border-color: var(--accent); }
@@ -753,7 +751,9 @@
   :is(.own .ml-side, .ow-result) > * { flex: none; }
   .ow-fold, .ow-switch { transition: opacity var(--calm), max-height var(--calm) var(--soft), visibility var(--calm); max-height: 80px; overflow: hidden; }
   .ow-fold.folded, .ow-switch.folded { opacity: 0; max-height: 0; visibility: hidden; margin-top: -16px; }
+  #powerView .ow-fold.folded { min-height: 0; }
   .ow-fold.ow-tall { max-height: 640px; }
+  .ow-fold:has(.menu.open) { overflow: visible; }  /* an open list reaches out of its field */
   .ow-fold.ow-tall.folded { max-height: 0; }
   .ow-more, .ow-ask, .ow-ways-in { grid-template-columns: minmax(0, 1fr); }
   .ow-more, .ow-ask { display: grid; gap: var(--s2); }
@@ -763,13 +763,16 @@
   #owChangesBox { display: grid; gap: var(--s2); }
   .ow-ways summary { cursor: pointer; font-size: var(--fs-s); min-height: var(--ctl-s); }
   .ow-ways-in { display: grid; gap: var(--s2); animation: ow-in var(--calm) var(--soft) both; }
-  .pw-sun-tip table { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
-  .pw-sun-tip :is(th, td) { padding: 3px var(--s1); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; }
-  .pw-sun-tip :is(th:first-child) { text-align: left; }
-  .pw-sun-tip tbody tr { transition: background var(--calm); }
-  .pw-sun-tip tbody tr.on { background: var(--raised); }
-  .pw-sun-tip tbody tr.on :is(th, td) { font-weight: 600; }
-  .pw-sun-tip p { margin: 0; font-size: var(--fs-s); }
+  .tip-table { margin-bottom: var(--s3); width: 100%; max-width: 460px; border-collapse: collapse; font-size: var(--fs-s); }
+  .tip-table :is(th, td) { padding: var(--s1) var(--s2); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line-strong); }
+  .tip-table :is(th:first-child) { text-align: left; }
+  /* A new plant is on its way: only when it takes longer than a blink */
+  #powerView .ow-right { position: relative; }
+  .pw-wait { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3); color: var(--text); background: color-mix(in srgb, var(--edge) 62%, transparent); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--calm), visibility var(--calm); }
+  .pw-wait.on { opacity: 1; visibility: visible; transition-delay: .35s; }
+  .pw-wait i { width: 34px; height: 34px; border: 3px solid var(--line-strong); border-top-color: var(--accent); border-radius: 50%; animation: pw-turn 1s linear infinite; }
+  @keyframes pw-turn { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .pw-wait i { animation-duration: 4s; } }
   .ow-ways li { border-radius: var(--r-s); padding: 2px var(--s1); transition: background var(--calm); }
   .ow-ways li:hover, .ow-ways li:focus-within { background: var(--raised); }
   .ow-ways select { flex: 1 1 0; min-width: 0; min-height: 32px; }
@@ -805,7 +808,7 @@
   @media (max-width: 760px) { .own-body { grid-template-columns: 1fr; overflow: auto; }
     /* A finished drawing stands on top: under the long panel nobody finds it */
     .ow-right { min-height: 46dvh; } .ow-right:has(.ow-empty:not(.hidden)) { min-height: 130px; }
-    :is(#powerView, #baseView) .ow-right, #ownView .ow-right:has(.ow-empty.hidden) { order: -1; }
+    #powerView .ow-right, #ownView .ow-right:has(.ow-empty.hidden) { order: -1; }
     .ow-right { transition: min-height var(--calm) var(--soft); } html.calm .ow-right { transition: none; } }
   /* Lists of buildings with their pictures: the real <select> stays for the value, out of sight */
   select.skinned { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
