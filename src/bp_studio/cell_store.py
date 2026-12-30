@@ -19,7 +19,7 @@ from bp_studio.simulator import SIM_BIN
 from bp_studio.vlsi_bridge import RUST_BIN
 from bp_studio.paths import HOME
 
-VERSION = 7  # raise it when the cells should be forgotten for a reason the engine code does not show
+VERSION = 11  # raise it when the cells should be forgotten for a reason the engine code does not show
 MAX_LAYOUTS = 4
 STORE = Path(os.environ.get("BP_STUDIO_CELLS") or HOME / "cache" / "cells")  # a measurement gives each run its own, empty folder
 
@@ -99,10 +99,14 @@ class CellStore:
         # Neither the goal of the whole search nor the number of threads changes what a cell looks like
         key = cfg.model_dump(mode="json", exclude={"cpu_workers": True, "time_limit_sec": True, "beacon_strategy": True, "tile_mode": True, "machines": {"furnace"}})
         key["target_items_per_sec"] = round(cfg.target_items_per_sec, 5)
+        if not key["stacked"]:
+            del key["stacked"]
         if not key["speed_recipes"]:
             del key["speed_recipes"]  # cells kept by older versions stay valid
         else:
             key["speed_recipes"] = sorted(key["speed_recipes"])
+        if not key.get("more_products"):
+            key.pop("more_products", None)
         if key["headroom"] == 1.0:
             del key["headroom"]
         text = json.dumps([engine_tag(), beacons.value, key, tag], sort_keys=True)

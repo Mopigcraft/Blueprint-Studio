@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import functools
 import math
+from collections.abc import Iterable
 
 from bp_studio.models import MachinePreferences, ModulePreset, QualityTier, StudioConfig
 
@@ -325,6 +326,34 @@ def research_of(cfg: StudioConfig) -> Research:
     if cfg.inserter_tier != "bulk-inserter":
         return RESEARCH["early"]
     return RESEARCH["green" if cfg.belt_tier in ("transport-belt", "fast-transport-belt") else "blue"]
+
+
+def stack_in(cfg: StudioConfig, item: str) -> int:
+    """How many pieces of a thing lie on each other on its belt: one belt carries that many times more.
+
+    For what comes in from outside, and between the parts of a factory for the few things that would fill more than one belt
+    (`cfg.stacked`, see `heavy`). All else that is made inside lies singly."""
+    if item in cfg.stacked:
+        return stack_made(cfg)
+    return 1 + research_of(cfg).belt_stack if cfg.stacked_inputs and item not in cfg.loose else 1
+
+
+def stack_made(cfg: StudioConfig) -> int:
+    """How many pieces lie on each other where a stack inserter puts them on a belt; 1 without stack inserters or their research."""
+    return 1 + research_of(cfg).belt_stack if cfg.inserter_tier == "stack-inserter" else 1
+
+
+def stacks_in(cfg: StudioConfig, items: Iterable[str]) -> dict[str, int]:
+    """The things that come in lying in stacks, for the finished layout."""
+    return {i: stack_in(cfg, i) for i in items if stack_in(cfg, i) > 1}
+
+
+def with_loose(cfg: StudioConfig, items: Iterable[str], product: str = "") -> dict[str, list[str]]:
+    """For the settings of a part of a factory: these come from its other parts, `product` goes to them. Nothing without
+    stacks, so kept cells stay valid."""
+    items = set(items)
+    own = {"loose": sorted({*cfg.loose, *items})} if cfg.stacked_inputs else {}
+    return own | ({"stacked": sorted(set(cfg.stacked) & {*items, product})} if cfg.stacked else {})
 
 
 def inserter_speed(name: str, cfg: StudioConfig) -> float:

@@ -156,3 +156,24 @@ def test_belt_count_ignores_fluids() -> None:
     cfg = _cfg("plastic-bar", 24.0, "fast-transport-belt", ["coal", "petroleum-gas"])
     vs = _strip_layouts(cfg, cfg.beacon_strategy)
     assert vs and all(enough_belts(v, cfg, solve_production_dag(cfg)) for v in vs)
+
+
+def test_tower_rejects_rate_where_one_helper_is_too_slow() -> None:
+    """`towers.py` previously checked `_fewer(s, 1).item_out_per_sec_each < s.required_per_sec`, which is always False."""
+    from bp_studio.towers import tower_pieces
+
+    cfg = _cfg(
+        "utility-science-pack", 5.0, "express-transport-belt",
+        ["iron-plate", "steel-plate", "electronic-circuit", "lubricant", "battery", "processing-unit", "low-density-structure"],
+    )
+    assert tower_pieces(solve_production_dag(cfg).stages, cfg) == []
+
+
+def test_chain_checks_helper_capacity_and_sizes_arms_per_half() -> None:
+    """`chains.py` has one helper per half, so each helper must cover half the rate and its arms are sized for half."""
+    from bp_studio.chains import chain_pieces
+
+    ok_cfg = _cfg("chemical-science-pack", 0.75, "fast-transport-belt", ["advanced-circuit", "iron-plate", "steel-plate", "sulfur"])
+    assert chain_pieces(solve_production_dag(ok_cfg).stages, ok_cfg)
+    too_fast = _cfg("chemical-science-pack", 2.0, "express-transport-belt", ["advanced-circuit", "iron-plate", "steel-plate", "sulfur"])
+    assert chain_pieces(solve_production_dag(too_fast).stages, too_fast) == []

@@ -22,6 +22,8 @@ def strip_pieces(stage: StagePlan, cfg: StudioConfig, beacons: BeaconStrategy) -
     """Every way to build `stage` as a single row, smallest first."""
     if len(stage.recipe.results) != 1 or stage.machine_count * stage.machine.width > MAX_WIDTH:
         return []
+    if stage.item_out_per_sec_each > 0 and stage.required_per_sec > stage.out_belt_cap / 2 * 1.01:
+        return []  # one row drops onto one lane of the output belt only
     row = replace(stage, parallel_rows=1, machines_per_row=stage.machine_count, dual_lane_output=False)
     modes = ("none",) if beacons == BeaconStrategy.NONE else ("single_row", "sandwich")
     pieces: list[Piece] = []

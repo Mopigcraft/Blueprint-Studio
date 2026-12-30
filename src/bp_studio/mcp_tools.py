@@ -20,7 +20,7 @@ import time
 from typing import Any, get_args
 import uuid
 
-from bp_studio import chunking, fuel_factory, heat, heat_power, mall, mall_stations, own, own_job, own_more, platforms, power_plants, simulator, smelting, tech_filter
+from bp_studio import chunking, fuel_factory, heat, heat_power, mall, mall_stations, own, own_job, own_more, platforms, power_plants, scrap_order, ships, simulator, smelting, tech_filter, words
 from bp_studio.catalog import BELTS, INSERTERS, MACHINES, RECIPES, RESEARCH, loop_items, research_of
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.book import block_text, book_text
@@ -98,11 +98,13 @@ FACTORY_ARGS: dict[str, Any] = {
     "beacon_strategy": _s("string", "auto (default), none: no beacons, compact: a few close by, sandwich: rows of beacons on both sides.",
                           enum=[b.value for b in BeaconStrategy]),
     "allow_belt_weaving": _s("boolean", "Default true: underground belts of two speeds may share one row (saves space, needs both kinds)."),
+    "stacked_inputs": _s("boolean", "Default false. true: the belts that come in carry stacks (loaded by stack inserters), four times more on a belt, so large orders "
+                         "need fewer belts in. Only with inserter stack-inserter; with belts of single items the factory would get too little."),
     "allow_long_inserters": _s("boolean", "Default true: long-handed inserters may be used. Without them some compact shapes are not possible."),
     "iron_source": _s("string", "Where iron comes from, when not as `supply` says. molten: molten iron in a pipe, cast in foundries (any planet); "
                       "melt_ore: ore and calcite melted on site (any planet); lava: Vulcanus only; ores: smelted on site.", enum=_choices(SupplyChoices, "iron_source")),
     "copper_source": _s("string", "The same for copper.", enum=_choices(SupplyChoices, "copper_source")),
-    "add_roboports": _s("boolean", "Default false. true: roboports with power, joined into one network over the whole layout; it may grow by a strip of 4 tiles."),
+    "add_roboports": _s("boolean", "Default false. true: roboports with power, joined into one network over the whole layout; it may grow by a strip of 4 tiles. Only where a side of the layout has at least 40 tiles."),
     "add_lamps": _s("boolean", "Default false. true: small lamps on free tiles that have power."),
     "aquilo_heating": _s("string", "Heat pipes for Aquilo. auto (default): when the product can only be made there. yes: the factory will stand on Aquilo. "
                          "no: none. A heated line with several steps comes as a book, one heated page for every step, joined by the player.", enum=["auto", "yes", "no"]),
@@ -224,7 +226,7 @@ def _config(args: dict[str, Any], threads: int) -> tuple[StudioConfig, tech_filt
     asked = {field: args[name] for name, field in (
         ("modules", "module_preset"), ("belt", "belt_tier"), ("inserter", "inserter_tier"), ("pole", "pole_type"), ("quality", "quality"),
         ("beacon_strategy", "beacon_strategy"), ("allow_belt_weaving", "allow_belt_weaving"), ("allow_long_inserters", "allow_long_inserters"),
-        ("add_roboports", "add_roboports"), ("add_lamps", "add_lamps"),
+        ("stacked_inputs", "stacked_inputs"), ("add_roboports", "add_roboports"), ("add_lamps", "add_lamps"),
         ("aquilo_heating", "aquilo_heating"),
     ) if name in args}
     cfg = StudioConfig(target_recipe=args["recipe"], target_items_per_sec=args["rate_per_sec"], supply=supply,
@@ -333,6 +335,7 @@ class Job:
         self.max_entities: int | None = None
         self.own: own_job.OwnJob | None = None  # check and improve
         self.game: dict[str, Any] | None = None  # check: measured in Factorio
+        self.answer: dict[str, Any] = {}  # scrap: what design_status gives when it is done
 
 
 class Studio:
@@ -539,6 +542,70 @@ class Studio:
             out |= {"rate_source": "game", "measured_science_per_min": r["real"], "passed": r["passed"]}
         return out
 
+    def design_ship(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+        route = tuple(args.get("route") or ships.ROUTE)
+        try:
+            s = ships.build_ship(args.get("cargo_bays", 0), route)
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        return {
+            "route": list(route), "width": s.variant.tile_width, "height": s.variant.tile_height, "foundation": len(s.tiles),
+            "cargo_bays": s.cargo_bays, "free_slots_certain": s.free_slots, "materials": s.materials(), "rockets_with_starter_pack": s.rockets(),
+            "research": "physical projectile damage 5 and weapon shooting speed 5 (at least), efficiency module 2, bulk inserter, the planets of the route",
+            "create_over": "Create the platform over Nauvis and paste there. A ship built over another planet is destroyed before it makes ammunition.",
+            "cargo": f"The game reserves no slots: request cargo of at most {s.free_slots} stacks in total. The ship carries cargo only, it makes no science.",
+            "times": "First departure about 20-25 minutes after building; stops after that usually 4-12 minutes.",
+            "rate_source": "flights measured in Factorio 2.1.28 on 2026-12-28 with 0 and 8 cargo bays; 2, 4 and 6 bays have not flown",
+            "blueprint": ships.blueprint_of(s),
+        }
+
+    def design_scrap_order(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
+        try:
+            order = scrap_order.OrderRequest.model_validate({k: v for k, v in args.items() if k != "with_line"}).order()
+            try:
+                result = scrap_order.plan(order)
+            except scrap_order.TooMuch as exc:
+                most = scrap_order.most_per_min(order)
+                raise ToolError(f"{exc}. The most {scrap_order.MOST_LOOPS} scrap loops give: {most} a minute.") from exc
+        except ValueError as exc:  # ScrapError too
+            raise ToolError(str(exc)) from exc
+        out = scrap_order.summary(result)
+        for key in ("line", "whole", "joined", "join_problem", "robots", "roboports", "power_mw", "power_peak_mw"):  # known once the line is
+            out.pop(key, None)
+        out["notes"] = ("With the line, page 1 of the book is the whole factory in one blueprint: the scrap loop, the line and logistic robots "
+                        "between them. Pages 2 and 3 are the loop alone and the line alone, each with roboports of its own, for placing them apart. "
+                        "The player brings the logistic robots (research: Logistic system), scrap on a belt, heavy oil by pipe where listed and power "
+                        "from their own grid. Should joining fail (join_problem), only the two halves are in the book.")
+        if not args.get("with_line", True):
+            return out | {"loop_blueprint": scrap_order.ring_blueprint(result, args.get("lang", "en"))}
+        if not simulator.SIM_BIN.is_file():
+            raise ToolError("The simulator is not built (rust_sim: cargo build --release): ask with with_line false for the loop alone.")
+        job = Job("scrap")
+        req = SimRequest(config=result.order.config(cpu_workers=self.threads, add_lamps=False), max_time_sec=150, simulator_only=True,
+                         auto_verify_oracle=False, save_result=False)
+
+        def work() -> None:
+            job.sim = SESSION_MANAGER.get_sim(SESSION_MANAGER.start_simulation(req))
+            assert job.sim is not None
+            while job.sim.status in ("running", "verifying"):
+                if job.stopping:
+                    SESSION_MANAGER.stop_sim(job.sim.sim_id)
+                time.sleep(0.2)
+            if lines := list(job.sim.variants):
+                try:
+                    if scrap_order.can_check():  # the layouts are run in the game: one that misses the order is passed over
+                        scrap_order.make(result, lines, scrap_order.game_check(result, lambda: job.stopping))
+                    job.answer = {**scrap_order.summary(result, lines), "blueprint": scrap_order.book(result, lines, args.get("lang", "en"))}
+                except ValueError as exc:
+                    job.error = str(exc)
+            else:
+                job.error = job.sim.error or f"No line found for {order.product}."
+
+        job.work = work
+        self._add(job, queued=True)
+        return out | {"job_id": job.id, "state": job.state, "next": "Call design_status with this job_id and wait_sec (e.g. 30) until state is "
+                                                                     "'done': it then gives the blueprint book (the whole factory, lightning power)."}
+
     def design_power_plant(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
         kind = args["kind"]
         if kind == "fuel":
@@ -657,6 +724,8 @@ class Studio:
             out["jobs_ahead"] = len(ahead)
         elif job.kind == "design":
             out |= self._design_report(job, args.get("include_blueprint"), args.get("max_width"), args.get("max_height"))
+        elif job.kind == "scrap":
+            out |= {k: v for k, v in job.answer.items() if k != "blueprint" or args.get("include_blueprint") is not False}
         elif job.kind == "mall":
             out |= self._mall_report(job, args.get("include_blueprint"), args.get("max_width"), args.get("max_height"))
         else:
@@ -737,7 +806,7 @@ class Studio:
             "entities_total": len(whole["entities"]), "materials": materials, **({"modules": modules} if modules else {}),
             # a belt an agent has to feed: which item on which lane, '' for a lane that the mall fills itself or leaves empty
             "inputs": [{"x": int(k.split(",")[0]), "y": int(k.split(",")[1]), "north_lane": lanes[0], "south_lane": lanes[1]} for k, lanes in built["entries"].items()],
-            **({"fluid_inputs": [{"x": f["x"], "y": f["y"], "item": f["name"], **({"station_of": f["for"]} if "for" in f else {})}
+            **({"fluid_inputs": [{"x": f["x"], "y": f["y"], "item": f["name"], **({"station_of": f["for"]} if "for" in f else {}), **({"stations": f["stations"]} if "stations" in f else {})}
                                  for f in built["fluids"] if f.get("for") not in away or not here]} if built.get("fluids") else {}),
             **({"other_planets": away, "other_planets_note": "These can be made only on that planet. They are not in the blueprint of the whole mall: "
                 "each planet has its own entry in blocks (build_on) and its own page of the book."} if away and here else {}),
@@ -1053,7 +1122,7 @@ def _blocks(built: dict[str, Any]) -> list[dict[str, Any]]:
         # the machines are told by their place in the whole mall: the first one says how far its block was moved
         here = min(e["position"]["x"] - MACHINES[e["name"]].width / 2 for e in bp["entities"] if e["name"] in MACHINES)
         offset = round(min(m["x"] for m in about["machines"]) - here)
-        fluids = [{"x": f["x"] - offset, "y": f["y"], "item": f["name"], "station_of": f["for"]} for f in built.get("fluids", []) if f.get("for") in about["products"]]
+        fluids = [{"x": f["x"] - offset, "y": f["y"], "item": f["name"], "station_of": f["for"], **({"stations": f["stations"]} if "stations" in f else {})} for f in built.get("fluids", []) if f.get("for") in about["products"]]
         out.append({"index": k, "products": about["products"], **({"parts_made": about["heads"]} if about["heads"] else {}), "width": about["width"],
                     **({"station": True} if about.get("station") else {}),
                     # what only another planet allows is not a part of the whole, so it has no place in it
@@ -1135,10 +1204,29 @@ TOOLS = [
           "With verify_in_game the real Factorio runs it on a real platform for over an hour of game time (about two minutes).",
           _object({"science_per_min": _s("integer", "Space science packs a minute (default 45).", enum=sorted(platforms.SIZES)),
                    "verify_in_game": _BOOL("Default false: also measure it in the real Factorio.")}), True),
+    _tool("design_ship", "Design a cargo ship",
+          "A space platform that only carries cargo between two planets and feeds itself on the way: thruster, turrets, its own fuel and "
+          "ammunition, cargo bays. Straight routes only. The answer has the blueprint string, the materials, the slots certain for cargo, "
+          "the research it needs and what the player has to know before flying. It makes no science (design_platform does).",
+          _object({"route": _s("array", "Two planets with a straight way between them (default nauvis, fulgora): nauvis with vulcanus, gleba or "
+                                        "fulgora; vulcanus with gleba; gleba with fulgora.", minItems=2, maxItems=2,
+                               items=_s("string", "", enum=sorted(ships.PANEL_KW))),
+                   "cargo_bays": _s("integer", "Cargo bays under the hub, 20 slots each (default 0).", enum=list(ships.BAYS))}), True),
+    _tool("design_scrap_order", "Design an order from Fulgora scrap",
+          "So much of one product a minute, made on Fulgora from scrap alone, as one construction: a loop belt that sorts and recycles the "
+          "scrap, the production line beside it and logistic robots between them; no quality. An order too large for one belt of scrap is built as "
+          "several equal factories one under another (`loops`; scrap_per_sec and needs_per_sec are of one). The loop and the numbers (scrap a second, the "
+          "input that limits, what to bring by pipe, the belt) come at once; the line is searched for about 150 s and design_status then "
+          "gives the book with the whole factory, its size, the logistic robots to put in, average and peak power and the warm-up time.",
+          _object({"product": _s("string", "Recipe of an item that scrap and pumps can give, e.g. electromagnetic-science-pack.", maxLength=80),
+                   "per_min": _s("number", "Items a minute.", exclusiveMinimum=0, maximum=100_000),
+                   "belt": _s("string", "The best belt the player has; default: whatever the scrap needs.", enum=list(scrap_order.scrap_block.BELTS)),
+                   "lang": _s("string", "Language of the words in the book (default en).", enum=list(words.LANGS)),
+                   "with_line": _BOOL("Default true. False: only the loop and the numbers, no search.")}, ("product", "per_min")), True),
     _tool("design_power_plant", "Design a power plant",
           "A whole power plant that gives at least the wanted megawatts, at once: steam (boilers and steam engines), solar (panels and "
           "accumulators), nuclear, fusion or heating towers (Space Age), or lightning on Fulgora (there the answer is how many accumulators and rods or collectors, counting the luck of the storms, and one tile to paste many times). The answer has the blueprint string, the materials, what has to come in and where, and "
-          "what the first start needs. planned_mw is what is left for the factory; nuclear, fusion and heating plants are made of whole reactors or towers, so it is rounded up to all they give (next_sizes_mw: one step down and up). With verify_in_game the real Factorio runs it under full load (about 15 s).",
+          "what the first start needs. planned_mw is what is left for the factory; nuclear, fusion and heating plants are made of whole reactors or towers, so it is rounded up to all they give (next_sizes_mw: one step down and up). With verify_in_game the real Factorio runs it under full load (about 15 s). None of these plants has heat pipes for its buildings, so on Aquilo they freeze and give nothing.",
           _object({"kind": _s("string", "steam: early game; solar; nuclear: from 40 MW up sensible; fusion: Space Age; heating: heating towers (Space Age); lightning: Fulgora only, see `needs` in the answer; fuel: no plant, whole belts of solid fuel made from light oil.", enum=[*power_plants.KINDS, "fuel"]),
                    "megawatts": _s("number", "Power the factory needs. " + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in power_plants.LIMITS.items()) + ".",
                                    minimum=0.5, maximum=max(b for _, b in power_plants.LIMITS.values())),

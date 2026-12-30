@@ -3,7 +3,7 @@
 const SOURCES = ["selIron", "selCopper", "selWater", "selOil", "selPlastic"];
 // name in the file -> field of the page
 const FIELDS = {
-  modules: "selModules", panels: "chkSignposts", lamps: "chkLamps", roboports: "chkRoboports", weaving: "chkWeaving", long_shapes: "chkLong", auto_test: "chkAutoOracle", auto_save: "chkAutoSave", patience: "selPatience", limit: "selLimit", book: "chkBook",
+  modules: "selModules", panels: "chkSignposts", lamps: "chkLamps", roboports: "chkRoboports", weaving: "chkWeaving", stacked: "chkStacked", long_shapes: "chkLong", auto_test: "chkAutoOracle", auto_save: "chkAutoSave", patience: "selPatience", limit: "selLimit", book: "chkBook",
   sound: "chkSound", notify: "chkNotify", tab_title: "chkTitle", ask_leave: "chkLeave", motion: "selMotion", wheel: "rngWheel", wheel_flip: "chkWheelFlip", auto_fit: "chkAutoFit", saves_sort: "selSaveSort", only_unlocked: "chkUnlocked", remember: "chkRemember",
   heating: "selHeating",
 };
@@ -28,6 +28,16 @@ function iconsMissing() {
   openDlg("dlgIcons"); el("btnIconsOk").focus();
 }
 el("btnIconsOk").onclick = () => el("dlgIcons").close();
+// Under "Checking" in Options and in "About": how much was tested in Factorio on this computer so far
+async function showGameTests() {
+  let got = null;
+  try { const r = await fetch("/api/game-tests"); if (r.ok) got = await r.json(); } catch { /* no app behind the page: nothing to say */ }
+  for (const p of document.querySelectorAll(".game-tests")) {
+    p.hidden = !got?.games;
+    if (got?.games) p.textContent = fill(t("game_tests"), {n: fmtNum(got.games, 0), time: got.seconds < 3600 ? `${fmtNum(Math.max(1, got.seconds / 60), 0)}\u00a0min` : `${fmtNum(got.seconds / 3600, got.seconds < 36000 ? 1 : 0)}\u00a0h`});
+  }
+}
+for (const id of ["dlgOptions", "dlgWelcome"]) new MutationObserver(() => { if (el(id).open) showGameTests(); }).observe(el(id), {attributeFilter: ["open"]});
 let welcomeReplaces = false;
 // With the question shown the four answers are the way on and the plain button says "skip"; Enter alone chooses nothing
 function openWelcome(ask = false, replaces = false) {
@@ -50,7 +60,7 @@ el("btnAbout").onclick = () => { el("dlgOptions").close(); openWelcome(); };
 // asked only of somebody new: whoever has settings keeps them. Not over the settings of a link: then at the next opening
 if (!PREFS.welcome && !localStorage.getItem("bp_studio_welcome")) { PREFS.ask = somebodyToAsk(PREFS) ? 1 : 0; if (!location.hash.startsWith("#set=")) setTimeout(() => openWelcome(!!PREFS.ask), 350); }
 const prefsNow = () => ({
-  lang: currentLang, product: selectedRecipe, rate: Math.round(rateNow * 1e6) / 1e6, unit: rateUnit,
+  lang: currentLang, product: selectedRecipe, rate: Math.round(rateNow * 1e6) / 1e6, unit: rateUnit, more: moreProducts.map(p => ({...p})),
   planet: el("selPlanetPreset").value, sources: Object.fromEntries(SOURCES.map(id => [id, valueOf(id)])), outside: [...externalItemsSet],
   gear: Object.fromEntries(GEAR.map(id => [id, el(id).value])), gear_sets: ownSets, game: fromGame, speed: [...speedSet], tile: el("selTile").value,
   workers: parseInt(el("rngWorkers").value, 10), ...Object.fromEntries(Object.entries(FIELDS).map(([key, id]) => [key, valueOf(id)])),
@@ -59,6 +69,9 @@ const prefsNow = () => ({
   own: typeof ownPrefs === "function" ? ownPrefs() : PREFS.own,
   power: typeof powerPrefs === "function" ? powerPrefs() : PREFS.power,
   platform: typeof platformPrefs === "function" ? platformPrefs() : PREFS.platform,
+  scrap: typeof scrapPrefs === "function" ? scrapPrefs() : PREFS.scrap,
+  upgrades: typeof upgradesPrefs === "function" ? upgradesPrefs() : PREFS.upgrades,
+  balancers: typeof balancersPrefs === "function" ? balancersPrefs() : PREFS.balancers,
   save_blocks: savedBlocks,
   welcome: PREFS.welcome || undefined, ask: PREFS.welcome ? undefined : PREFS.ask,
   have: PREFS.have, have_rate: PREFS.have_rate, panels_taken: panelsTaken || undefined,
@@ -201,11 +214,11 @@ function showNoResult(data) {
   el("noResultLog").textContent = log.join("\n");
   el("noResult").classList.remove("hidden");
 }
-function searchOver(text) {
+function searchOver(text, item = currentSim.target_recipe || selectedRecipe) {
   tabTitle(text);
   if (el("chkSound").checked) playEnd();
   if (el("chkNotify").checked && !document.hasFocus() && "Notification" in window && Notification.permission === "granted") {
-    const n = new Notification("Blueprint Studio", {body: `${itemName(currentSim.target_recipe || selectedRecipe)}. ${text}`, icon: API + `/api/icon/${encodeURIComponent(currentSim.target_recipe || selectedRecipe)}`});
+    const n = new Notification("Blueprint Studio", {body: `${itemName(item)}. ${text}`, icon: API + `/api/icon/${encodeURIComponent(item)}`});
     n.onclick = () => { window.focus(); n.close(); };
   }
 }

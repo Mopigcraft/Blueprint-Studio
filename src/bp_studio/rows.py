@@ -27,7 +27,7 @@ import math
 
 from bp_studio.balance import flows
 from bp_studio.beacons import REACH, stage_output, machine_config, reaches, share, thinned
-from bp_studio.catalog import BELTS, FUEL_ITEM, PIPE_TUNNEL_REACH, RECIPES, get_fluidbox_ports, inserter_speed, port_fluids, research_of, spoil_ticks
+from bp_studio.catalog import BELTS, FUEL_ITEM, PIPE_TUNNEL_REACH, RECIPES, get_fluidbox_ports, inserter_speed, port_fluids, research_of, spoil_ticks, stack_in
 from bp_studio.flow import check_flow, check_fluids
 from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import LONG, _hand_over, _No, _Plan, _power
@@ -109,7 +109,7 @@ class _Design:
     meet: tuple[str, str]  # how two equal faces meet: "apart", "one" shared belt, "swap": two belts, each near for one row
     rows: int
     gap: int
-    wide: bool  # the row of beacons is at least as long as the machines, else at most
+    beacon_mode: int  # 0: fit inside span, 1: cover span, 2: shifted +1, 3: overhanging by 1
     counts: tuple[int, ...]  # machines in one row, by recipe
     taps: tuple[Tap | None, ...]
     spread: bool = False  # two recipes: the shorter row is spread over the longer one
@@ -372,7 +372,8 @@ def _designs(stages: list[StagePlan], cfg: StudioConfig, joined: bool) -> list[t
         lying = list(_belts(solids[0], "" if _pours(last) else last.item_name, (0, 1), bool(last.waste)))
         wets = [(0,), (1,)] if last.fluid_inputs_each or _pours(last) else [()]
     sizer = _Sizer(stages, cfg)
-    out: list[tuple[tuple[int, int], _Design]] = []
+    out: list[tuple[tuple[int, int, int], _Design]] = []
+    seen_designs: set[tuple] = set()
     for belts in lying:
         for wet in wets:
             for faces in _faces(belts, wet, (allowed[0], allowed[-1])):
@@ -382,7 +383,14 @@ def _designs(stages: list[StagePlan], cfg: StudioConfig, joined: bool) -> list[t
                 for k, s in enumerate(stages):
                     sides = [k] if two else [side for side in (0, 1) if faces[side].fluid]
                     piped = bool(s.fluid_inputs_each) or _pours(s)
-                    taps_of.append([*_taps(s.machine.name, s.machine.width, sides[0] == 0, s.recipe.name, "output" if _pours(s) else "input")] if piped and sides else [None])
+                    if piped and sides:
+                        taps = list(_taps(s.machine.name, s.machine.width, sides[0] == 0, s.recipe.name, "output" if _pours(s) else "input"))
+                        # A plain pipe row without beacons uses all columns alike: one tap per facing is enough
+                        if faces[sides[0]].fluid == "row" and not faces[sides[0]].beacon:
+                            taps = list({t.turn: t for t in taps}.values())
+                        taps_of.append(taps)
+                    else:
+                        taps_of.append([None])
                 for rows in ROWS:
                     if rows % 2 and not two and last.item_name in (*belts[0], *belts[1]):
                         continue  # the same upside down
@@ -391,15 +399,23 @@ def _designs(stages: list[StagePlan], cfg: StudioConfig, joined: bool) -> list[t
                     for meet in ways:
                         if not sizer.belts_carry(faces, meet, rows):
                             continue
-                        wides = (True, False) if any(f.beacon for f in faces) else (True,)
-                        for taps, gap, wide in product(product(*taps_of), GAPS, wides):
-                            d = _Design(faces, meet, rows, gap, wide, (), taps)
+                        modes = (0, 1, 2, 3) if any(f.beacon for f in faces) else (0,)
+                        for taps, gap, mode in product(product(*taps_of), GAPS, modes):
+                            d = _Design(faces, meet, rows, gap, mode, (), taps)
                             counts = sizer.counts(d)
                             if counts is None:
                                 continue
                             if gap and max(counts) == 1:
                                 continue  # no two machines side by side
                             d = replace(d, counts=counts)
+                            blayout = tuple(
+                                _beacon_layout(_span(s, n, gap), mode) if f.beacon else (0, 0)
+                                for s, n, f in zip((stages[0], stages[-1]), (counts[0], counts[-1]), faces)
+                            )
+                            key = (faces, meet, rows, gap, counts, taps, blayout)
+                            if key in seen_designs:
+                                continue
+                            seen_designs.add(key)
                             size = _size(d, stages, joined)
                             out.append((size, d))
                             if two and _span(first, counts[0], gap) != _span(last, counts[1], gap):
@@ -407,14 +423,35 @@ def _designs(stages: list[StagePlan], cfg: StudioConfig, joined: bool) -> list[t
     return out
 
 
-def _size(d: _Design, stages: list[StagePlan], joined: bool) -> tuple[int, int]:
-    width = max(_span(s, n, d.gap) for s, n in zip(stages, d.counts))
-    if any(f.beacon for f in d.faces):
-        width = max(width, max(3 * _beacon_count(_span(s, n, d.gap), d.wide) for s, n, f in zip((stages[0], stages[-1]), (d.counts[0], d.counts[-1]), d.faces) if f.beacon))
+def _belt_lines(d: _Design) -> int:
+    """How many belt rows the design has: equal areas prefer fewer belts."""
+    total = 0
+    for i in range(d.rows + 1):
+        side = i % 2
+        f = d.faces[side]
+        count = int(bool(f.near)) + int(bool(f.far))
+        if not count:
+            continue
+        if 0 < i < d.rows:
+            how = d.meet[side]
+            total += 2 if how == "swap" else 2 * count - (1 if how == "one" and not f.beacon and f.fluid != "under" else 0)
+        else:
+            total += count
+    return total
+
+
+def _size(d: _Design, stages: list[StagePlan], joined: bool) -> tuple[int, int, int]:
+    lo, hi = 0, max(_span(s, n, d.gap) for s, n in zip(stages, d.counts))
+    for s, n, f in zip((stages[0], stages[-1]), (d.counts[0], d.counts[-1]), d.faces):
+        if f.beacon:
+            many, left = _beacon_layout(_span(s, n, d.gap), d.beacon_mode)
+            lo = min(lo, left)
+            hi = max(hi, left + 3 * many)
+    width = hi - lo
     if joined and any(len(b) == 2 for f in d.faces for b in (f.near, f.far)):
         width += 1
     height = _height(d.faces, d.meet, d.rows, tuple(s.machine.height for s in stages))
-    return width * height, d.rows * sum(d.counts)
+    return width * height, _belt_lines(d), d.rows * sum(d.counts)
 
 
 @lru_cache(maxsize=65536)
@@ -436,8 +473,20 @@ def _span(s: StagePlan, n: int, gap: int) -> int:
     return n * s.machine.width + (n - 1) * gap
 
 
-def _beacon_count(span: int, wide: bool) -> int:
-    return max(1, math.ceil(span / 3) if wide else span // 3)
+def _beacon_layout(span: int, mode: int) -> tuple[int, int]:
+    """(count, left offset from first machine) for a row of beacons.
+
+    Modes 0 and 1 fit inside or cover `span`; mode 2 shifts by 1 tile so 3x3 beacons do not line up with 3x3 machines;
+    mode 3 adds one beacon overhanging by 1 tile on the left so edge machines are reached by more beacons without gaps."""
+    if mode == 0:
+        many = max(1, span // 3)
+        return many, max(0, (span - 3 * many) // 2)
+    if mode == 1:
+        many = max(1, math.ceil(span / 3))
+        return many, max(0, (span - 3 * many) // 2)
+    if mode == 2:
+        return max(1, span // 3), 1
+    return span // 3 + 1, -1
 
 
 class _Sizer:
@@ -454,15 +503,14 @@ class _Sizer:
         self._fits: dict[tuple, bool] = {}
         self._per: list[dict[str, float]] = [self._per_item(k) for k in range(len(stages))]
 
-    def speeds(self, k: int, n: int, gap: int, beacon_rows: int, wide: bool) -> list[float]:
+    def speeds(self, k: int, n: int, gap: int, beacon_rows: int, mode: int) -> list[float]:
         """What every machine of a row makes at full speed."""
-        key = (k, n, gap if beacon_rows else 0, beacon_rows, wide)
+        key = (k, n, gap if beacon_rows else 0, beacon_rows, mode if beacon_rows else 0)
         if key not in self._speed:
             s = self.stages[k]
             w = s.machine.width
             span = _span(s, n, gap)
-            many = _beacon_count(span, wide)
-            left = _beacon_left(span, many)
+            many, left = _beacon_layout(span, mode)
             reached = [
                 beacon_rows * sum(left + 3 * b - REACH < x + w and left + 3 * b + 3 + REACH > x for b in range(many)) if beacon_rows else 0
                 for x in (j * (w + gap) for j in range(n))
@@ -470,14 +518,14 @@ class _Sizer:
             self._speed[key] = [stage_output(s, self.config, r) for r in reached]
         return self._speed[key]
 
-    def least(self, k: int, rows: int, gap: int, beacon_rows: int, wide: bool) -> int | None:
+    def least(self, k: int, rows: int, gap: int, beacon_rows: int, mode: int) -> int | None:
         """The fewest machines in a row that are fast enough."""
-        key = (k, rows, gap, beacon_rows, wide)
+        key = (k, rows, gap, beacon_rows, mode if beacon_rows else 0)
         if key not in self._least:
             s = self.stages[k]
             need = s.required_per_sec * self.cfg.headroom / rows * (LUCK if _sheds(s) else 1.0)
             most = (MAX_WIDTH + gap) // (s.machine.width + gap)
-            self._least[key] = next((n for n in range(1, most + 1) if sum(self.speeds(k, n, gap, beacon_rows, wide)) >= need * 0.9999), None)
+            self._least[key] = next((n for n in range(1, most + 1) if sum(self.speeds(k, n, gap, beacon_rows, mode)) >= need * 0.9999), None)
         return self._least[key]
 
     def arms(self, goods: Goods, rate: float, long: bool, width: int) -> tuple[str, int]:
@@ -505,7 +553,7 @@ class _Sizer:
             return None
         out = []
         for k, s in enumerate(self.stages):
-            least = self.least(k, d.rows, d.gap, self.beacon_rows(d, k), d.wide)
+            least = self.least(k, d.rows, d.gap, self.beacon_rows(d, k), d.beacon_mode)
             if least is None:
                 return None
             most = min((MAX_WIDTH + d.gap) // (s.machine.width + d.gap), least + MORE)
@@ -517,7 +565,7 @@ class _Sizer:
 
     def peak(self, d: _Design, k: int, n: int) -> float:
         """What the fastest machine of a row makes when the row makes just what is needed."""
-        speeds = self.speeds(k, n, d.gap, self.beacon_rows(d, k), d.wide)
+        speeds = self.speeds(k, n, d.gap, self.beacon_rows(d, k), d.beacon_mode)
         return max(speeds) * min(1.0, self.stages[k].required_per_sec * 1.02 / d.rows / sum(speeds))
 
     def _per_item(self, k: int) -> dict[str, float]:
@@ -540,7 +588,7 @@ class _Sizer:
             tap = d.taps[k] if f.fluid else None
             swap = d.meet[side] == "swap" and d.rows > (1 if side else 2)
             # Many designs share this face: what decides here, without the rest
-            key = (k, n, d.rows, f.near, f.far, swap, beacon_rows, d.wide if beacon_rows else True, d.gap if beacon_rows or tap else 0, f.fluid, tap)
+            key = (k, n, d.rows, f.near, f.far, swap, beacon_rows, d.beacon_mode if beacon_rows else 0, d.gap if beacon_rows or tap else 0, f.fluid, tap)
             if key not in self._fits:
                 width = self.stages[k].machine.width
                 near, far = self.arm_rates(d, k, side, self.peak(d, k, n))
@@ -556,6 +604,7 @@ class _Sizer:
         return True
 
     def belts_carry(self, faces: tuple[Face, Face], meet: tuple[str, str], rows: int) -> bool:
+        made = {s.item_name for s in self.stages}
         for side, f in enumerate(faces):
             k = side if len(self.stages) == 2 else 0
             per = self._per[k]
@@ -565,15 +614,11 @@ class _Sizer:
                 shared = 2 if meets and not f.beacon and f.fluid != "under" and (meet[side] == "swap" or (meet[side] == "one" and middle)) else 1
                 for i in goods:
                     if i == self.stages[-1].item_name or (i == WASTE and per[i]):
-                        if row * per[i] > self.belt / 2 * OUT_FULL:
+                        if row * per[i] > self.belt / 2 * OUT_FULL * (stack_in(self.cfg, i) if i in self.cfg.stacked else 1):
                             return False  # arms on one side fill one lane, the ones from the other side the other
-                    elif row * per[i] * shared > self.belt * FULL / len(goods):
+                    elif row * per[i] * shared > self.belt * (1 if i in made else stack_in(self.cfg, i)) * FULL / len(goods):
                         return False
         return True
-
-
-def _beacon_left(span: int, many: int) -> int:
-    return max(0, (span - 3 * many) // 2)
 
 
 # --- pipes among the arms ---------------------------------------------------------------------------------------------
@@ -721,8 +766,8 @@ def _build(d: _Design, stages: list[StagePlan], cfg: StudioConfig, joined: bool,
             seen.add(y)
             k = side if two else 0
             span = xs[k][-1] + stages[k].machine.width - xs[k][0]
-            many = _beacon_count(span, d.wide)
-            left = xs[k][0] + _beacon_left(span, many)
+            many, off = _beacon_layout(span, d.beacon_mode)
+            left = xs[k][0] + off
             plan.entities += [
                 PlacedEntity(name="beacon", x=left + 3 * b, y=y, width=3, height=3, quality=cfg.quality, modules={stages[k].beacon_module: 2}, role="beacon")
                 for b in range(many)
@@ -823,6 +868,14 @@ def _pipes(plan: _Plan, d: _Design, s: StagePlan, row: _Row, side: int, f: Face,
             plan.entities.append(PlacedEntity(name=name, x=x, y=y, direction=way, role="pipe", fluid_name=fluid))
 
     if f.fluid == "row":
+        # With beacons behind a pipe row, underground pipes leave gaps for power poles so machines need no gaps between them
+        if f.beacon:
+            try:
+                for c, (name, way) in _pipe_columns(t, "beside", len(xs), w, d.gap).items():
+                    pipe(name, xs[0] + c, at["pipes"], Direction21(way))
+                return
+            except _No:
+                pass
         cols = [x + (t.odd if j % 2 else t.even) for j, x in enumerate(xs)]
         for x in range(min(cols), max(cols) + 1):
             pipe("pipe", x, at["pipes"])
@@ -901,6 +954,8 @@ def _lay(plan: _Plan, belts: dict[int, tuple[Goods, list[int]]], stages: list[St
     going = _outs(stages)
     start = min(x for _, xs in belts.values() for x in xs)
     start = min(start, 0)
+    if not joined:
+        start = min(start, min(e.x for e in plan.entities))
     waste = sorted(y for y, (goods, _) in belts.items() if goods == (WASTE,))
     # A belt that brings perishables ends under the last arm that takes from it, and the arm that takes spoilage picks from
     # that same tile. Any tile more fills up with fresh things nobody takes, and spoilage behind them stays under the last

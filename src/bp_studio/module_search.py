@@ -7,6 +7,7 @@ from pathlib import Path
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
+from dataclasses import dataclass
 import math
 import os
 import subprocess
@@ -15,19 +16,33 @@ from typing import Any
 
 from bp_studio.assemble import BARE, Assembler, CellLayout, Factory, Unbuildable, bare_factory, factory_variant, surface_only
 from bp_studio.auditor import audit_variant
-from bp_studio.catalog import BELTS
+from bp_studio.catalog import BELTS, loop_items, stack_in
 from bp_studio.cells import NO_SPLIT_PATIENCE, CellPlan, CellSearch, SplitResult, own_pieces
 from bp_studio.models import BeaconStrategy, BlueprintVariant, CellInfo, StudioConfig
+from bp_studio.multi import (
+    REQUIRE_BACKUP_ISOLATION,
+    all_reach,
+    check_backup_static,
+    exits_side_by_side,
+    is_multi,
+    note_products,
+    orders_of,
+    planned_rates,
+    variant_worst_share,
+    verify_backup_in_factorio,
+)
 from bp_studio.modules import clean, pull, stack
 from bp_studio.judge import worth_testing
 from bp_studio import judge
-from bp_studio.oracle import game_notes, ticks_for_rate, verify_variants_in_factorio
+from bp_studio.oracle import best_known, game_notes, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.balance import flows
 from bp_studio.egg_farm import is_egg_farm
 from bp_studio.pieces import Piece, make_piece
 from bp_studio.planner import DagSolution, _short, solve_production_dag
 from bp_studio.refinery import is_refinery_recipe, refinery_pieces
 from bp_studio.rows_engine import _worker_explore_path
+from bp_studio.sandwich import BELT_TILES, on_sides, stack as copies_of
+from bp_studio.silo import is_silo
 from bp_studio.scoring import score_variant
 from bp_studio.search_state import (
     LONG_WARMUP_TICKS,
@@ -47,7 +62,10 @@ CELLS_SEC = 40.0
 REFINE_SEC = 6.0
 NEW_CELLS_SEC = 10.0  # second stage: time for tighter layouts of the chosen cells
 TIGHTEN_SEC = 45.0  # this is polishing: every percent counts
-TIGHTEN_PATIENCE = 12.0
+TIGHTEN_PATIENCE = 12.0  # scaled with the time limit, but never below two turns (`patience_for`)
+TIGHTEN_LEAST = 4.0
+ONE_PIECE_SEC = 5.0  # a puzzle of one cell has little to move: its first turns find nearly everything
+PATIENT = 15.0  # from this "when to stop" on the player asked for a thorough search: no stage is cut short
 FRESH_STARTS = 4  # new puzzles to pull together next to the polished one, two seconds each
 SIMULATED = 12  # puzzles looked at before the test in the game, smallest first
 MIN_COPIES_TO_ADD = 2
@@ -64,6 +82,27 @@ def to_measure(found: list[BlueprintVariant], most: int = 4) -> list[BlueprintVa
     """
     return found[:most] if len(found) <= most else [*found[: most - 1], found[-1]]
 
+
+@dataclass(frozen=True)
+class Patience:
+    """How long the stages of the puzzle go on without a gain, and how many new puzzles the second one adds."""
+
+    puzzle: float
+    tighten: float
+    fresh: int
+
+
+def patience_for(window: float, pace: float, pieces: int) -> Patience:
+    """`window`: the player's "when to stop", 0 = only Stop or the time limit. `pace`: share of the usual time."""
+    thorough = window == 0 or window >= PATIENT
+    one = pieces == 1 and not thorough
+    return Patience(
+        puzzle=max((ONE_PIECE_SEC if one else MIN_PUZZLE_SEC) * pace, window),
+        tighten=TIGHTEN_PATIENCE if thorough else TIGHTEN_LEAST if one else max(TIGHTEN_LEAST, TIGHTEN_PATIENCE * pace),
+        fresh=1 if one else FRESH_STARTS,
+    )
+
+
 class _Puzzle:
     """The cells of one split, ready to be assembled again and again."""
 
@@ -75,7 +114,7 @@ class _Puzzle:
         self.dags = [c.dag for c in chosen]
         self.cells = [
             CellLayout(c.spec.item, c.spec.copies, c.piece, c.spec.rate / c.spec.copies, c.dag.raw_inputs_per_sec, c.layout.items_per_sec,
-                       c.dag.byproducts_per_sec, [make_piece(v, c.config) for v in (others or {}).get(id(c), [])])
+                       c.dag.byproducts_per_sec, others=[make_piece(v, c.config) for v in (others or {}).get(id(c), [])])
             for c in chosen
             if c.layout
         ]
@@ -105,7 +144,7 @@ class _Puzzle:
 
     def bare(self) -> list[BlueprintVariant]:
         """A factory of one cell without the lanes along the walls: its belts start right at its edge, as people build."""
-        if len(self.cells) != 1:
+        if len(self.cells) != 1 or is_multi(self.cfg):
             return []
         c = self.cells[0]
         out = []
@@ -124,7 +163,33 @@ class _Puzzle:
         return out
 
 
+MAX_COPIED = 16  # copies of a row in one factory
+COPIED_TRIES = 4  # numbers of copies tried: fewer and longer rows need fewer belts, more and shorter ones may be smaller
 WHOLE_PATTERN_MACHINES = 120  # the most machines a shape people build is tried for, as one piece of the whole factory
+
+
+def copied_rows(dag: DagSolution, cfg: StudioConfig) -> list[Piece]:
+    """An order too large for one piece: the piece for a share of it, copies one above another, each with belts of its own.
+
+    A row is made in a moment and is about as small as the whole search gets, but only for what its belts carry and up to
+    `WHOLE_PATTERN_MACHINES`. Beyond that puzzles of cells took over: 73 flamethrowers a second on 6035 tiles instead of 3456."""
+    if is_silo(dag.stages) or is_egg_farm(cfg.target_recipe) or len(dag.stages) > 2 or is_multi(cfg) or any(loop_items(s.recipe) for s in dag.stages):
+        return []
+    machines = sum(s.machine_count for s in dag.stages)
+    first = max(2, math.ceil(machines / WHOLE_PATTERN_MACHINES))
+    out: list[Piece] = []
+    found = 0
+    for n in range(first, MAX_COPIED + 1):
+        sub = cfg.model_copy(update={"target_items_per_sec": cfg.target_items_per_sec / n})
+        plan = solve_production_dag(sub)
+        fit = [p for p in own_pieces(plan, sub) if on_sides(p) and _carries(p, plan, sub)]
+        if fit:
+            one = min(fit, key=lambda p: p.width * p.height + BELT_TILES * (len(p.inputs) + len(p.outputs)))  # every copy has belts of its own
+            out.append(copies_of(one, n, one.height))
+            found += 1
+            if found == COPIED_TRIES:
+                break
+    return out
 
 
 def whole_patterns(cfg: StudioConfig) -> list[BlueprintVariant]:
@@ -133,10 +198,13 @@ def whole_patterns(cfg: StudioConfig) -> list[BlueprintVariant]:
     People build 30 green circuits per second as one block of fifty machines; the search would make modules of it.
     """
     dag = solve_production_dag(cfg)
-    if sum(s.machine_count for s in dag.stages) > WHOLE_PATTERN_MACHINES and not is_refinery_recipe(cfg.target_recipe):
-        return []
+    if is_refinery_recipe(cfg.target_recipe):
+        pieces = refinery_pieces(dag.stages[-1], cfg)
+    else:
+        pieces = own_pieces(dag, cfg) if sum(s.machine_count for s in dag.stages) <= WHOLE_PATTERN_MACHINES else []
+        if not any(_carries(p, dag, cfg) for p in pieces):
+            pieces = copied_rows(dag, cfg)
     out = []
-    pieces = refinery_pieces(dag.stages[-1], cfg) if is_refinery_recipe(cfg.target_recipe) else own_pieces(dag, cfg)
     for piece in pieces:
         # belts too small, or machines that would wait for what is made for them (on an egg farm they should: no egg may wait)
         if not _carries(piece, dag, cfg) or not is_egg_farm(cfg.target_recipe) and any(f.users_too_many for f in flows(piece.entities, cfg)):
@@ -149,10 +217,12 @@ def whole_patterns(cfg: StudioConfig) -> list[BlueprintVariant]:
         v.strategy_tag = f"auto|{BARE}|med|s4"
         v.path_tagline = "one piece as people build it, belts start at its edge"
         out.append(v)
-    # Two of them are tried: the same size twice (18x12 and 18x12) would waste the second place (4.14.7)
+    # Same size twice (18x12 and 18x12) would waste a place; prefer fewer extra belts when equal (4.14.7)
+    from bp_studio.feeds import extra_belts
+
     seen: set[tuple[int, int]] = set()
     unique = []
-    for v in sorted(out, key=lambda v: v.area):
+    for v in sorted(out, key=lambda v: (v.area, extra_belts(v))):
         size = (v.tile_width, v.tile_height)
         if size not in seen and (size[1], size[0]) not in seen:
             seen.add(size)
@@ -167,10 +237,11 @@ def _carries(piece: Piece, dag: DagSolution, cfg: StudioConfig) -> bool:
     for q in piece.inputs:
         if q.kind == "item":
             tiles[q.tile] = tiles.get(q.tile, 0) + 1
+    thick = {i: stack_in(cfg, i) for i in dag.raw_inputs_per_sec}
     room: dict[str, float] = {}
     for q in [*piece.inputs, *piece.outputs]:
         if q.kind == "item":
-            room[q.item] = room.get(q.item, 0.0) + (lane if q.lane or tiles.get(q.tile, 1) > 1 else 2 * lane)
+            room[q.item] = room.get(q.item, 0.0) + (lane if q.lane or tiles.get(q.tile, 1) > 1 else 2 * lane) * thick.get(q.item, 1)
     want = {**dag.raw_inputs_per_sec, dag.stages[-1].item_name: cfg.target_items_per_sec}
     return all(room.get(i, math.inf) >= r * 0.98 for i, r in want.items() if i in room)
 
@@ -181,7 +252,13 @@ class ModuleSearch(SearchBase):
     @staticmethod
     def _record(sim: ContinuousSimJob, best_map: dict[str, BlueprintVariant], improved: bool, idle_sec: float, by: str = "") -> None:
         """Publish the current best layouts and one chart point. `by` is the tool to thank. Call it with `sim.lock` held."""
-        vs = sorted(best_map.values(), key=lambda x: x.score)
+        cfg = sim.req.config
+
+        def missed(v: BlueprintVariant) -> bool:  # tested, and too slow
+            rate = judge.rate_of(v)
+            return rate is not None and not is_multi(cfg) and not judge.reaches(rate, min(cfg.target_items_per_sec, v.items_per_sec), cfg.target_recipe)
+
+        vs = sorted(best_map.values(), key=lambda x: (missed(x), x.score))
         if not vs:
             return
         top = vs[0]
@@ -296,7 +373,14 @@ class ModuleSearch(SearchBase):
 
         def halt() -> bool:
             # The time limit ends the search once there is something to show, not before
-            return sim.stop_requested or (time.perf_counter() - sim.modules_from >= req.max_time_sec and "cells" in best_map)
+            return sim.stop_requested or sim.beaten() or (time.perf_counter() - sim.modules_from >= req.max_time_sec and "cells" in best_map)
+
+        def lost() -> bool:
+            """A ready shape has won: what is found so far stays as it is, nothing of it has to be tested."""
+            if sim.stop_requested or not sim.beaten():
+                return False
+            sim.end("done", "beaten")
+            return True
 
         strategy = BeaconStrategy.NONE if req.objective == "minimize_power" else cfg.beacon_strategy
         cells_cfg = cfg.model_copy(update={"beacon_strategy": strategy})
@@ -327,7 +411,7 @@ class ModuleSearch(SearchBase):
         def on_simple(split: SplitResult) -> None:
             """A first factory of easy cells, so that there is something to look at while better cells are sought."""
             try:
-                draft = puzzle_of(split).solve(2.0, sim.req.config.cpu_workers, 1, stop=lambda: sim.stop_requested)
+                draft = puzzle_of(split).solve(2.0, sim.own_workers, 1, stop=lambda: sim.stop_requested)
             except Unbuildable:
                 return
             if draft:
@@ -347,11 +431,17 @@ class ModuleSearch(SearchBase):
             search.pull_sec *= req.pace
             search.least_patience = CELLS_SEC * NO_SPLIT_PATIENCE  # a quick search must still find a split
             split = search.run(CELLS_SEC * req.pace, on_progress=on_cells, stop=halt, on_simple=on_simple, usable=usable)
+            if lost():
+                return True
             if split is None:
                 sim.log("No way to split this factory into cells was found.")
                 sim.end("failed", "no_split")
+                if drafts and not sim.stop_requested and judge.checked():  # a first draft was only drawn, never tried
+                    self._prove(sim, drafts, best_map, finished)
                 return "cells" in best_map
             split, first = self._try_splits(sim, search, split, puzzle_of, halt)
+            if lost():
+                return True
             if not halt():
                 before = [c.layout for c in split.cells]
                 search.refine(split, REFINE_SEC * req.pace)
@@ -364,8 +454,12 @@ class ModuleSearch(SearchBase):
                 drafts += [finished(v) for v in bare]
                 sim.log(f"One cell without wall lanes: {len(bare)} layout(s) " + ", ".join(str(v.area) for v in bare))
         except (Unbuildable, RuntimeError, subprocess.TimeoutExpired) as exc:
+            if lost():
+                return True
             sim.log(f"Cells cannot be used here: {exc}")
             sim.end("failed", "unbuildable")
+            if drafts and not sim.stop_requested and judge.checked():
+                self._prove(sim, drafts, best_map, finished)
             return "cells" in best_map
 
         solving = f"Puzzle 2/3: solving ({len(puzzle.solver.owner)} pieces)"
@@ -373,7 +467,7 @@ class ModuleSearch(SearchBase):
         sim.engine_used = solving
         sim.phase = "Solving the cell puzzle..."
         manual = req.stagnation_window_sec == 0  # only Stop or the time limit ends the search
-        patience = max(MIN_PUZZLE_SEC * req.pace, req.stagnation_window_sec)
+        patience = patience_for(req.stagnation_window_sec, req.pace, len(puzzle.solver.owner)).puzzle
         best = first  # the solver goes on polishing this one
         found = [finished(puzzle.blueprint(first))] if first else []  # not measured yet, smallest first
         proven: BlueprintVariant | None = None
@@ -381,6 +475,8 @@ class ModuleSearch(SearchBase):
         anchor_area, anchor_t = 0, time.perf_counter()
         turn = 0
         while True:
+            if lost():
+                return True
             tired = time.perf_counter() - anchor_t >= (patience if found or proven else 2 * patience)
             if (tired or halt()) and drafts:
                 # The first factory of easy cells can be the smallest one: it is polished and measured with the others
@@ -390,6 +486,8 @@ class ModuleSearch(SearchBase):
                 drafts.clear()
             if tired and best is not None and not halt():
                 puzzle, best, better_ones = self._tighten(sim, search, split, cells_cfg, puzzle, best, found, finished, best_map, halt)
+                if lost():
+                    return True
                 found = sorted([*better_ones, *found], key=lambda v: size_of(sim, v))  # equal ones stay newest first
             if tired or halt():
                 if found and not sim.stop_requested and judge.checked():
@@ -414,10 +512,10 @@ class ModuleSearch(SearchBase):
             turn += 1
             sim.active_workers = sim.req.config.cpu_workers
             # One start decides too much: the first turns all begin from nothing and the smallest factory goes on
-            step = puzzle.solve(1.0 if turn <= FIRST_STARTS + 3 else 2.0, sim.active_workers, turn, best if turn > FIRST_STARTS else None, stop=lambda: sim.stop_requested)
+            step = puzzle.solve(1.0 if turn <= FIRST_STARTS + 3 else 2.0, sim.own_workers, turn, best if turn > FIRST_STARTS else None, stop=lambda: sim.stop_requested)
             if turn == FIRST_STARTS:
                 anchor_t = time.perf_counter()
-            better = step is not None and (best is None or step[0].area < best.area)
+            better = step is not None and (best is None or step[0].cost < best.cost if is_multi(cells_cfg) else best is None or step[0].area < best.area)
             if step and better:
                 best = step[0]
                 v = finished(step[1])
@@ -465,9 +563,10 @@ class ModuleSearch(SearchBase):
         found: list[BlueprintVariant] = []
         start = last_gain = time.perf_counter()
         turn = 0
-        while not halt() and time.perf_counter() - start < TIGHTEN_SEC * sim.req.pace and time.perf_counter() - last_gain < TIGHTEN_PATIENCE:
+        wait_for = patience_for(sim.req.stagnation_window_sec, sim.req.pace, len(puzzle.solver.owner)).tighten
+        while not halt() and time.perf_counter() - start < TIGHTEN_SEC * sim.req.pace and time.perf_counter() - last_gain < wait_for:
             turn += 1
-            step = puzzle.solve(2.0, sim.req.config.cpu_workers, 500 + turn, best, tighten=True, stop=lambda: sim.stop_requested)
+            step = puzzle.solve(2.0, sim.own_workers, 500 + turn, best, tighten=True, stop=lambda: sim.stop_requested)
             better = step is not None and step[0].cost < best.cost  # fewer belts in the same area count, too
             if step and better:
                 best = step[0]
@@ -519,11 +618,11 @@ class ModuleSearch(SearchBase):
         if not modules:
             return []
         old = min(modules, key=lambda v: (v.area, len(v.entities)))
-        for n in range(FRESH_STARTS):
-            fresh = None if halt() else puzzle.solve(2.0, sim.req.config.cpu_workers, 900 + n, stop=lambda: sim.stop_requested)
+        for n in range(patience_for(sim.req.stagnation_window_sec, sim.req.pace, len(puzzle.solver.owner)).fresh):
+            fresh = None if halt() else puzzle.solve(2.0, sim.own_workers, 900 + n, stop=lambda: sim.stop_requested)
             if fresh:
                 modules.append(fresh[1])
-        tight = [v for v in pull(modules, cfg, PULL_SEC, sim.req.config.cpu_workers) if (v.area, len(v.entities)) < (old.area, len(old.entities))]
+        tight = [v for v in pull(modules, cfg, PULL_SEC, sim.own_workers) if (v.area, len(v.entities)) < (old.area, len(old.entities))]
         with sim.lock:
             sim.tools["pull"]["tries"] += len(modules)
             if tight:
@@ -542,7 +641,7 @@ class ModuleSearch(SearchBase):
             if halt():
                 break
             try:
-                got = puzzle_of(option).solve(max(0.5, pace), sim.req.config.cpu_workers, 1, stop=lambda: sim.stop_requested)
+                got = puzzle_of(option).solve(max(0.5, pace), sim.own_workers, 1, stop=lambda: sim.stop_requested)
             except Unbuildable:
                 continue
             if got:
@@ -552,7 +651,7 @@ class ModuleSearch(SearchBase):
         for k, (area, n, option, factory) in enumerate(tried[: max(1, round(4 * pace))] if len(tried) > 1 else []):
             if halt():
                 break
-            got = puzzle_of(option).solve(max(1.0, 3.0 * pace), sim.req.config.cpu_workers, 2, factory, stop=lambda: sim.stop_requested)
+            got = puzzle_of(option).solve(max(1.0, 3.0 * pace), sim.own_workers, 2, factory, stop=lambda: sim.stop_requested)
             if got and got[0].area < area:
                 tried[k] = (got[0].area, n, option, got[0])
         for area, n, option, factory in sorted(tried, key=lambda t: t[:2]):
@@ -561,26 +660,46 @@ class ModuleSearch(SearchBase):
                 return option, factory
         return split, None
 
+    @staticmethod
+    def _no_smaller_left(sim: ContinuousSimJob, tried: list[BlueprintVariant], pair: int) -> Callable[[dict[str, float]], bool]:
+        """When the game has seen enough of `tried`: every module smaller than the smallest that holds has been measured."""
+        cfg = sim.req.config
+        by_id = {sim.module_of[v.variant_id].variant_id: v for v in tried}  # what `stack` of the module keeps
+        order = sorted(by_id, key=lambda i: sim.module_of[by_id[i].variant_id].area)  # equal ones: the first of `tried`, as below
+
+        def holds(vid: str, measured: float) -> bool:
+            rate = measured * sim.copies / pair
+            enough_modules = sim.copies < MIN_COPIES_TO_ADD or math.ceil(sim.copies * cfg.target_items_per_sec / rate - 0.02 * sim.copies) <= sim.copies
+            return judge.reaches(rate, min(cfg.target_items_per_sec, by_id[vid].items_per_sec), cfg.target_recipe) and enough_modules
+
+        return best_known(order, holds)
+
     def _prove(
         self, sim: ContinuousSimJob, found: list[BlueprintVariant], best_map: dict[str, BlueprintVariant],
         finished: Callable[..., BlueprintVariant],
     ) -> BlueprintVariant | None:
         """Measure the smallest puzzles in real Factorio; the smallest one that reaches its rate counts."""
         cfg = sim.req.config  # the whole factory, all modules together
+        if is_multi(cfg):
+            return self._prove_multi(sim, found, best_map)
         # Modules do not depend on each other, so two neighbours show what the whole stack makes
         pair = min(2, sim.copies)
         share = cfg.target_items_per_sec / sim.copies
-        if sim.copies < MIN_COPIES_TO_ADD:  # else a slower module may still win with one more of it
-            looked = found[:SIMULATED]
-            alone = [sim.module_of[v.variant_id].model_copy(update={"variant_id": v.variant_id}) for v in looked]
-            good = {v.variant_id for v in worth_testing(alone, cfg, share, max(PROOF_TICKS, ticks_for_rate(share)), LONG_WARMUP_TICKS, lambda: sim.stop_requested)}
-            found = [v for v in looked if v.variant_id in good]
+        looked = found[:SIMULATED]
+        alone = [sim.module_of[v.variant_id].model_copy(update={"variant_id": v.variant_id}) for v in looked]
+        good = {v.variant_id for v in worth_testing(alone, cfg, share, max(PROOF_TICKS, ticks_for_rate(share)), LONG_WARMUP_TICKS, lambda: sim.stop_requested)}
+        if sim.copies < MIN_COPIES_TO_ADD or len(good) < len(looked):
+            fast = [v for v in looked if v.variant_id in good]
+            # A slower module may still win with one more of it, when one more is little: not two and a third of 2440 tiles against two of 2912
+            most = min((sim.module_of[v.variant_id].area for v in fast), default=0) * sim.copies
+            found = [v for v in looked if v.variant_id in good or sim.module_of[v.variant_id].area * (sim.copies + 1) < most]
             if len(found) < len(looked):
                 sim.log(f"The simulator left out {len(looked) - len(found)} of {len(looked)} puzzles: too slow.")
         tried = to_measure(found)
+        enough = self._no_smaller_left(sim, tried, pair)
         for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
             rep = judge.checker(verify_variants_in_factorio)(
-                [stack(sim.module_of[v.variant_id], pair, cfg.pole_type) for v in tried], cfg, measure_ticks=max(PROOF_TICKS, ticks_for_rate(share)), warmup=warmup, stop=lambda: sim.stop_requested
+                [stack(sim.module_of[v.variant_id], pair, cfg.pole_type) for v in tried], cfg, measure_ticks=max(PROOF_TICKS, ticks_for_rate(share)), warmup=warmup, stop=lambda: sim.stop_requested, enough=enough
             )
             for line in game_notes(rep):
                 sim.log(line)
@@ -595,8 +714,8 @@ class ModuleSearch(SearchBase):
             judge.note(v, real.get(v.variant_id))
         target = cfg.target_items_per_sec
         for v in tried:
-            if judge.alone() and v.variant_id not in real:
-                continue  # not known to the simulator: not a test
+            if v.variant_id not in real:
+                continue  # not measured, or not known to the simulator: not a test
             rate = real.get(v.variant_id, 0.0)
             sim.note_test(v.area, rate, min(target, v.items_per_sec), judge.reaches(rate, min(target, v.items_per_sec), cfg.target_recipe))
         options: list[tuple[int, BlueprintVariant, int]] = []  # area, puzzle, number of modules
@@ -665,5 +784,89 @@ class ModuleSearch(SearchBase):
                         slow.items_per_sec = real[slow.variant_id]
                     score_variant(slow, sim.req.objective, cfg.target_items_per_sec)
                     best_map["cells"] = slow
+            self._record(sim, best_map, True, 0.0)
+        return ok
+
+    def _prove_multi(
+        self, sim: ContinuousSimJob, found: list[BlueprintVariant], best_map: dict[str, BlueprintVariant],
+    ) -> BlueprintVariant | None:
+        """Measure multi-product puzzles in Factorio: every product must reach >= 97% of plan, exits must stand
+        side by side on the right edge, and when any one product backs up, all others must keep >= 97% of plan."""
+        cfg = sim.req.config
+        total_goal = sum(o.items_per_sec for o in orders_of(cfg))
+        ticks = max(PROOF_TICKS, *(ticks_for_rate(o.items_per_sec) for o in orders_of(cfg)))
+        # Keep only layouts with side-by-side right exits and passing static backup isolation
+        clean_found = [v for v in found if exits_side_by_side(v, cfg)[0] and not check_backup_static(v, cfg)]
+        if not clean_found:
+            for v in found[:2]:
+                ok_ex, why_ex = exits_side_by_side(v, cfg)
+                if not ok_ex:
+                    sim.log(f"Layout rejected: {why_ex}.")
+                for prob in check_backup_static(v, cfg):
+                    sim.log(f"Layout rejected: {prob}.")
+            return None
+        looked = clean_found[:SIMULATED]
+        good = {v.variant_id for v in worth_testing(looked, cfg, total_goal, ticks, LONG_WARMUP_TICKS, lambda: sim.stop_requested)}
+        candidates = [v for v in looked if v.variant_id in good]
+        if len(candidates) < len(looked):
+            sim.log(f"The simulator left out {len(looked) - len(candidates)} of {len(looked)} puzzles: too slow.")
+        tried = to_measure(candidates)
+        real_prod: dict[str, dict[str, float]] = {}
+        rep: dict[str, Any] = {"results": [], "error": None}
+        for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
+            rep = judge.checker(verify_variants_in_factorio)(
+                tried, cfg, measure_ticks=ticks, warmup=warmup, stop=lambda: sim.stop_requested
+            )
+            for line in game_notes(rep):
+                sim.log(line)
+            real_prod = {r["variant_id"]: r["real_products"] for r in rep["results"] if "real_products" in r}
+            if sim.stop_requested or any(all_reach(rp, cfg, alone=judge.alone()) for rp in real_prod.values()):
+                break
+            if warmup == WARMUP_TICKS:
+                sim.log("Not all products at full speed yet. Measuring again after a longer run-up.")
+        for v in tried:
+            note_products(v, real_prod.get(v.variant_id), alone=judge.alone())
+            if v.variant_id in real_prod:
+                rp = real_prod[v.variant_id]
+                ok_all = all_reach(rp, cfg, alone=judge.alone())
+                sim.note_test(v.area, rp[v.products[0].item], v.products[0].planned, ok_all)
+        passing = [v for v in tried if v.variant_id in real_prod and all_reach(real_prod[v.variant_id], cfg, alone=judge.alone())]
+        ok: BlueprintVariant | None = None
+        for v in sorted(passing, key=lambda x: (x.area, len(x.entities))):
+            if sim.stop_requested:
+                break
+            if REQUIRE_BACKUP_ISOLATION and not judge.alone():
+                sim.engine_used = "Puzzle 3/3: checking backed-up exits in Factorio"
+                backup = verify_backup_in_factorio(v, cfg, measure_ticks=ticks, stop=lambda: sim.stop_requested)
+                if not backup["passed"]:
+                    for msg in backup.get("failures", []):
+                        sim.log(f"Refused ({v.tile_width}x{v.tile_height}): {msg}.")
+                    # Mark as failed by zeroing out its measured score ranking
+                    note_products(v, {p.item: 0.0 for p in v.products}, alone=False)
+                    continue
+                sim.log(f"Backup test passed for all {len(v.products)} products ({backup['elapsed_sec']}s).")
+            ok = v
+            break
+        unknown = [v for v in tried if v.variant_id not in real_prod] if judge.alone() else []
+        if ok is None and unknown:
+            ok = min(unknown, key=lambda v: (v.area, len(v.entities)))
+        with sim.lock:
+            best_map.pop("cells", None)
+            if ok is not None:
+                score_variant(ok, sim.req.objective, total_goal)
+                best_map["cells"] = ok
+                sim.keep("final", ok)
+                if ok.variant_id in real_prod:
+                    summary_txt = ", ".join(f"{p.item}: {real_prod[ok.variant_id].get(p.item, 0)}/{p.planned}/s" for p in ok.products)
+                    sim.log(f"The puzzle passed in {judge.place()}: {summary_txt} on {ok.area} tiles.")
+                else:
+                    sim.log(f"The simulator does not know the puzzle of {ok.area} tiles: it is shown not checked.")
+            else:
+                sim.log(f"No multi-product layout passed in {judge.place()} ({rep.get('error') or 'rate or backup check failed'}).")
+                if tried:
+                    slow = max(tried, key=lambda v: variant_worst_share(v, alone=judge.alone()) or 0.0)
+                    if (variant_worst_share(slow, alone=judge.alone()) or 0.0) > 0:
+                        score_variant(slow, sim.req.objective, total_goal)
+                        best_map["cells"] = slow
             self._record(sim, best_map, True, 0.0)
         return ok

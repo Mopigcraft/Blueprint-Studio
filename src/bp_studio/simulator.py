@@ -18,8 +18,9 @@ from typing import Any
 
 from bp_studio import own_machines
 from bp_studio.beacons import reaches
-from bp_studio.catalog import SILO, STAYS, rocket_parts_required, silo_times, BEACON_EFF, BELTS, BURNERS, COAL_PER_SEC, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, QUALITY_MULT, Research, fuel_per_sec, get_fluidbox_ports, get_recipe, left_per_craft, loop_items, port_fluids, scaled_module_effects, spoil_ticks, PUMP_PER_SEC, pipe_openings
+from bp_studio.catalog import SILO, STAYS, rocket_parts_required, silo_times, BEACON_EFF, BELTS, BURNERS, COAL_PER_SEC, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, QUALITY_MULT, Research, fuel_per_sec, get_fluidbox_ports, get_recipe, left_per_craft, loop_items, port_fluids, scaled_module_effects, spoil_ticks, stack_in, PUMP_PER_SEC, pipe_openings
 from bp_studio.models import BlueprintVariant, PlacedEntity, QualityTier, StudioConfig
+from bp_studio.multi import is_multi, orders_of, planned_rates, worst_share
 from bp_studio.flow import VEC
 from bp_studio.oracle import ARRIVES, RECOVERY_TICKS, STANDSTILL_TICKS, _detect_io_ports, _from_the_left, _item_products, _way, reaches_rate
 from bp_studio.chance import one_throw
@@ -347,6 +348,10 @@ def spec_of(v: BlueprintVariant, cfg: StudioConfig, research: Research, warmup: 
     gates: list[dict[str, Any]] = []
     nets, uses = pipe_nets(v, ins, outs, gates)
     target, _, kind = get_recipe(cfg.target_recipe).results[0]
+    if is_multi(cfg):
+        for o in orders_of(cfg):
+            if get_recipe(o.recipe).results[0][2] == "fluid":
+                raise Unsupported("multi-product fluid")
     for e in v.entities:
         if e.recipe:
             speed, prod = next(effects)
@@ -389,12 +394,23 @@ def spec_of(v: BlueprintVariant, cfg: StudioConfig, research: Research, warmup: 
     still = {"life": life, "standstill": STANDSTILL_TICKS, "recovery": RECOVERY_TICKS} if life else {}
     return {**still, **({"throw": one} if one else {}), **({"gates": gates} if gates else {}),
         "machines": machines, "stacks": stacks_of(machines), "arms": arms, "belts": belts, "nets": nets,
-        "feeds": [{"x": p["x"], "y": p["y"], "item": p["name"], "lane": p.get("lane", 0)} for p in ins if p["kind"] == "item"]
+        "feeds": [{"x": p["x"], "y": p["y"], "item": p["name"], "lane": p.get("lane", 0), "stack": stack_in(cfg, p["name"])} for p in ins if p["kind"] == "item"]
         + [{"x": e.x, "y": e.y, "item": n, "lane": lane, "until": warmup // 2} for e in v.entities if e.start and not e.recipe and e.name != "storage-tank" for n in e.start for lane in (1, 2)],
         "exits": [{"x": p["x"], "y": p["y"], "way": p["way"] if "way" in p else _way(v, p, True) if bare else (1, 0), **({"main": p["name"] == target} if life else {}), **({"takes": p["takes"]} if p.get("takes") else {})} for p in outs if p["kind"] == "item"],
         "product": target, "kind": kind, "plan": v.items_per_sec,
         "byproducts": {n: x for n, x in v.byproducts_per_sec.items() if n in _item_products(v, target, kind) and n not in (target, WASTE)}, "warmup": warmup, "measure": measure,
     }
+
+
+def product_rates_of(v: BlueprintVariant, cfg: StudioConfig, out: dict[str, Any]) -> dict[str, float]:
+    """Per-product output rates from the simulator for a multi-product layout."""
+    from bp_studio.planner import _short
+
+    planned = planned_rates(cfg)
+    got = {item: _short(float(out["outs"].get(item, 0.0))) for item in planned}
+    share = worst_share(got, planned)
+    blocked = any(out["outs"].get(n, 0.0) < x * share * 0.5 for n, x in v.byproducts_per_sec.items() if n != WASTE and n not in planned)
+    return {item: 0.0 for item in planned} if blocked else got
 
 
 def rate_of(spec: dict[str, Any], out: dict[str, Any]) -> float:

@@ -107,7 +107,8 @@ struct BeltIn { x: i32, y: i32, w: i32, h: i32, dir: usize, kind: String, enter:
     #[serde(default)] prio_in: Option<usize>, #[serde(default)] prio_out: Option<usize>, #[serde(default)] filter: Option<String> }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FeedIn { x: i32, y: i32, item: String, lane: usize, /** stops after so many ticks; 0: never */ #[serde(default)] until: u32 }
+struct FeedIn { x: i32, y: i32, item: String, lane: usize, /** stops after so many ticks; 0: never */ #[serde(default)] until: u32, /** things on each other */ #[serde(default = "one")] stack: u32 }
+fn one() -> u32 { 1 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExitIn { x: i32, y: i32, way: (i32, i32), #[serde(default)] main: bool,
@@ -349,7 +350,7 @@ pub fn run(spec: &Spec, rules: &Rules) -> Report {
     World::new(spec, rules).go(spec)
 }
 
-struct World<'a> { doors: Vec<(bool, Vec<Item>)>, turns: Vec<usize>, shares: Vec<bool>, chests: Vec<Chest>, stack: Vec<u32>, product: Item, lanes: Vec<Lane>, order: Vec<usize>, machines: Vec<Machine>, nets: Vec<Net>, gates: &'a [GateIn], names: Vec<String>, arms: Vec<Arm>, feeds: Vec<(usize, Item, f64)>, splits: Vec<Split>, tally: HashMap<(usize, Item), u64>, trace: bool, out: HashMap<Item, u64>, counting: bool, now: f64, shut: bool, rots: bool, life: Vec<f64>, waste: Item, new_id: u32, rules: &'a Rules }
+struct World<'a> { doors: Vec<(bool, Vec<Item>)>, turns: Vec<usize>, shares: Vec<bool>, chests: Vec<Chest>, stack: Vec<u32>, product: Item, lanes: Vec<Lane>, order: Vec<usize>, machines: Vec<Machine>, nets: Vec<Net>, gates: &'a [GateIn], names: Vec<String>, arms: Vec<Arm>, feeds: Vec<(usize, Item, f64, u32)>, splits: Vec<Split>, tally: HashMap<(usize, Item), u64>, trace: bool, out: HashMap<Item, u64>, counting: bool, now: f64, shut: bool, rots: bool, life: Vec<f64>, waste: Item, new_id: u32, rules: &'a Rules }
 
 impl<'a> World<'a> {
     fn new(spec: &'a Spec, rules: &'a Rules) -> Self {
@@ -455,11 +456,11 @@ impl<'a> World<'a> {
         for f in &spec.feeds {
             if let Some(&t) = tile.get(&(f.x, f.y)) {
                 let (item, until) = (id(&f.item), if f.until > 0 { f.until as f64 } else { f64::INFINITY });
-                if f.lane > 0 { feeds.push((2 * t + f.lane - 1, item, until)); continue }
+                if f.lane > 0 { feeds.push((2 * t + f.lane - 1, item, until, f.stack)); continue }
                 // The loader stands behind the entry: things ride in from there, they do not appear under a hand at the first tile
                 for l in 2 * t..2 * t + 2 {
                     lanes.push(Lane { passed: 0, len: TILE, speed: lanes[l].speed, next: Next::Lane(l, 0), things: VecDeque::new() });
-                    feeds.push((lanes.len() - 1, item, until));
+                    feeds.push((lanes.len() - 1, item, until, f.stack));
                 }
             }
         }
@@ -606,11 +607,11 @@ impl<'a> World<'a> {
             if first { self.splits[s].into = 1 - turn } else if second { self.splits[s].into = turn }
         }
         for k in 0..self.feeds.len() {
-            let (l, item, until) = self.feeds[k];
+            let (l, item, until, n) = self.feeds[k];
             if self.now >= until { continue }
             let at = self.lanes[l].things.back().map_or(self.lanes[l].speed - 1, |t| (t.at - GAP).min(self.lanes[l].speed - 1));
             self.new_id += 1;
-            if at >= 0 { self.lanes[l].things.push_back(Thing { at, item, n: 1, id: self.new_id, moved: 0, dies: self.now + self.life[item as usize] }) }
+            if at >= 0 { self.lanes[l].things.push_back(Thing { at, item, n, id: self.new_id, moved: 0, dies: self.now + self.life[item as usize] }) }
         }
     }
 

@@ -64,3 +64,21 @@ def test_exits_are_not_gathered_across_an_entry_on_the_right() -> None:
 def test_no_extra_belts_cost_nothing() -> None:
     b = compute_score(objective="balanced", area=100, width=10, height=10, transport_tiles=0, power_mw=0, items_per_sec=1, target=1)
     assert next(t for t in b.terms if t.key == "belts").tiles == 0
+
+
+def test_four_half_belt_exits_merge_into_two_belts() -> None:
+    """Four 11.25/s exits on blue belts cannot put three on one belt (one lane would take 22.5/s > 22.05/s),
+    so `_outputs` splits them into two pairs instead of giving up."""
+    from bp_studio.models import BeaconStrategy, ModulePreset
+    from bp_studio.module_search import whole_patterns
+
+    cfg = StudioConfig(
+        target_recipe="plastic-bar", target_items_per_sec=45.0,
+        belt_tier="express-transport-belt", inserter_tier="bulk-inserter",
+        module_preset=ModulePreset.MAX_PROD_SPEED_BEACONS, beacon_strategy=BeaconStrategy.AUTO,
+    )
+    four_exit = next(v for v in whole_patterns(cfg) if len(_detect_io_ports(v, cfg)[1]) == 4)
+    m = feeds.merged(four_exit, cfg)
+    assert m is not None
+    assert len(_detect_io_ports(m, cfg)[1]) == 2
+    assert feeds.extra_belts(m) < feeds.extra_belts(four_exit)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import warnings
 
 from draftsman.blueprintable import Blueprint
@@ -229,3 +230,57 @@ def test_a_factory_from_parts_is_compared_with_modules(monkeypatch: pytest.Monke
     sim = sessions.ContinuousSimJob("parts", sessions.SimRequest(config=cfg, save_result=False, warm_start=False, auto_verify_oracle=False, max_time_sec=300))
     sessions.StudioSessionManager()._run_continuous_sim(sim)
     assert not sim.error and [v.variant_id for v in sim.variants][0] == smaller and len(sim.variants) == 2
+
+
+@pytest.mark.parametrize("fails", ["nothing", "rows", "puzzle"])
+def test_long_rows_are_made_beside_the_puzzle(monkeypatch: pytest.MonkeyPatch, fails: str) -> None:
+    """Both begin at once with half of the threads each, and what goes wrong in one does not hold up the other."""
+    import threading
+    from bp_studio.scoring import score_variant
+
+    cfg = GEARS.model_copy(update={"target_items_per_sec": 60.0, "cpu_workers": 6})
+    both, threads = threading.Barrier(2, timeout=20), {}
+
+    def made(name: str, width: int) -> BlueprintVariant:
+        v = gears(False).model_copy(update={"variant_id": name, "tile_width": width, "tile_height": 40, "items_per_sec": 60.0, "real_items_per_sec": 60.0})
+        score_variant(v, "optimize_space", 60.0)
+        return v
+
+    def cells(self: object, sim: sessions.ContinuousSimJob, one: StudioConfig, best_map: dict[str, BlueprintVariant], __: object) -> bool:
+        both.wait()
+        threads["cells"] = (one.cpu_workers, sim.own_workers)
+        if fails == "puzzle":
+            raise RuntimeError("no puzzle")
+        best_map["cells"] = made("modules", 60)
+        with sim.lock:
+            sessions.StudioSessionManager._record(sim, best_map, True, 0.0)
+        return True
+
+    def rows(self: object, sim: sessions.ContinuousSimJob, whole: StudioConfig, best_map: dict[str, BlueprintVariant], beside: threading.Event) -> None:
+        threads["rows"] = whole.cpu_workers
+        both.wait()
+        if fails == "rows":
+            raise RuntimeError("no rows")
+        if fails == "puzzle":
+            assert beside.wait(20)
+            return
+        time.sleep(0.3)
+        best_map["long_rows"] = made("rows", 30)
+
+    monkeypatch.setattr(sessions.StudioSessionManager, "_run_cells", cells)
+    monkeypatch.setattr(sessions.StudioSessionManager, "_run_long_rows", rows)
+    monkeypatch.setattr(sessions, "whole_patterns", lambda _: [])
+    monkeypatch.setattr(sessions, "oracle_available", lambda: True)
+    monkeypatch.setattr(sessions, "vlsi_engine_available", lambda: False)  # no block: only the two are compared
+    monkeypatch.setattr(sessions, "choose_copies", lambda *_: 2)
+    monkeypatch.setattr(sessions.judge, "alone", lambda: False)
+    sim = sessions.ContinuousSimJob("both", sessions.SimRequest(config=cfg, save_result=False, warm_start=False, auto_verify_oracle=False, max_time_sec=60))
+    sessions.StudioSessionManager()._run_continuous_sim(sim)
+    assert threads.get("rows") == 3, (sim.error, sim.copies, sim.event_log)
+    assert threads["cells"][0] == 3 and sim.lent_workers == 0
+    state = {x["name"]: x for x in sim.step_report()}["rows"]
+    assert state["state"] == "done" and (fails != "nothing" or 0.2 <= state["seconds"] < 5)
+    if fails == "puzzle":
+        assert sim.error == "no puzzle"
+    else:
+        assert not sim.error and [v.variant_id for v in sim.variants] == (["modules"] if fails == "rows" else ["rows", "modules"]), sim.event_log

@@ -54,7 +54,7 @@ function findShow() {
   }));
   const on = what.querySelector(".find-row.on");
   if (on) on.scrollIntoView({block: "nearest"});
-  el("findPrev").disabled = el("findNext").disabled = n < 2;
+  for (const id of ["findPrev", "findNext"]) offFor(el(id), n < 2 ? "why_one_hit" : "");
   // The saved blueprints belong to the production line
   const saved = el("findSaved");
   saved.hidden = !q || document.body.classList.contains("mode-mall");
@@ -100,7 +100,7 @@ function drawFound(ctx) {
   f.list.forEach((e, k) => {
     const now = k === f.at, pad = now ? 0.32 : 0.18;
     ctx.lineWidth = w(now ? 3 : 1.5);
-    ctx.strokeStyle = now ? "#ffffff" : skin("accent");
+    ctx.strokeStyle = skin(now ? "text" : "accent");
     if (now) { ctx.shadowColor = skin("accent"); ctx.shadowBlur = 12; }
     ctx.strokeRect((e.x - pad) * cell, (e.y - pad) * cell, (e.width + pad * 2) * cell, (e.height + pad * 2) * cell);
     ctx.shadowBlur = 0;

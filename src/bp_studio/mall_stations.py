@@ -3,7 +3,8 @@
 One station: the right machine, requester chests with an inserter each on its west side (robots bring the ingredients), a
 product chest limited by slots on its east side and, for a fluid, a pipe down to the bottom of the station with a display
 panel beside it: that tile is where the player's pipe joins. The stations stand in a row east of the last block and are
-added to the finished layout of the blocks, which stays as it was.
+added to the finished layout of the blocks, which stays as it was. Where several stations of one planet take the same
+fluid, pipes under the row join them: one pipe from the south feeds them all (the page of one station stays as it is).
 
 West to east, a machine W tiles wide:  requester chest | inserter | machine | inserter | product chest
 """
@@ -18,6 +19,8 @@ from bp_studio.catalog import INSERTERS, MACHINES, RECIPES, get_fluidbox_ports
 from bp_studio.mall import (
     EAST,
     INSERTER_PER_SEC,
+    NORTH,
+    SOUTH,
     TEXT,
     WEST,
     MallProduct,
@@ -28,7 +31,8 @@ from bp_studio.mall import (
     _stack,
     fluid_of,
 )
-from bp_studio import words
+from bp_studio import storms, words
+from bp_studio.models import PlacedEntity
 
 ASSEMBLER = ""  # the player's assembler (it must take fluids: 2 or 3)
 # recipe -> the machine of its station
@@ -221,6 +225,51 @@ def build_station(p: MallProduct, req: MallRequest) -> dict[str, Any]:
             "free": [t for t in free if t not in taken]}
 
 
+# ---------------------------------------------------------------- one inlet for each fluid
+
+
+def _one_inlet(wet: list[dict[str, Any]], top: int, mark: int) -> tuple[list[Placed], list[dict[str, Any]], int] | None:
+    """Pipes under the stations of one planet, so that each fluid comes in at one place: one row for each fluid that more
+    than one station takes, and a pipe down to the south edge under the rows of the other fluids. `wet`: the ports, west
+    to east; `top`: rows the stations fill; `mark`: the page number of these pipes. None when no fluid is taken twice."""
+    users: dict[str, list[dict[str, Any]]] = {}
+    for s in wet:
+        users.setdefault(s["name"], []).append(s)
+    shared = [n for n, v in users.items() if len(v) > 1]
+    if not shared:
+        return None
+    # a free row under the lowest station, then every other row: pipes side by side would join
+    rows = {n: top + 1 + 2 * k for k, n in enumerate(shared)}
+    span = {n: (users[n][0]["x"], users[n][-1]["x"]) for n in shared}
+    bottom = max(rows.values()) + (len(users) > 1)
+    parts: dict[tuple[int, int], tuple[str, int | None]] = {}
+    inlets = []
+    for name, group in users.items():
+        for s in group:
+            x, end = s["x"], rows[name] if name in rows and s is not group[0] else bottom
+            crossed = {h for n, h in rows.items() if n != name and h <= end and span[n][0] - 1 <= x <= span[n][1] + 1}
+            y = s["y"] + 1
+            while y <= end:
+                if y + 1 in crossed:  # under the rows of other fluids
+                    last = y + 1
+                    while last + 2 in crossed:
+                        last += 2
+                    parts[x, y], parts[x, last + 1] = ("pipe-to-ground", NORTH), ("pipe-to-ground", SOUTH)
+                    y = last + 2
+                    continue
+                parts[x, y] = ("pipe", None)
+                y += 1
+        first = group[0]
+        inlets.append({"x": first["x"], "y": bottom, "name": name, "edge": "joined" if len(group) > 1 else "station",
+                       "for": first["recipe"], **({"stations": [s["recipe"] for s in group]} if len(group) > 1 else {})})
+    for name, y in rows.items():
+        for x in range(span[name][0], span[name][1] + 1):
+            parts.setdefault((x, y), ("pipe", None))
+    ents = [Placed(n, x + 0.5, y + 0.5, d, {}, mark) for (x, y), (n, d) in parts.items()]
+    ents += [Placed("display-panel", u["x"] - 0.5, bottom + 0.5, None, users[u["name"]][0]["sign"].extra, mark) for u in inlets]
+    return ents, inlets, bottom + 1
+
+
 # ---------------------------------------------------------------- the row
 
 
@@ -228,6 +277,28 @@ def empty_layout() -> dict[str, Any]:
     """The layout of a mall with no blocks: a list of station things only."""
     return {"entities": [], "machines": [], "entries": {}, "quiet": {}, "width": 0, "height": 0, "bus": [], "pieces": [],
             "notes": [], "units": [], "src": {}, "slower": 1.0, "fluids": [], "fill_first_min": 0.0}
+
+
+def _guard(ents: list[Placed], fluids: list[dict[str, Any]]) -> None:
+    """Lightning rods for what stands on Fulgora (`storms.py`), in free tiles of that page: below it if need be, never
+    beside it, where the other pages are."""
+    from bp_studio.mall_blocks import MACHINES
+
+    things, column = [], {}
+    for e in ents:
+        side = MACHINES[e.name].width if e.name in MACHINES else 2 if e.name == "substation" else 1
+        x, y = int(math.floor(e.x - side / 2 + 1e-6)), int(math.floor(e.y - side / 2 + 1e-6))
+        things.append(PlacedEntity(name=e.name, x=x, y=y, width=side, height=side))
+    for e, t in zip(ents, things):
+        column.update({x: e.col for x in range(t.x, t.x2)})
+    taken = {(x, y) for t in things for x in range(t.x, t.x2) for y in range(t.y, t.y2)}
+    taken |= {(t.x + dx, t.y + dy) for t in things if t.name == "display-panel" for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+    taken |= {(f["x"], f["y"] + k) for f in fluids for k in range(1, 9)}  # the way of the player's pipe to an inlet
+    x0, x1 = min(t.x for t in things), max(t.x2 for t in things)
+    y0, y1 = min(t.y for t in things), max(t.y2 for t in things)
+    spots = storms.rod_places(things, taken, [(x0, y0, x1, y1 + more) for more in (0, 2, 4, 8)])
+    for x, y in spots or []:
+        ents.append(Placed(storms.ROD, x + 0.5, y + 0.5, 0, {}, column.get(x, ents[0].col)))
 
 
 def append(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
@@ -247,22 +318,58 @@ def append(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
         free += [(lay["width"] + dx, y, -1) for dx in range(GAP) for y in range(5)]
     height, planet = lay["height"], None
     done: list[Placed] = []  # the groups before this one, each joined into one power network
+    wet: list[dict[str, Any]] = []  # the ports of the group being laid out
+    signs: dict[int, Placed] = {}  # panels of stations whose port is fed by a joined pipe: on their own page only
+    top, group = 0, 0
+
+    def close() -> None:
+        """Join the pipes of the group that ends here; it gets one inlet for each fluid."""
+        nonlocal height, group, top
+        mark = -2 - group  # not -1: the poles of the gap have it, and the test in the game takes these pipes with their stations only
+        if joined := _one_inlet(wet, top, mark):
+            gone = {(s["x"] - 1, s["y"]) for s in wet}
+            for e in [e for e in ents if e.name == "display-panel" and (int(e.x), int(e.y)) in gone]:
+                signs[e.col] = e
+                ents.remove(e)
+            ents.extend(joined[0])
+            fluids.extend(joined[1])
+            height = max(height, joined[2])
+            for s in wet:
+                pieces[s["k"]]["joined"] = mark
+        else:
+            fluids.extend({"x": s["x"], "y": s["y"], "name": s["name"], "edge": "station", "for": s["recipe"]} for s in wet)
+        wet.clear()
+        top, group = 0, group + 1
+
     for p in wanted:
         s = build_station(p, req)
         k = len(pieces)
         if planet_of(p.recipe) != planet:
-            planet = planet_of(p.recipe)
+            if wet:
+                close()
+            top = 0
             _join_power(ents, free, req.pole)
+            if planet == "fulgora":
+                _guard(ents, fluids)
+            planet = planet_of(p.recipe)
             done, ents, free = done + ents, [], []
             x += PLANET_GAP - BETWEEN if pieces else 0
         ents += [Placed(e.name, e.x + x, e.y, e.direction, e.extra, k) for e in s["entities"]]
         m = s["machine"]
         machines.append({**m, "x": m["x"] + x, "col": k, "chest": [m["chest"][0] + x, m["chest"][1]]})
+        port = None
         if s["port"]:
-            fluids.append({"x": s["port"][0] + x, "y": s["port"][1], "name": s["fluid"], "edge": "station", "for": p.recipe})
+            port = {"x": s["port"][0] + x, "y": s["port"][1], "name": s["fluid"]}
+            sign = next(e for e in ents[-len(s["entities"]):] if e.name == "display-panel")
+            wet.append({**port, "recipe": p.recipe, "k": k, "sign": sign})
+        top = max(top, s["height"])
         free += [(fx + x, fy, k) for fx, fy in s["free"]]
-        pieces.append({"from": x, "width": s["width"], "heads": False, "station": p.recipe, **({"planet": planet} if planet else {})})
+        pieces.append({"from": x, "width": s["width"], "heads": False, "station": p.recipe, **({"planet": planet} if planet else {}),
+                       **({"port": port} if port else {})})
         height = max(height, s["height"])
         x += s["width"] + BETWEEN
+    close()
     _join_power(ents, free, req.pole)
-    return {**lay, "entities": done + ents, "machines": machines, "pieces": pieces, "fluids": fluids, "width": x - BETWEEN, "height": height}
+    if planet == "fulgora":
+        _guard(ents, fluids)
+    return {**lay, "entities": done + ents, "machines": machines, "pieces": pieces, "fluids": fluids, "signs": signs, "width": x - BETWEEN, "height": height}

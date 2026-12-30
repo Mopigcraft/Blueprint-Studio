@@ -112,6 +112,7 @@ function labWhy(id, machine) {
 async function labRead(text, cat) {
   if (!String(text || "").trim()) return {error: "empty"};
   if (text.length > LAB_MOST_CHARS) return {error: "big"};
+  if (/^\s*"?https?:\/\/\S+\s*$/i.test(text)) return {error: "address"};  // the page's address, not the list it exports
   const clean = text.replace(/^\uFEFF/, "");
   const head = clean.split("\n", 6);
   const at = head.findIndex(l => /(^|[,;\t"])(Item|Recipe)($|[,;\t"\r])/.test(l));
@@ -204,7 +205,7 @@ function labMachineLists(machine) {
 }
 // ---- end of factoriolab reading ----
 
-const LAB = {got: null, at: 0, asked: 0};
+const LAB = {got: null, at: 0, asked: 0, also: new Set()};  // also: the further products taken onto the same line
 const labSelect = (id, value) => { const s = el(id); return s && [...s.options].some(o => o.value === value) ? s : null; };
 // The list of furnaces is found by its id, when the page has one
 const labFurnace = value => [...document.querySelectorAll('select[id*="Furnace"]')].find(s => [...s.options].some(o => o.value === value));
@@ -252,7 +253,7 @@ function labShow() {
   el("labList").replaceChildren(...got.products.map((p, k) => {
     const row = labNode("label", "flab-row"), radio = labNode("input");
     radio.type = "radio"; radio.name = "labPick"; radio.checked = k === LAB.at;
-    radio.onchange = () => { LAB.at = k; labShowPlan(); };
+    radio.onchange = () => { LAB.at = k; LAB.also.delete(k); labShowPlan(); };
     const many = p.machines === null ? "" : ` · ${fill(t("lab_count"), {n: fmtNum(p.machines, Number.isInteger(p.machines) ? 0 : 2), m: itemName(p.machine)})}`;
     row.style.animationDelay = `${Math.min(k, 8) * 25}ms`;
     row.append(radio, makeIcon(p.recipe), labNode("b", "", labName(p.recipe)), labNode("small", "", rateWords(p.rate) + many));
@@ -269,15 +270,37 @@ function labShow() {
   labShowPlan();
 }
 
+// A plan with several products: up to two more may come onto the same line
+function labShowAlso() {
+  const list = LAB.got.products, main = list[LAB.at], unit = labUnitNow();
+  const rows = list.map((p, k) => [p, k]).filter(([, k]) => k !== LAB.at);
+  // what is the same product as the first one, or as one ticked already, does not count twice
+  const item = x => (catalog.recipes.find(r => r.name === x.recipe) || {}).product;
+  const taken = k => item(list[k]) === item(main) || [...LAB.also].some(j => j !== k && item(list[j]) === item(list[k]));
+  for (const k of [...LAB.also]) if (!list[k] || item(list[k]) === item(main)) LAB.also.delete(k);
+  el("labAlso").hidden = !rows.length;
+  el("labAlsoList").replaceChildren(...rows.map(([p, k]) => {
+    const row = labNode("label", "tick"), box = labNode("input");
+    box.type = "checkbox"; box.checked = LAB.also.has(k); box.dataset.k = k;
+    offFor(box, box.checked ? "" : taken(k) ? "why_chosen" : LAB.also.size >= MORE_MOST ? "why_three" : "");
+    box.onchange = () => { if (box.checked) LAB.also.add(k); else LAB.also.delete(k); labShowPlan(); el("labAlsoList").querySelector(`[data-k="${k}"]`).focus(); };
+    row.append(box, makeIcon(p.recipe), labNode("span", "", `${labName(p.recipe)}, ${fmtNum(p.rate, Number.isInteger(p.rate) ? 0 : 2)}${unit ? `/${t(`lab_u_${unit}`)}` : ""}`));
+    return row;
+  }));
+  el("labUse").textContent = t(LAB.also.size ? "lab_use_many" : "lab_use");
+}
+
 function labShowPlan() {
+  labShowAlso();
   const p = LAB.got.products[LAB.at], unit = labUnitNow(), use = el("labUse");
-  use.disabled = !p || !unit;
+  offFor(use, !p ? "why_product" : !unit ? "lab_pick_unit" : "");
   el("labPlan").replaceChildren();
   if (!p) return;
   if (!unit) { el("labPlan").append(labNode("p", "score-note", t("lab_pick_unit"))); return; }
   const persec = p.rate / LAB_UNIT_SEC[unit], {take, left} = labPlan(p);
   const set = clampRate(persec);
-  const lines = [[`${t("target_rate")}: ${shownRate(set)}/s`], ...take];
+  const rates = [set, ...[...LAB.also].map(k => clampRate(LAB.got.products[k].rate / LAB_UNIT_SEC[unit]))];
+  const lines = [[`${t("target_rate")}: ${rates.map(r => `${shownRate(r)}/s`).join(" + ")}`], ...take];
   const line = (head, words) => { const d = labNode("p", "score-note"); d.append(labNode("b", "", `${head} `), words); return d; };
   el("labPlan").append(line(t("lab_take"), lines.map(x => x[0]).join(", ")));
   if (set !== persec) el("labPlan").append(labNode("p", "score-note warn", fill(t("lab_clamped"), {a: shownRate(RATE_LEAST), b: shownRate(RATE_MOST), v: shownRate(persec)})));
@@ -289,7 +312,7 @@ async function labTake(text) {
   await loadGameNames();
   const got = text.trim() ? await labRead(text, catalog) : null;
   if (asked !== LAB.asked) return;  // newer text came meanwhile
-  LAB.got = got; LAB.at = 0;
+  LAB.got = got; LAB.at = 0; LAB.also.clear();
   for (const r of document.querySelectorAll('input[name="labUnit"]')) r.checked = false;
   labShow();
 }
@@ -301,13 +324,18 @@ async function labUse() {
   el("dlgLab").close();
   // as a click on the product in the list
   selectedRecipe = rec.name;
+  moreProducts = cleanMore([...LAB.also].map(k => ({recipe: LAB.got.products[k].recipe, rate: LAB.got.products[k].rate / LAB_UNIT_SEC[unit]})),
+    rec.name, catalog.recipes, [RATE_LEAST, RATE_MOST]);
+  renderProducts();
   setTargetBadge(rec.name, recName(rec));
   setRate(p.rate / LAB_UNIT_SEC[unit]);
   renderResultHead();
   renderRecipeGrid();
+  allIntermediatesCache = [];
   await refreshSupplyPreview(true);
   for (const [, apply] of take) apply();
   keepSoon();
+  offerOwnTab(rec.name);
 }
 
 el("labOpen").onclick = () => { el("dlgProduct").close(); openDlg("dlgLab"); labShow(); if (!touchOnly()) el("labText").focus(); };

@@ -4,7 +4,7 @@
 const PF_SIZES = [45, 75];
 const PLATFORM = {built: null, check: null, busy: false, ask: 0, gear: {spm: 45}};
 (() => { const kept = PREFS.platform; if (kept && PF_SIZES.includes(kept.spm)) PLATFORM.gear.spm = kept.spm; })();
-const platformPrefs = () => PLATFORM.gear;
+let platformPrefs = () => PLATFORM.gear;
 
 function platformOpen() {
   platformFace();
@@ -26,8 +26,8 @@ function platformFace() {
     return b;
   }));
   el("pfVerify").classList.toggle("hidden", noGame());
-  el("pfVerify").disabled = PLATFORM.busy || !PLATFORM.built;
-  el("pfCopy").disabled = !PLATFORM.built;
+  offFor(el("pfVerify"), PLATFORM.busy ? "why_busy" : !PLATFORM.built ? "why_no_layout" : "", PLATFORM.busy ? "pfStop" : "");
+  offFor(el("pfCopy"), !PLATFORM.built ? "why_no_layout" : "");
   el("pfStop").classList.toggle("hidden", !PLATFORM.busy);
 }
 
@@ -42,10 +42,12 @@ function platformRender() {
     owLine(t("pf_rockets"), fmtNum(p.rockets), t("pf_rockets_d")));
   el("pfSend").replaceChildren(...Object.entries({"space-platform-starter-pack": 1, ...p.materials}).map(([name, n]) => pwRow(name, pwName(name), fmtNum(n))));
   el("pfSaid").textContent = !c ? "" : c.ok ? fill(t(c.passed ? "pf_ok" : "pf_low"), {a: fmtNum(c.real, 1), b: fmtNum(c.planned)}) : `${t("ow_err")} ${c.error}`;
-  el("pfSaid").classList.toggle("warn", !!c && !c.passed);
+  el("pfSaid").classList.toggle("warn", !!c && c.ok && !c.passed);
+  el("pfSaid").classList.toggle("bad", !!c && !c.ok);
+  el("pfSaid").setAttribute("role", c && !c.ok ? "alert" : "status");
 }
 
-function pfSay(text, bad = false) { el("pfStatus").textContent = text; el("pfStatus").classList.toggle("bad", bad); }
+function pfSay(text, bad = false) { sayError(el("pfStatus"), el("pfError"), text, bad); }
 function pfWait(on) {  // the line that asks to choose gives way to the wheel
   el("pfWait").classList.toggle("on", on); el("pfStageSlot").setAttribute("aria-busy", String(on));
   el("pfEmpty").classList.toggle("hidden", on || !!PLATFORM.built);

@@ -18,11 +18,12 @@ import time
 from typing import Any
 
 from bp_studio.beacons import reaches
-from bp_studio.catalog import STAYS, BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, QUALITY_MULT, PoleSpec, fuel_per_sec, get_fluidbox_ports, get_recipe, left_per_craft, scaled_module_effects
+from bp_studio.catalog import STAYS, BEACON_EFF, BELTS, FUEL_ITEM, MACHINES, PIPE_TUNNEL_REACH, POLES, QUALITY_MULT, PoleSpec, fuel_per_sec, get_fluidbox_ports, get_recipe, left_per_craft, scaled_module_effects, stack_in, stack_made, stacks_in
 from bp_studio.flow import check_flow, check_fluids, one_lane_entries
 from bp_studio.oracle import LANES
 from bp_studio.layout import _count_beacons_per_machine, poles_for
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StageReport, StudioConfig, TileMode
+from bp_studio.multi import is_multi, make_product_rates, planned_rates
 from bp_studio.pieces import UNDERGROUND_SPAN, VEC, Piece, Port, Tile, _Network, is_belt, is_pipe, rotate, step, tiles_of
 from bp_studio.planner import WASTE, DagSolution, _short, estimate_power_mw
 from bp_studio.procs import run_stoppable
@@ -31,6 +32,7 @@ from bp_studio.vlsi_bridge import RUST_BIN
 
 TOOLS = ("squeeze", "shorten", "swap", "rebuild", "nudge")  # as in tighten.rs
 MIXED_FULL = 0.95  # how full a belt into a mixer may be planned
+LANE_FULL = 0.9  # how full one lane may be planned that arms or a belt from the side fill
 LANE_SAFE = 0.75  # how full a belt fed by machines may be planned
 
 
@@ -45,9 +47,9 @@ class CellLayout:
     needs: dict[str, float]
     capacity: float
     extra: dict[str, float] = field(default_factory=dict)  # byproducts of one copy: they have to be taken away
-    uneven: set[int] = field(default_factory=set)  # outputs that fill mostly one lane of their belt
-    narrow: set[Tile] = field(default_factory=set)  # entries that take things from one lane of their belt only
-    others: list[Piece] = field(default_factory=list)  # other layouts of this cell that work in Factorio
+    uneven: set[int] = field(default_factory=set, kw_only=True)  # outputs that fill mostly one lane of their belt
+    narrow: set[Tile] = field(default_factory=set, kw_only=True)  # entries that take things from one lane of their belt only
+    others: list[Piece] = field(default_factory=list, kw_only=True)  # other layouts of this cell that work in Factorio
 
 
 @dataclass
@@ -68,11 +70,12 @@ class Factory:
     flow_problems: list[str] = field(default_factory=list)
     state: dict[str, Any] = field(default_factory=dict)  # where the solver can go on from
     gaps: int = 0  # how many times entries of the same raw material are interrupted
+    exit_gaps: int = 0  # how many times multi-product exits on the right edge are not next to each other
 
     @property
     def cost(self) -> tuple[int, int]:
         """Smaller first; with the same area the one built from fewer things. Every gap between equal entries counts as 1% more."""
-        return round(self.area * (1 + 0.01 * self.gaps)), len(self.entities)
+        return round(self.area * (1 + 0.01 * self.gaps + 0.10 * self.exit_gaps)), len(self.entities)
 
     @property
     def area(self) -> int:
@@ -85,6 +88,35 @@ class _Net:
     kind: str
     sources: list[tuple[int, int]]  # (piece, output index); empty = enters through the left wall
     sinks: list[tuple[int, int]]  # empty = leaves through the right wall
+    flow: float | None = None  # explicit rate for display panel when a net carries a split share
+    exit_group: int = 0  # > 0: leaves side by side with other exits in the same group on the right edge
+
+
+def output_splitter(item: str, belt_tier: str, priority_internal: bool = True) -> Piece:
+    """1-to-2 splitter for a product that is both sent out on the right edge and used inside.
+
+    Port 0 (left side, north when facing East) feeds internal consumers; port 1 (right side) leaves to the right edge.
+    With `priority_internal`, internal machines take what they need and the rest overflows to the exit; without it,
+    both sides share 50/50 (which prevents an over-provisioned internal consumer from starving the exit).
+    """
+    belt = BELTS[belt_tier]
+    rules = {"output_priority": "left"} if priority_internal else None
+    sp = PlacedEntity(name=belt.splitter_name, x=0, y=0, width=1, height=2, direction=Direction21.EAST, role="in_belt", splitter=rules)
+    return Piece(
+        [sp], 1, 2,
+        [Port(item, "item", (0, 0), Direction21.EAST.value, True)],
+        [Port(item, "item", (0, 0), Direction21.EAST.value, False), Port(item, "item", (0, 1), Direction21.EAST.value, False)],
+    )
+
+
+def fluid_tee(fluid: str) -> Piece:
+    """1x1 pipe joining an internal consumer and an external exit for a fluid product that is also used inside."""
+    p = PlacedEntity(name="pipe", x=0, y=0, direction=Direction21.EAST, role="pipe", fluid_name=fluid)
+    return Piece(
+        [p], 1, 1,
+        [Port(fluid, "fluid", (0, 0), Direction21.EAST.value, False)],
+        [Port(fluid, "fluid", (0, 0), Direction21.EAST.value, False), Port(fluid, "fluid", (0, 0), Direction21.EAST.value, False)],
+    )
 
 
 def mixer(item: str, into: int, out: int, belt_tier: str) -> Piece:
@@ -149,6 +181,9 @@ def share_lanes(cells: list[CellLayout], cfg: StudioConfig) -> list[CellLayout] 
     A small junction of its own puts both ingredients on it. None when no two cells have such a pair.
     """
     lane = BELTS[cfg.belt_tier].items_per_sec / 2
+    inside = {i for c in cells for i in (c.item, *c.extra)}
+    thick = thick_items(cells, cfg)
+    high = {i: thick.get(i, 1) if i in inside else stack_in(cfg, i) for c in cells for i in c.needs}
     made = [_paired(c.piece) for c in cells]
     # A cell takes part with all its pairs or not at all, so a pair may lose users when another one has too few
     good = {p for _, pairs in made for p in pairs}
@@ -184,14 +219,15 @@ def share_lanes(cells: list[CellLayout], cfg: StudioConfig) -> list[CellLayout] 
                 needs[item] -= parts[k]
                 if not rest:
                     needs[item] = 0.0
-            needs[f"{a}|{b}"] = room(*parts)
+            needs[f"{a}|{b}"] = room(parts[0] / high[a], parts[1] / high[b])
         needs = {i: r for i, r in needs.items() if r > 0 or any(q.item == i for q in piece.inputs)}
         out.append(replace(c, piece=piece, needs=needs, others=[]))
     belt = BELTS[cfg.belt_tier].belt_name
     for pair in sorted(good):
         a, b = pair
-        whole = sum(flow[pair])
-        copies = max(1, math.ceil(max(flow[pair]) / lane - 0.005), math.ceil(whole / (2 * lane) - 0.005))
+        load = [flow[pair][0] / high[a], flow[pair][1] / high[b]]
+        whole = sum(load)
+        copies = max(1, math.ceil(max(load) / lane - 0.005), math.ceil(whole / (2 * lane) - 0.005))
         junction = Piece(
             [PlacedEntity(name=belt, x=0, y=y, direction=d, role="in_belt") for y, d in ((0, Direction21.SOUTH), (1, Direction21.EAST), (2, Direction21.NORTH))], 1, 3,
             [Port(a, "item", (0, 0), Direction21.SOUTH.value, False), Port(b, "item", (0, 2), Direction21.NORTH.value, False)],
@@ -200,6 +236,76 @@ def share_lanes(cells: list[CellLayout], cfg: StudioConfig) -> list[CellLayout] 
         # as much as its users count, so that the two sides of the belt agree
         rate = sum(c.needs.get(f"{a}|{b}", 0.0) * c.copies for c in out) / copies
         out.insert(0, CellLayout(f"{a}|{b}", copies, junction, rate, {a: flow[pair][0] / copies, b: flow[pair][1] / copies}, rate))
+    return out
+
+
+def joint(item: str, belt_tier: str) -> Piece:
+    """Two belts of one thing become one: each joins it from its own side and has a lane for itself."""
+    belt = BELTS[belt_tier].belt_name
+    e, s, n = Direction21.EAST, Direction21.SOUTH, Direction21.NORTH
+    body = [PlacedEntity(name=belt, x=0, y=y, direction=d, role="in_belt") for y, d in ((0, s), (1, e), (2, n))]
+    return Piece(body, 1, 3, [Port(item, "item", (0, 0), s.value, False), Port(item, "item", (0, 2), n.value, False)], [Port(item, "item", (0, 1), e.value, False)])
+
+
+def _onto_belts(entities: list[PlacedEntity], item: str) -> list[int]:
+    """Numbers of the arms that put `item` from the machines that make it onto a belt."""
+    makers = {t for e in entities if e.recipe and any(n == item for n, _, _ in get_recipe(e.recipe).results) for t in tiles_of(e)}
+    belts = {t for e in entities if is_belt(e) for t in tiles_of(e)}
+    out = []
+    for k, e in enumerate(entities):
+        if e.role != "inserter" or e.filters:
+            continue
+        dx, dy = VEC[e.direction.value]
+        reach = 2 if e.name == "long-handed-inserter" else 1
+        if (e.x + dx * reach, e.y + dy * reach) in makers and (e.x - dx * reach, e.y - dy * reach) in belts:  # it points to where it takes
+            out.append(k)
+    return out
+
+
+def in_stacks(entities: list[PlacedEntity], item: str) -> list[PlacedEntity]:
+    """The same layout with stack inserters wherever `item` is put on a belt; long arms stay, nothing else reaches as far."""
+    these = {k for k in _onto_belts(entities, item) if entities[k].name not in ("stack-inserter", "long-handed-inserter")}
+    return [e.model_copy(update={"name": "stack-inserter"}) if k in these else e for k, e in enumerate(entities)] if these else entities
+
+
+def lays_stacks(entities: list[PlacedEntity], item: str) -> bool:
+    """Does all of `item` that leaves the machines for a belt lie in stacks?"""
+    arms = _onto_belts(entities, item)
+    return bool(arms) and all(entities[k].name == "stack-inserter" for k in arms)
+
+
+def _one_sided(p: Piece, item: str) -> float:
+    """How much of `item` leaves on the fuller lane of its belt, 0.5 to 1."""
+    made: dict[tuple[int, int, int], dict[str, float]] = {}
+    check_flow(p.entities, {}, True, made=made)
+    worst = 0.5
+    for q in p.outputs:
+        if q.item == item and q.kind == "item":
+            left, right = (made.get((*q.tile, lane), {}).get(item, 0.0) for lane in (0, 1))
+            worst = max(worst, max(left, right) / (left + right) if left + right else 1.0)
+    return worst
+
+
+def thick_items(cells: list[CellLayout], cfg: StudioConfig) -> dict[str, float]:
+    """What cells hand to each other in stacks, and how many times more of it than of single pieces a belt then carries.
+
+    So full a belt is counted by its fuller lane: arms fill one, and a belt that joins another from the side goes on one lane
+    whatever it brought. Two cells of cable on one belt, 97 a second each, gave 120 and the factory made 62% of its plan."""
+    high = stack_made(cfg)
+    if high == 1 or is_multi(cfg):
+        return {}
+    used = {i for c in cells for i in c.needs}
+    extra = {i for c in cells for i in c.extra}
+    belt = BELTS[cfg.belt_tier].items_per_sec
+    out: dict[str, float] = {}
+    for i in sorted({c.item for c in cells} & used - extra):
+        makers = [c for c in cells if c.item == i]
+        if sum(c.copies * c.rate for c in makers) <= belt * LANE_SAFE:
+            continue  # single pieces fit on one belt: nothing depends on the stacks
+        pieces = [p for c in makers for p in (c.piece, *c.others)]
+        if all(lays_stacks(p.entities, i) for p in pieces):
+            exits = sum(c.copies * sum(q.item == i for q in c.piece.outputs) for c in makers)
+            out[i] = high / (2.0 * (max(_one_sided(p, i) for p in pieces) if exits == 1 else 1.0))
     return out
 
 
@@ -257,16 +363,20 @@ class NoPort(Unbuildable):
 
 
 class Assembler:
-    def __init__(self, cells: list[CellLayout], cfg: StudioConfig, copies: int = 1, mixers: bool = False, lanes: int = 1, full: float = MIXED_FULL) -> None:
+    def __init__(
+        self, cells: list[CellLayout], cfg: StudioConfig, copies: int = 1, mixers: bool = False, lanes: int = 1, full: float = MIXED_FULL, own_inputs: bool = False,
+    ) -> None:
         """`copies`: how many of these factories will be stacked, so that the whole stack can be about square.
 
         `mixers`: belts that cannot be dealt to the cells one by one are joined by splitters. `lanes`: how much wider than
         usual the lanes between the cells may be at first. `full`: share of a belt that is planned for. All for big factories.
+        `own_inputs`: what comes from outside comes to every cell on belts of its own, also when two take the same.
         """
         if any(wrong_pole(p.entities, cfg.pole_type) for c in cells for p in (c.piece, *c.others)):
             raise Unbuildable("a piece stands on other power poles than the chosen one")
         self.full = full
         self.may_mix = mixers
+        self.own_inputs = own_inputs
         self.mixers: list[CellLayout] = []  # small pieces with splitters that stand between the cells
         self.cfg = cfg
         self.cells = cells
@@ -297,7 +407,13 @@ class Assembler:
         self.spec = {
             "shapes": [[self._shape(t) for t in self.turns[id(c)]] for c in kinds],
             "pieces": [k for k, c in enumerate(kinds) for _ in range(c.copies)],
-            "nets": [{"fluid": n.kind == "fluid", "sources": n.sources, "sinks": n.sinks, "group": same.get(k, 0)} for k, n in enumerate(self.nets)],
+            "nets": [
+                {
+                    "fluid": n.kind == "fluid", "sources": n.sources, "sinks": n.sinks, "group": same.get(k, 0),
+                    **({"exit_group": n.exit_group} if n.exit_group else {}),
+                }
+                for k, n in enumerate(self.nets)
+            ],
             "belt_span": belt.max_underground_gap + 1 if cfg.allow_logistics else 1,
             "pipe_span": PIPE_TUNNEL_REACH,
             "copies": copies,
@@ -310,6 +426,8 @@ class Assembler:
         sinks: dict[str, list[tuple[float, tuple[int, int]]]] = defaultdict(list)
         sources: dict[str, list[tuple[float, tuple[int, int]]]] = defaultdict(list)
         kinds: dict[str, str] = {}
+        inside = {i for c in self.owner for i in (c.item, *c.extra)}
+        thick = thick_items(self.cells, self.cfg)
         for i, c in enumerate(list(self.owner)):
             p = self.turns[id(c)][0]
             for ports, rates, into in ((p.inputs, c.needs, sinks), (p.outputs, {i: r for i, r in {**c.extra, c.item: c.rate}.items() if i not in STAYS}, sources)):
@@ -318,6 +436,9 @@ class Assembler:
                     count[q.item] += 1
                 for k, q in enumerate(ports):
                     rate = rates.get(q.item, 0.0) / count[q.item]
+                    if into is sinks and q.kind == "item" and q.item not in inside:
+                        rate /= stack_in(self.cfg, q.item)
+                    rate /= thick.get(q.item, 1)  # as much of a belt as it takes; the panels tell the amounts themselves
                     if into is sinks and q.tile in c.narrow:
                         rate = max(rate, min(2 * rate, capacity))  # it needs as much room as if it took from both lanes
                     into[q.item].append((rate, (i, k)))
@@ -327,6 +448,11 @@ class Assembler:
                     raise NoPort(f"{c.item}: no port for {sorted(missing)}")
         nets = []
         groups_of = [(item, kind, sources.get(item, []), sinks.get(item, [])) for item, kind in kinds.items()]
+        if self.own_inputs:
+            groups_of = [
+                part for item, kind, outs, ins in groups_of
+                for part in ([(item, kind, outs, ins)] if outs else [(item, kind, [], [s for s in ins if s[1][0] == i]) for i in sorted({p[0] for _, p in ins})])
+            ]
         # Nutrients made by chambers that burn nutrients, and spoilage as an ingredient: what comes in comes from outside,
         # what is left goes out, on belts of their own
         for both in (*((product,) if product == FUEL_ITEM else ()), WASTE):
@@ -342,7 +468,49 @@ class Assembler:
                          _Net(f"{item}#out", "item", [(me, 1)], [])]
             else:
                 groups_of += [(item, kind, outs, []), (item, kind, [], ins)]
+        multi = is_multi(self.cfg)
+        products = planned_rates(self.cfg) if multi else {product: self.cfg.target_items_per_sec}
         for item, kind, outs, ins in groups_of:
+            if multi and item in products and ins and outs:
+                # A product that is both sent out on the right edge and used inside by another product
+                d_ext = products[item]
+                d_int = sum(r for r, _ in ins)
+                total_rate = d_ext + d_int
+                if kind == "fluid":
+                    me = self._add(item, fluid_tee(item), total_rate)
+                    nets += [
+                        _Net(f"{item}#in", "fluid", [p for _, p in outs], [(me, 0)], flow=total_rate),
+                        _Net(f"{item}#use", "fluid", [(me, 0)], [p for _, p in ins], flow=d_int),
+                        _Net(f"{item}#out", "fluid", [(me, 1)], [], flow=d_ext, exit_group=1),
+                    ]
+                    continue
+                # Producer capacity vs downstream installed capacity decides priority vs 50/50 split
+                prod_owners = {p[0] for _, p in outs}
+                total_cap = sum(self.owner[i].capacity for i in prod_owners)
+                max_int_cap = sum(r * (self.owner[p[0]].capacity / max(1e-9, self.owner[p[0]].rate)) for r, p in ins)
+                use_priority = (total_cap >= d_ext * 1.02 + max_int_cap) or (total_cap / 2.0 < d_int * 0.99 and d_int >= d_ext)
+                belts_in = max(1, math.ceil(total_rate / (capacity * LANE_SAFE) - 0.005))
+                belts_int = max(1, math.ceil(d_int / capacity - 0.005))
+                belts_ext = max(1, math.ceil(d_ext / capacity - 0.005))
+                if belts_in == 1 and belts_int == 1 and belts_ext == 1:
+                    me = self._add(item, output_splitter(item, self.cfg.belt_tier, priority_internal=use_priority), total_rate)
+                    nets += [
+                        _Net(f"{item}#in", "item", [p for _, p in outs], [(me, 0)], flow=total_rate),
+                        _Net(f"{item}#use", "item", [(me, 0)], [p for _, p in ins], flow=d_int),
+                        _Net(f"{item}#out", "item", [(me, 1)], [], flow=d_ext, exit_group=1),
+                    ]
+                else:
+                    # Multi-belt split via mixer
+                    brought = [([p], []) for _, p in outs]
+                    taken = _share_out([], ins, belts_int, max(capacity, max(r for r, _ in ins)))
+                    taken = [t for t in taken if t[1]]
+                    me = self._add(item, mixer(item, len(brought), len(taken) + belts_ext, self.cfg.belt_tier), total_rate)
+                    nets += [
+                        *(_Net(f"{item}#in{k}", "item", o, [(me, k)], flow=total_rate / len(brought)) for k, (o, _) in enumerate(brought)),
+                        *(_Net(f"{item}#use{k}", "item", [(me, k)], s, flow=d_int / len(taken)) for k, (_, s) in enumerate(taken)),
+                        *(_Net(f"{item}#out{k}", "item", [(me, len(taken) + k)], [], flow=d_ext / belts_ext, exit_group=1) for k in range(belts_ext)),
+                    ]
+                continue
             if item == product and ins and outs:
                 raise Unbuildable(f"{item} is both the product and an ingredient")
             rate = max(sum(r for r, _ in ins), 0.0) or sum(r for r, _ in outs)
@@ -358,10 +526,14 @@ class Assembler:
                 if shared is None or (not outs and len(shared) > belts + 1):
                     nets += self._mixed(item, outs, ins, rate, capacity)
                     continue
+            if not shared and item in thick and rate > capacity * LANE_SAFE:
+                nets += self._from_both_sides(item, outs, ins, thick[item] / stack_made(self.cfg))
+                continue
             shared = shared or _share_out(outs, ins, belts, capacity)
             belts = len(shared)
+            eg = 1 if (multi and item in products and not ins) else 0
             for b, (o, s) in enumerate(shared):
-                nets.append(_Net(f"{item}#{b}" if belts > 1 else item, kind, o, s))
+                nets.append(_Net(f"{item}#{b}" if belts > 1 else item, kind, o, s, flow=(products[item] / belts if eg else None), exit_group=eg))
         return sorted(nets, key=lambda n: n.kind != "fluid")  # the engine tells at most 62 fluids apart
 
     def _add(self, item: str, p: Piece, rate: float) -> int:
@@ -374,6 +546,19 @@ class Assembler:
         self.owner.append(cell)
         self.mixers.append(cell)
         return len(self.owner) - 1
+
+    def _from_both_sides(self, item: str, outs: list[tuple[float, tuple[int, int]]], ins: list[tuple[float, tuple[int, int]]], counted: float) -> list[_Net]:
+        """One belt of stacks for all: half of the makers join it from the left and half from the right, so each half has a lane.
+
+        `counted`: the rates here are those of a belt with one full lane; times this they are parts of a belt with two."""
+        lane = BELTS[self.cfg.belt_tier].items_per_sec / 2 * LANE_FULL
+        sides: list[list[tuple[float, tuple[int, int]]]] = [[], []]
+        for r, p in sorted(outs, reverse=True):
+            min(sides, key=lambda s: sum(x for x, _ in s)).append((r * counted, p))
+        if not sides[1] or max(sum(r for r, _ in s) for s in sides) > lane:
+            raise Unbuildable(f"{item} needs more than one belt, also in stacks, and cannot be dealt to several")
+        me = self._add(item, joint(item, self.cfg.belt_tier), sum(r for r, _ in outs))
+        return [*(_Net(f"{item}#{k}", "item", [p for _, p in s], [(me, k)]) for k, s in enumerate(sides)), _Net(f"{item}#2", "item", [(me, 0)], [p for _, p in ins])]
 
     def _mixed(self, item: str, outs: list[tuple[float, tuple[int, int]]], ins: list[tuple[float, tuple[int, int]]], rate: float, capacity: float) -> list[_Net]:
         """Producers and consumers on as few belts as possible, with a mixer between them."""
@@ -544,9 +729,13 @@ class Assembler:
             if at:
                 rows[net.name.split("#")[0]].append(at[1])
         gaps = sum(b - a > 3 for ys in map(sorted, rows.values()) for a, b in zip(ys, ys[1:]))
-        return Factory(moved, state["w"], height, share, problems, state, gaps)
+        exit_ys = sorted(at[1] for net, at in zip(self.nets, wired["exits"]) if at and net.exit_group > 0)
+        exit_gaps = sum(b - a > 2 for a, b in zip(exit_ys, exit_ys[1:]))
+        return Factory(moved, state["w"], height, share, problems, state, gaps, exit_gaps)
 
     def _flow(self, net: _Net, entry: bool) -> float:
+        if net.flow is not None:
+            return net.flow
         total = 0.0
         for i, k in net.sinks if entry else net.sources:
             c = self.owner[i]
@@ -672,13 +861,16 @@ def factory_variant(f: Factory, cells: list[CellLayout], dags: list[DagSolution]
             if e.flow_per_sec and e.icon_name and FUEL_ITEM in e.icon_name.split(LANES) and e.role != "out_belt" else e
             for e in entities
         ]
+    products = make_product_rates(cfg, share=min(1.0, share)) if is_multi(cfg) else []
+    first_ips = products[0].planned if products else _short(cells[-1].rate * cells[-1].copies * share)
     return BlueprintVariant(
         variant_id=name, path_name=name, path_tagline=f"{sum(c.copies for c in cells)} cells, inputs on the left wall",
         strategy_tag="auto|cells|med|s4", entities=entities, tile_width=f.width, tile_height=f.height,
-        occupied_tiles=sum(e.width * e.height for e in f.entities), items_per_sec=_short(cells[-1].rate * cells[-1].copies * share),
+        occupied_tiles=sum(e.width * e.height for e in f.entities), items_per_sec=first_ips, products=products,
         power_mw=estimate_power_mw(f.entities, per_machine, cfg), beacons_avg=round(sum(per_machine) / max(1, len(per_machine)), 2),
         max_belt_load_pct=max((s.max_belt_load_pct for s in stages), default=0.0), stages=stages,
         raw_inputs_per_sec={i: r for i, r in raw.items() if i not in spare or i in (FUEL_ITEM, WASTE) or not left.get(i, True)},
+        stacks=stacks_in(cfg, raw),
         byproducts_per_sec={i: round(r, 3) for i, r in leaves.items() if r > 0}, flow_problems=f.flow_problems,
     )
 

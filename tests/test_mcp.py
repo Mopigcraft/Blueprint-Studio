@@ -95,7 +95,7 @@ def test_handshake_list_and_both_kinds_of_protocol(client: Client) -> None:
     assert client.rpc("initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-11-25"
     assert client.rpc("ping")["result"] == {}
     tools = client.rpc("tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_platform", "design_power_plant", "design_status", "stop_design",
+    assert [t["name"] for t in tools] == ["plan_factory", "design_blueprint", "design_mall", "design_platform", "design_ship", "design_scrap_order", "design_power_plant", "design_status", "stop_design",
                                           "check_blueprint", "improve_blueprint", "find_recipes"]
     assert all(t["inputSchema"]["additionalProperties"] is False and len(t["description"]) > 80 for t in tools)
 

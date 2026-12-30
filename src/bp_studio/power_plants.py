@@ -288,10 +288,85 @@ def _networks(poles: list[PlacedEntity]) -> list[list[PlacedEntity]]:
     return out
 
 
+# --- one pipe in ------------------------------------------------------------------------------------------------------
+
+def one_water(g: _Ground, row: int | None = None, banks: dict[int, float] | None = None) -> None:
+    """The water comes in at one place only, whatever the plant is made of: a pipe down the west side joins the water pipes of
+    all its parts and dives under every row a belt comes in on. `row`: where the pipe from outside arrives (else the free row
+    nearest to the middle). `banks`: row -> water a second; in the four rows from there pumps carry it on, because one stretch
+    of pipes must not reach further than 320 tiles."""
+    water = [p for p in g.ports if p["way"] == "in" and p["kind"] == "fluid"]
+    if len(water) < 2:
+        return
+    banks = banks or {}
+    belts = [p for p in g.ports if p["kind"] == "item"]
+    west = g.box()[0]
+    at_edge = [p for p in belts if p["x"] == west]
+    trunk = min(-1, min(p["x"] for p in water) - 1)  # west of every reactor, tower and boiler (they start at 0)
+    top, bottom = min(p["y"] for p in water), max(p["y"] for p in water)
+
+    for y, flow in banks.items():
+        pumps, x = math.ceil(flow / PUMP_USE - 1e-9), trunk
+        while pumps:
+            if (trunk - x) % 5:  # a small pole lights two pumps on each side of it
+                g.put("pump", x, y + 1, S, "pump", fluid_name="water")
+                pumps -= 1
+            else:
+                g.pole(x, y + 1, "small-electric-pole")
+            x -= 1
+        last = trunk - x - 1
+        if last % 5 > 2:  # the westmost pumps are lit from their other side
+            g.pole(trunk - (last // 5 + 1) * 5, y + 1, "small-electric-pole")
+        g.pipe(((q, side) for side in (y, y + 3) for q in range(x + 1, trunk + 1)), "water")
+
+    pumped = {y + d for y in banks for d in (1, 2)}
+    under = {p["y"] for p in belts} | {y for y in range(top, bottom + 1) if (trunk, y) in g.at and g.at[trunk, y].fluid_name != "water"}
+    under -= {y + d for y in banks for d in range(4)}
+    y = top
+    while y <= bottom:
+        if y + 1 in under:  # down in front of the belt, up behind the last one
+            end = y + 1
+            while end + 1 in under:
+                end += 1
+            g.tunnel((trunk, y), (trunk, end + 1), "water")
+            y = end + 2
+            continue
+        if y not in pumped:
+            g.pipe([(trunk, y)], "water")
+        y += 1
+
+    for p in water:
+        g.pipe(((x, p["y"]) for x in range(trunk + 1, p["x"])), "water")
+        e = g.at[p["x"], p["y"]]
+        e.icon_name, e.icon_type, e.flow_per_sec = None, "item", None
+    total = sum(p["per_sec"] for p in water)
+    g.ports = [p for p in g.ports if p not in water]
+
+    edge = min(g.box()[0], trunk)
+    if row is None:
+        free = [y for y in range(top, bottom + 1) if (trunk, y) in g.at and g.at[trunk, y].name == "pipe"  # not where the pipe goes under
+                and all((x, y) not in g.at for x in range(edge, trunk))]
+        row = min(free, key=lambda y: (abs(y - (top + bottom) / 2), y))
+    g.pipe(((x, row) for x in range(edge, trunk)), "water")
+    g.port("in", "water", "fluid", edge, row, W, total)
+
+    for p in at_edge:  # a belt that began at the edge still does
+        old = g.at[p["x"], p["y"]]
+        for x in range(edge, p["x"]):
+            if (x, p["y"]) not in g.at:
+                g.put(old.name, x, p["y"], old.direction, old.role)
+        if edge < p["x"]:
+            new = g.at[edge, p["y"]]
+            new.icon_name, new.icon_type, new.flow_per_sec = old.icon_name, old.icon_type, old.flow_per_sec
+            old.icon_name, old.icon_type, old.flow_per_sec = None, "item", None
+            p["x"] = edge
+
+
 # --- steam ------------------------------------------------------------------------------------------------------------
 
 FUEL_KEPT = 6  # pieces of fuel a boiler takes before its inserter lets the belt go on
 GAP = 4  # tiles between two parts of a row: a pipe, a pump two tiles long, a pipe
+BLOCKS_PIPED = 10  # blocks one below another on one stretch of water pipe: 30 rows each, and pipes reach 320 tiles
 PUMP_USE = 720.0  # water a second one pump carries here; it can do 1200, but one that is full slows down with the first lack of power,
 # then there is less steam and still less power (measured: 65% of the plan)
 
@@ -377,13 +452,18 @@ def fill_seconds(plant: PowerPlant) -> float:
 def _steam(mw: float, fuel: str, belt: str, row: int = 0) -> tuple[_Ground, float, dict[str, float], int]:
     boilers = math.ceil(mw / BOILER_MW - 1e-9)
     blocks = math.ceil(boilers * BOILER_MW / steam_block_mw(fuel, belt, row) - 1e-9)
-    g, left, y = _Ground(), boilers, 0
+    g, left, y, above = _Ground(), boilers, 0, 0
+    banks: dict[int, float] = {}
     for b in range(blocks):
         n = math.ceil(left / (blocks - b))
         block = _steam_block(n, fuel, belt)
         g.add(block, 0, y)
+        if b and b % BLOCKS_PIPED == 0:  # pumps under the belt of the block above
+            banks[above + 20] = left * BOILER_WATER
+        above = y
         left -= n
         y += block.box()[3] + 1
+    one_water(g, min(p["y"] for p in g.ports if p["kind"] == "fluid"), banks)
     g.join_poles("small-electric-pole")
     return g, boilers * BOILER_MW, {}, blocks
 
@@ -569,6 +649,7 @@ def _nuclear(mw: float) -> tuple[_Ground, float, dict[str, float], int]:
     g = _nuclear_half(columns, exchangers, turbines, _turbines_wide(columns, exchangers, turbines))
     if rows == 2:
         g.add(g.mirrored(9))
+        one_water(g)
     g.join_poles()
     return g, rows * min(turbines * TURBINE_MW, exchangers * EXCHANGER_MW), {"uranium-fuel-cell": float(columns * rows)}, 1
 

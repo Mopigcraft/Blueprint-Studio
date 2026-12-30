@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from bp_studio.balance import flows
 from bp_studio.beacons import stage_output, machine_config, reaches, share
-from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports
+from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports, stack_in
 from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import _fewer
 from bp_studio.pieces import Piece, Port
@@ -165,7 +165,7 @@ def _build(s: StagePlan, cfg: StudioConfig, halves: int, n: int, ends: str) -> P
                 if k + 1 < len(row):
                     entities.append(PlacedEntity(name="pipe-to-ground", x=m.x + 1, y=ry, direction=WEST, role="pipe", fluid_name=fluid))
         through += min(made, lane)  # the arms drop on one lane of U: more than a lane stays in the plants
-        if any(r * min(made, lane) / max(1e-9, each) > lane * 0.98 for _, r in plan.item_inputs_each):
+        if any(r * min(made, lane) / max(1e-9, each) > lane * stack_in(cfg, i) * 0.98 for i, r in plan.item_inputs_each):
             raise _No  # each item keeps to one lane of T
         # The fluid comes in at the west edge, under the first arm
         entities.append(PlacedEntity(name="pipe-to-ground", x=0, y=ry, direction=WEST, role="pipe", fluid_name=fluid))

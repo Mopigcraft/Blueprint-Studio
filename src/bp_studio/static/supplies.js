@@ -9,7 +9,15 @@ new ResizeObserver(fitWarn).observe(el("gameWarn"));
 new MutationObserver(fitWarn).observe(el("gameWarn"), {attributes: true, attributeFilter: ["hidden"]});
 function renderGameWarn() {
   const game = catalog && catalog.game_check || {};
+  el("gameWarn").dataset.problem = game.problem || "";
   if (game.problem) el("gameWarnText").textContent = fill(t("gm_" + game.problem), {v: game.version});
+}
+// The words that stand in the page itself: no answer of the server is needed for them
+function writeWords() {
+  for (const n of document.querySelectorAll("[data-i18n]")) n.textContent = t(n.getAttribute("data-i18n"));
+  for (const n of document.querySelectorAll("[data-i18n-placeholder]")) n.setAttribute("placeholder", t(n.getAttribute("data-i18n-placeholder")));
+  for (const n of document.querySelectorAll("[data-i18n-title]")) n.title = t(n.getAttribute("data-i18n-title"));
+  for (const n of document.querySelectorAll("[data-i18n-label]")) n.setAttribute("aria-label", t(n.getAttribute("data-i18n-label")));
 }
 async function setLang(lang) {
   currentLang = pickLang([lang]);
@@ -22,10 +30,7 @@ async function setLang(lang) {
   recipeNames = null;
   const shownRec = catalog && catalog.recipes.find(r => r.name === selectedRecipe);
   if (shownRec) setTargetBadge(shownRec.name, recName(shownRec));
-  for (const n of document.querySelectorAll("[data-i18n]")) n.textContent = t(n.getAttribute("data-i18n"));
-  for (const n of document.querySelectorAll("[data-i18n-placeholder]")) n.setAttribute("placeholder", t(n.getAttribute("data-i18n-placeholder")));
-  for (const n of document.querySelectorAll("[data-i18n-title]")) n.title = t(n.getAttribute("data-i18n-title"));
-  for (const n of document.querySelectorAll("[data-i18n-label]")) n.setAttribute("aria-label", t(n.getAttribute("data-i18n-label")));
+  writeWords();
   if (!activeSimId && !currentSim) setStatus(t("idle_lbl"));
   if (catalog) {
     renderCatPills();
@@ -46,6 +51,7 @@ async function setLang(lang) {
   if (typeof ownWords === "function") ownWords();
   if (typeof powerWords === "function") powerWords();
   setRate(rateNow);
+  if (catalog) renderProducts();
 }
 
 let liveWorkersTimer = null;
@@ -75,6 +81,7 @@ function applyTelemetry(tel) {
   const ram = tel.ram_percent, level = levelOf(ram), cpuLevel = levelOf(tel.cpu_percent);
   el("cpuMini").textContent = `CPU ${fmtNum(tel.cpu_percent)}%`; el("cpuMini").className = cpuLevel;
   el("ramMini").textContent = `RAM ${fmtNum(ram)}%`; el("ramMini").className = level;
+  for (const n of document.querySelectorAll("[data-mini]")) { const cpu = n.dataset.mini === "CPU"; n.textContent = `${n.dataset.mini} ${fmtNum(cpu ? tel.cpu_percent : ram)}%`; n.className = cpu ? cpuLevel : level; }
   el("hwCpuVal").textContent = `${fmtNum(tel.cpu_percent)}%`; el("hwCpuVal").className = cpuLevel;
   el("hwRamVal").textContent = `${fmtNum(ram)}% (${fmtNum(tel.ram_used_gb, 1)} / ${fmtNum(tel.ram_total_gb, 1)} GB)`; el("hwRamVal").className = level;
   el("hwRamApp").textContent = `${fmtNum(tel.ram_app_gb, 1)} GB`;
@@ -103,7 +110,6 @@ function renderCatPills() {
 }
 
 const fromInputs = r => r.name.startsWith("casting-");  // the Inputs window decides whether metal is cast
-const openWays = new Set();  // products whose other recipes are on the list, too
 // ---- product search ----
 const searched = (r, q) => [r.display_name, recName(r), r.name, r.product].some(x => x.toLowerCase().replace(/-/g, " ").includes(q));
 // Another way to make a product waits behind the "+" of its card, but who types its name (Kovarex) finds it at once
@@ -112,15 +118,75 @@ function namedWay(r, q, recipes) {
   return !!q && searched(r, q) && !(main && searched(main, q));
 }
 // ---- end of product search ----
+function pickRecipe(r) {
+  if (pickFor) { pickMore(r); return; }
+  selectedRecipe = r.name;
+  setTargetBadge(r.name, recName(r));
+  renderResultHead();
+  renderRecipeGrid();
+  allIntermediatesCache = [];
+  refreshSupplyPreview(true);
+  el("dlgProduct").close();
+  offerOwnTab(r.name);
+}
+const madeFrom = r => `${t("rp_from")} ${r.ingredients.map(x => itemName(x.name)).join(", ")}`;
+
+// ---- the other ways to make a product: a menu at the "+" of its card, over the list, so that nothing on it moves ----
+function waysOf(product) {
+  const locked = r => fromGame && el("chkUnlocked").checked && !fromGame.recipes.includes(r.name);
+  return [product, ...catalog.recipes.filter(x => x.main === product.name && !x.problem && !fromInputs(x) && !locked(x))];
+}
+let waysFrom = null;  // the "+" whose menu is open
+function openWays(more, ways) {
+  const menu = el("waysMenu");
+  waysFrom = more;
+  menu.replaceChildren(...ways.map(r => {
+    const b = document.createElement("button"), text = document.createElement("span"), name = document.createElement("b"), why = document.createElement("small");
+    b.type = "button"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", r.name === pickedName());
+    offFor(b, takenHere(r) ? "why_chosen" : "");
+    name.textContent = recName(r); why.textContent = madeFrom(r);
+    text.append(name, why); b.append(makeIcon(r.name, "r-ico"), text);
+    b.onclick = () => pickRecipe(r);
+    return b;
+  }));
+  menu.showPopover();
+  // Under the button, its right edge on the button's; above it when there is no room below
+  const at = more.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight, gap = 4;
+  const up = at.bottom + gap + h > innerHeight - 8 && at.top - gap - h >= 8;
+  menu.classList.toggle("up", up);
+  menu.style.left = `${Math.max(8, Math.min(at.right - w, innerWidth - w - 8))}px`;
+  menu.style.top = `${up ? at.top - gap - h : Math.max(8, Math.min(at.bottom + gap, innerHeight - h - 8))}px`;
+  more.setAttribute("aria-expanded", "true");
+  (menu.querySelector('[aria-checked="true"]') || menu.firstChild).focus({preventScroll: true});
+}
+{
+  const menu = el("waysMenu"), dlg = el("dlgProduct");
+  menu.addEventListener("toggle", e => { if (e.newState === "closed" && !menu.matches(":popover-open")) { waysFrom?.setAttribute("aria-expanded", "false"); waysFrom = null; } });
+  dlg.addEventListener("scroll", e => { if (waysFrom && e.target !== menu) menu.hidePopover(); }, {capture: true, passive: true});  // the list, or the window on a phone
+  menu.addEventListener("keydown", e => {
+    const all = [...menu.children], k = all.indexOf(document.activeElement);
+    const to = {ArrowDown: k + 1, ArrowUp: k - 1, Home: 0, End: all.length - 1}[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); all.at(to % all.length).focus();
+  });
+  // A click beside the open menu closes the menu only, not the window and not by picking what lies there
+  let beside = false;
+  dlg.addEventListener("pointerdown", e => { const more = e.target.closest(".r-more"); beside = menu.matches(":popover-open") && !menu.contains(e.target) && !(more && more !== waysFrom); }, true);
+  dlg.addEventListener("click", e => { if (!beside) return; beside = false; e.stopImmediatePropagation(); e.preventDefault(); }, true);
+}
+// ---- end of the ways ----
+
 function renderRecipeGrid() {
   if (!catalog || !el("dlgProduct").open) return;  // hundreds of cards: made when the window opens, a phone needs a second for them
   const q = el("txtRecipeSearch").value.trim().toLowerCase().replace(/-/g, " ");
   const grid = el("recipeGrid");
+  const current = pickedName();  // of the product that is being chosen: the first one or an added one
+  const picked = catalog.recipes.find(r => r.name === current);
   const filtered = catalog.recipes.filter(r => {
     if (selectedGroup !== "All" && r.group !== selectedGroup) return false;
-    if (fromGame && el("chkUnlocked").checked && r.name !== selectedRecipe && !fromGame.recipes.includes(r.name)) return false;
+    if (fromGame && el("chkUnlocked").checked && r.name !== current && r.name !== picked?.main && !fromGame.recipes.includes(r.name)) return false;
     // The product is what counts. Other ways to make it are unfolded from its card
-    if (r.main && r.name !== selectedRecipe && (fromInputs(r) || !openWays.has(r.main) && !namedWay(r, q, catalog.recipes))) return false;
+    if (r.main && (fromInputs(r) || !namedWay(r, q, catalog.recipes))) return false;
     return !q || searched(r, q);
   }).sort((a, b) => !!a.problem - !!b.problem);
   // Ways stand right behind their product
@@ -128,37 +194,34 @@ function renderRecipeGrid() {
     filtered.splice(filtered.indexOf(r), 1);
     filtered.splice(filtered.findIndex(x => x.name === r.main) + 1 || filtered.length, 0, r);
   }
-  const card = r => {
+  const card = product => {
+    // The card of a product shows the way to make it that is chosen; the others are behind its "+"
+    const r = picked && picked.main === product.name ? picked : product;
     const item = document.createElement("div"); item.className = "rec-item";
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "rec-card" + (r.name === selectedRecipe ? " selected" : "");
+    btn.className = "rec-card" + (r.name === current ? " selected" : "");
     btn.appendChild(makeIcon(r.name, "r-ico"));
     const wrap = document.createElement("div"); wrap.className = "r-txt";
     const n1 = document.createElement("span"); n1.className = "r-name"; n1.textContent = recName(r);
     const n2 = document.createElement("span"); n2.className = "r-id"; n2.textContent = r.name;
     wrap.appendChild(n1); wrap.appendChild(n2); btn.appendChild(wrap);
-    const say = r.problem ? t(`rp_${r.problem}`) : r.main ? `${t("rp_from")} ${r.ingredients.map(x => itemName(x.name)).join(", ")}` : "";
+    const say = r.problem ? t(`rp_${r.problem}`) : r.main ? madeFrom(r) : "";
     if (say) { const why = document.createElement("span"); why.className = "r-why"; why.textContent = say; wrap.append(why); }
-    if (r.main) item.classList.add("way");
-    item.dataset.key = r.name;
+    if (product.main) item.classList.add("way");
+    item.dataset.key = product.name;
     item.append(btn);
     if (r.problem) { btn.setAttribute("aria-disabled", "true"); btn.tabIndex = -1; return item; }
-    const ways = catalog.recipes.filter(x => x.main === r.name && !x.problem && !fromInputs(x)).length;
-    if (ways) {
-      const more = document.createElement("button"); more.type = "button"; more.className = "r-more"; more.setAttribute("aria-expanded", openWays.has(r.name));
-      more.textContent = `+${ways}`; more.title = t("rp_ways"); more.setAttribute("aria-label", `${recName(r)}: ${t("rp_ways")}`);
-      more.onclick = () => { if (!openWays.delete(r.name)) openWays.add(r.name); renderRecipeGrid(); grid.querySelector(`[data-key="${r.name}"] .r-more`)?.focus({preventScroll: true}); };
+    const ways = waysOf(product);
+    if (ways.length > 1) {
+      const more = document.createElement("button"); more.type = "button"; more.className = "r-more"; more.setAttribute("aria-haspopup", "menu"); more.setAttribute("aria-expanded", "false");
+      more.textContent = `+${ways.length - 1}`; more.title = t("rp_ways"); more.setAttribute("aria-label", `${recName(r)}: ${t("rp_ways")}`);
+      more.onclick = () => openWays(more, ways);
+      offFor(more, takenHere(r) ? "why_chosen" : "");
       item.append(more);
     }
-    btn.onclick = () => {
-      selectedRecipe = r.name;
-      setTargetBadge(r.name, recName(r));
-      renderResultHead();
-      renderRecipeGrid();
-      refreshSupplyPreview(true);
-      el("dlgProduct").close();
-    };
+    offFor(btn, takenHere(r) ? "why_chosen" : "");
+    btn.onclick = () => pickRecipe(r);
     return item;
   };
   glide(grid, () => grid.replaceChildren(...filtered.map(card)));
@@ -184,7 +247,7 @@ const speedSet = new Set();
 let madeHere = [];
 const speedChoices = () => ["nauvis_tier1", "midgame_tier2", "max_prod_speed_beacons"].includes(el("selModulePreset").value)
   && !burning()
-  ? [...new Set([selectedRecipe, ...madeHere])].map(n => catalog.recipes.find(r => r.name === n || r.product === n && !r.main)).filter(r => r && r.allow_productivity) : [];
+  ? [...new Set([selectedRecipe, ...moreProducts.map(p => p.recipe), ...madeHere].map(n => catalog.recipes.find(r => r.name === n || r.product === n && !r.main)))].filter(r => r && r.allow_productivity) : [];
 function renderSpeedPicks() {
   const box = el("speedPicks"), list = speedChoices();
   box.textContent = "";
@@ -196,6 +259,14 @@ function renderSpeedPicks() {
     b.onclick = () => { if (!speedSet.delete(r.name)) speedSet.add(r.name); b.setAttribute("aria-pressed", speedSet.has(r.name)); };
     box.append(b);
   }
+  renderNoProd();
+}
+// The game takes productivity in intermediate products only: a chosen product that is none gets speed modules, and that is said
+function renderNoProd() {
+  const on = ["nauvis_tier1", "midgame_tier2", "max_prod_speed_beacons"].includes(el("selModulePreset").value) && !burning();
+  const none = on ? [selectedRecipe, ...moreProducts.map(p => p.recipe)].map(n => catalog.recipes.find(r => r.name === n)).filter(r => r && !r.allow_productivity) : [];
+  el("noProdNote").classList.toggle("on", none.length > 0);
+  if (none.length) el("noProdNote").querySelector("p").textContent = fill(t("no_prod_here"), {items: listOf([...new Set(none.map(recName))])});
 }
 // Where the factory can stand: the chosen sources do not fit the product, or a recipe works on some planets only
 let planetConflict = null, planetPlace = null;
@@ -260,6 +331,7 @@ function searchError(text) {
   if (/^This block needs long-handed/.test(text || "")) return t("err_loop_parts");
   if (/^No block with a loop holds/.test(text || "")) return t("err_loop_much");
   if (pole) return fill(t("err_pole"), {pole: itemName(pole[1])});
+  if (/^No factory of long rows/.test(text || "")) return t("err_long_rows");
   const fuel = /^One belt of fuel feeds (\d+) rows of furnaces, ([\d.]+) a second\./.exec(text || "");
   return fuel ? fill(t("err_fuel"), {n: fuel[1], r: fmtNum(Number(fuel[2]), 2)}) : text;
 }
@@ -271,14 +343,14 @@ async function refreshSupplyPreview(resetIntermediates = false) {
   const supply = getSupplyChoices();
   const resp = await fetch("/api/supply-preview", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({recipe: selectedRecipe, supply, machines: machinesNow()}),
+    body: JSON.stringify({recipe: selectedRecipe, supply, machines: machinesNow(), ...(moreProducts.length ? {more_products: moreAsked(moreProducts)} : {})}),
   });
   if (!resp.ok) return;
   const info = await resp.json();
   planetConflict = info.planet_conflict && {...info.planet_conflict, recipe: info.recipe};
   planetPlace = info.planet_note;
   machineSwaps = info.machine_swaps || [];
-  furnaces = info.furnaces || [];
+  furnaces = moreProducts.length ? [] : info.furnaces || [];  // furnaces that burn coal are for a single smelted product
   renderFurnace();
   renderPlanetNote(); renderMachineNote(); renderQualityNote(); renderLoopNote();
   // Furnaces that burn coal take the ore (or plates) as it is: there is no source to choose
@@ -395,25 +467,31 @@ const BELT_RATES = {"transport-belt": 15, "fast-transport-belt": 30, "express-tr
 const ROCKET_RATE = 50 / 60;  // 50 rocket parts per rocket -> parts/s for 1 rocket/min
 const UNITS = ["s", "min", "rocket", ...Object.keys(BELT_RATES)];
 if (!UNITS.includes(rateUnit)) rateUnit = "s";  // "full belts" of the past did not say which ones
-const makesFluid = () => !!(catalog && (catalog.recipes.find(r => r.name === selectedRecipe) || {}).fluid);
-const isRocket = () => selectedRecipe === "rocket-part";
+const makesFluid = (recipe = selectedRecipe) => !!(catalog && (catalog.recipes.find(r => r.name === recipe) || {}).fluid);
+const isRocket = (recipe = selectedRecipe) => recipe === "rocket-part";
 // A fluid does not travel on belts; rockets/min applies only to rocket parts
-const unitNow = () => (BELT_RATES[rateUnit] && makesFluid()) || (rateUnit === "rocket" && !isRocket()) ? "s" : rateUnit;
+const unitOf = (unit, recipe) => !UNITS.includes(unit) || (BELT_RATES[unit] && makesFluid(recipe)) || (unit === "rocket" && !isRocket(recipe)) ? "s" : unit;
+const unitNow = () => unitOf(rateUnit, selectedRecipe);
 const unitSize = u => u === "s" ? 1 : u === "min" ? 1 / 60 : u === "rocket" ? ROCKET_RATE : BELT_RATES[u];
 const unitName = u => BELT_RATES[u] || u === "rocket" ? t(`unit_${u}`) : `/${u}`;
-function renderUnit() {
-  const btn = el("btnUnit"), unit = unitNow(), belt = BELT_RATES[unit], fluid = makesFluid(), rocket = isRocket();
-  btn.replaceChildren(...(belt ? [makeIcon(unit)] : unit === "rocket" ? [makeIcon("rocket-silo")] : []), unitName(unit));
-  const shown = UNITS.filter(u => u !== "rocket" || rocket);
-  el("unitMenu").replaceChildren(...shown.map(u => {
+// What the button of the unit shows, and the lines of its menu, for the product of one row
+const unitFace = unit => [...(BELT_RATES[unit] ? [makeIcon(unit)] : unit === "rocket" ? [makeIcon("rocket-silo")] : []), unitName(unit)];
+function unitButtons(unit, recipe) {
+  const fluid = makesFluid(recipe), rocket = isRocket(recipe);
+  return UNITS.filter(u => u !== "rocket" || rocket).map(u => {
     const b = document.createElement("button"), name = document.createElement("span"), what = document.createElement("span");
     b.type = "button"; b.dataset.unit = u; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", u === unit);
-    if (fluid && BELT_RATES[u]) { b.setAttribute("aria-disabled", "true"); b.title = t("only_items"); }
+    if (fluid && BELT_RATES[u]) { b.setAttribute("aria-disabled", "true"); b.dataset.why = "only_items"; }
     name.textContent = t(`unit_${u}`);
     what.textContent = BELT_RATES[u] ? `${BELT_RATES[u]}/s` : u === "rocket" ? "50/min" : `/${u}`;
     b.append(...(BELT_RATES[u] ? [makeIcon(u)] : u === "rocket" ? [makeIcon("rocket-silo")] : []), name, what);
     return b;
-  }));
+  });
+}
+function renderUnit() {
+  const unit = unitNow();
+  el("btnUnit").replaceChildren(...unitFace(unit));
+  el("unitMenu").replaceChildren(...unitButtons(unit, selectedRecipe));
 }
 const clampRate = v => Math.max(RATE_LEAST, Math.min(RATE_MOST, v));
 const tidy = v => String(v < 0.1 ? Math.round(v * 10000) / 10000 : Math.round(v * 1000) / 1000).replace(".", (1.5).toLocaleString(numLocale()).charAt(1));
@@ -427,16 +505,29 @@ function rateRefused(text, perUnit) {
   return v === null || v * perUnit < RATE_LEAST - 1e-9 || v * perUnit > RATE_MOST + 1e-9;
 }
 // ---- end of a rate that is not taken ----
-let rateNoteTimer = 0;
-// Leaving the field: what could not be taken is said under it, then fades
+// What could not be taken is said under the field, then fades
+function sayRefused(note, typed, refused, unit, rate) {
+  clearTimeout(note.timer);
+  const said = v => `${shownRate(v / unitSize(unit))} ${unitName(unit)}`;
+  if (refused) note.textContent = fill(t("rate_changed"), {x: typed.slice(0, 20), a: said(RATE_LEAST), b: said(RATE_MOST), r: said(rate)});
+  note.classList.toggle("on", refused);
+  if (refused) note.timer = setTimeout(() => note.classList.remove("on"), 6000);
+}
+// Enter takes the number, the arrows step it (Shift: five times as far)
+function rateKeys(e, unit, rate, put, take) {
+  if (e.key === "Enter") take();
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    e.preventDefault();
+    const by = (BELT_RATES[unit] ? .1 : unit === "min" ? 10 : 1) * (e.shiftKey ? 5 : 1) * (e.key === "ArrowUp" ? 1 : -1);
+    const next = rate / unitSize(unit) + by;
+    if (next > 0) put(next * unitSize(unit));
+  }
+}
+// Leaving the field
 function takeRate() {
   const typed = el("numRate").value.trim(), refused = typed !== "" && rateRefused(typed, unitSize(unitNow()));  // an emptied field just gets its rate back
   setRate(rateNow);  // the sum is replaced by its result, nonsense by the last good rate
-  clearTimeout(rateNoteTimer);
-  const note = el("rateNote"), said = v => `${shownRate(v / unitSize(unitNow()))} ${unitName(unitNow())}`;
-  if (refused) note.textContent = fill(t("rate_changed"), {x: typed.slice(0, 20), a: said(RATE_LEAST), b: said(RATE_MOST), r: said(rateNow)});
-  note.classList.toggle("on", refused);
-  if (refused) rateNoteTimer = setTimeout(() => note.classList.remove("on"), 6000);
+  sayRefused(el("rateNote"), typed, refused, unitNow(), rateNow);
 }
 function setRate(perSec, from = "") {
   rateNow = clampRate(perSec);
@@ -461,6 +552,7 @@ function buildStudioConfig() {
   return {
     target_recipe: selectedRecipe,
     target_items_per_sec: Math.round(rateNow * 1e6) / 1e6,
+    ...(moreProducts.length ? {more_products: moreAsked(moreProducts)} : {}),
     supply: getSupplyChoices(),
     machines: machinesNow(),
     speed_recipes: speedChoices().filter(r => speedSet.has(r.name)).map(r => r.name),
@@ -469,6 +561,7 @@ function buildStudioConfig() {
     pole_type: el("selPole").value, tile_mode: el("selTile").value,
     allow_long_inserters: true, allow_direct_insertion: true,
     allow_belt_weaving: el("chkWeaving").checked,
+    stacked_inputs: el("chkStacked").checked && !isOff(el("chkStacked")),
     add_io_signposts: el("chkSignposts").checked,
     add_lamps: el("chkLamps").checked,
     add_roboports: el("chkRoboports").checked,

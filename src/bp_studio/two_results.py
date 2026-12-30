@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import replace
 import math
 
-from bp_studio.catalog import BELTS, loop_items
+from bp_studio.catalog import BELTS, loop_items, stack_in
 from bp_studio.models import Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import _ranked
 from bp_studio.pieces import Piece, Port
@@ -37,7 +37,7 @@ def two_result_pieces(stages: list[StagePlan], cfg: StudioConfig, tight: bool = 
     """The corridor patterns of the stage, each with its splitter; smallest first."""
     stage = stages[0]
     belt = BELTS[cfg.belt_tier].items_per_sec
-    most = max((r * stage.exact_machines for _, r in stage.item_inputs_each), default=0.0)
+    most = max((r * stage.exact_machines / stack_in(cfg, i) for i, r in stage.item_inputs_each), default=0.0)
     n = max(math.ceil(most / belt - 0.001), math.ceil(stage.machine_count / (2 * (MAX_WIDTH // stage.machine.width))))
     if n > 1:
         # One corridor cannot hold them or bring all the ore: whole corridors with a share each, one above another

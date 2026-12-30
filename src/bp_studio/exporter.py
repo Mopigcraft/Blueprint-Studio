@@ -17,6 +17,7 @@ from bp_studio import __version__, aquilo, heat
 from bp_studio.catalog import ALL_POLES, BELTS, get_recipe, pole_reach
 from bp_studio.loops import self_feeding
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig, TileMode
+from bp_studio.multi import is_multi, orders_of
 from bp_studio.scoring import measured_rate
 
 UNDERGROUND_NAMES = {s.underground_name for s in BELTS.values()}
@@ -77,21 +78,33 @@ def panel_texts(v: BlueprintVariant) -> dict[int, str]:
     count = Counter(e.icon_name for e in panels)
     speeds = {name: b.items_per_sec for b in BELTS.values() for name in (b.belt_name, b.underground_name, b.splitter_name)}
     belt = max((speeds[e.name] for e in v.entities if e.name in speeds), default=0.0)
+    by_prod = {p.item: p for p in v.products}
     texts = {}
     for e in panels:
         assert e.icon_name
         # Whatever is neither brought in nor a byproduct is the product
-        flow = e.flow_per_sec if e.flow_per_sec is not None else flows.get(e.icon_name, v.items_per_sec) / count[e.icon_name]
-        note = ""
-        if e.icon_name not in flows and "|" not in e.icon_name:  # the product
-            got = measured_rate(v)
+        if e.icon_name in by_prod and e.icon_name not in v.raw_inputs_per_sec:
+            p = by_prod[e.icon_name]
+            flow = e.flow_per_sec if e.flow_per_sec is not None else p.planned
+            got = p.measured if p.measured is not None else p.simulated
+            note = ""
             if got is None:
                 note = " planned"
-            elif v.items_per_sec > 0:
-                flow *= got / v.items_per_sec
+            elif p.planned > 0:
+                flow *= got / p.planned
+        else:
+            flow = e.flow_per_sec if e.flow_per_sec is not None else flows.get(e.icon_name, v.items_per_sec) / count[e.icon_name]
+            note = ""
+            if e.icon_name not in flows and "|" not in e.icon_name:  # the product
+                got = measured_rate(v)
+                if got is None:
+                    note = " planned"
+                elif v.items_per_sec > 0:
+                    flow *= got / v.items_per_sec
         text = f"{flow:.1f}/s" if flow >= 1 else f"{flow:.2g}/s"
         if e.icon_type == "item" and belt:
-            text += f" = {max(1, math.ceil(flow / belt * 100 - 0.05))}%"
+            high = min((v.stacks.get(n, 1) for n in e.icon_name.split("|") if n), default=1) if e.role != "out_belt" else 1
+            text += f" = {max(1, math.ceil(flow / (belt * high) * 100 - 0.05))}%"
         texts[id(e)] = text + note
     return texts
 
@@ -122,10 +135,24 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
     bp.version = (2, 1)
     rec = get_recipe(config.target_recipe)
     got, plan = measured_rate(variant), variant.items_per_sec
-    shown = f"{plan:.1f}/s planned" if got is None else f"{got:.1f}/s"
-    bp.label = f"{rec.display_name} [{variant.tile_width}x{variant.tile_height} | {shown}]"
-    where = "in Factorio" if variant.real_items_per_sec is not None else "in the simulator"
-    output = f"{plan:.2f}/s planned" if got is None else f"{got:.2f}/s measured {where} (planned {plan:.2f}/s)"
+    if is_multi(config):
+        orders = orders_of(config)
+        names = " + ".join(get_recipe(o.recipe).display_name for o in orders)
+        bp.label = f"{names} [{variant.tile_width}x{variant.tile_height}]"
+        where = "in Factorio" if variant.real_items_per_sec is not None else "in the simulator"
+        if variant.products:
+            parts = []
+            for p in variant.products:
+                g = p.measured if p.measured is not None else p.simulated
+                parts.append(f"{p.item}: {p.planned:.2f}/s planned" if g is None else f"{p.item}: {g:.2f}/s {where} (plan {p.planned:.2f}/s)")
+            output = "; ".join(parts)
+        else:
+            output = "; ".join(f"{o.recipe}: {o.items_per_sec:.2f}/s planned" for o in orders)
+    else:
+        shown = f"{plan:.1f}/s planned" if got is None else f"{got:.1f}/s"
+        bp.label = f"{rec.display_name} [{variant.tile_width}x{variant.tile_height} | {shown}]"
+        where = "in Factorio" if variant.real_items_per_sec is not None else "in the simulator"
+        output = f"{plan:.2f}/s planned" if got is None else f"{got:.2f}/s measured {where} (planned {plan:.2f}/s)"
     bp.description = (
         f"Blueprint Studio {__version__} (Vanilla Factorio 2.1 + Space Age)\n"
         f"Path: {variant.path_name} | Area: {variant.area} ({variant.tile_width}x{variant.tile_height})\n"
@@ -141,7 +168,16 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         bp.label = variant.path_name
         bp.description = description
 
-    if rec.results:
+    if is_multi(config):
+        icons = []
+        for idx, o in enumerate(orders_of(config)[:4]):
+            r = get_recipe(o.recipe)
+            if r.results:
+                r_name, _, r_type = r.results[0]
+                icons.append(Icon(index=idx, signal=SignalID(name=r_name, type="fluid" if r_type == "fluid" else "item")))
+        if icons:
+            bp.icons = icons
+    elif rec.results:
         r_name, _, r_type = rec.results[0]
         bp.icons = [Icon(index=0, signal=SignalID(name=r_name, type="fluid" if r_type == "fluid" else "item"))]
 
@@ -183,7 +219,10 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
         dent = GatedPump(e.name, **kwargs) if e.condition and e.name == "pump" else new_entity(e.name, **kwargs)
         if e.filters:
             dent.use_filters = True
-            dent.filters = [ItemFilter(index=i, name=name) for i, name in enumerate(e.filters)]
+            if e.filter_but:
+                dent.filter_mode = "blacklist"
+            least = {"quality": e.filter_from, "comparator": "≥"} if e.filter_from else {}
+            dent.filters = [ItemFilter(index=i, name=name, **least) for i, name in enumerate(e.filters)]
         for key, value in (e.splitter or {}).items():
             setattr(dent, key, value)
         # In Draftsman 4.0.1 (attrs), `recipe` is an instance attribute (not class attribute),
@@ -201,7 +240,17 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
             dent.bar = e.slots
         if e.hand:
             dent.override_stack_size = e.hand
-        if e.condition and "wire" in e.condition:
+        if e.requests:
+            section = dent.add_section()
+            section.index = 1
+            for k, (item, n) in enumerate(e.requests.items()):
+                section.set_signal(k, item, n)
+        if e.condition and "sum" in e.condition:  # a combinator: all that lies on the belt it is wired to, as one number
+            dent.first_operand, dent.operation, dent.second_operand, dent.output_signal = "signal-each", "+", 0, "signal-S"
+        elif e.condition and "count" in e.condition:  # a belt that stands while that number is too large
+            dent.circuit_enabled = True
+            dent.circuit_condition = Condition(first_signal=SignalID(name="signal-S", type="virtual"), comparator="<", constant=e.condition["below"])
+        elif e.condition and "wire" in e.condition:
             dent.circuit_enabled = True
             dent.circuit_condition = Condition(first_signal=SignalID(name="signal-everything", type="virtual"), comparator="<", constant=e.condition["below"])
         elif e.condition and "tower" in e.condition:
@@ -215,7 +264,16 @@ def to_draftsman_blueprint(variant: BlueprintVariant, config: StudioConfig, desc
     for a, b in pole_wires(placed):
         bp.add_power_connection(bp.entities[a], bp.entities[b])
     for i, e in enumerate(placed):
-        if e.condition and "wire" in e.condition:
+        if e.condition and "sum" in e.condition:
+            dx, dy = e.condition["sum"]
+            loop = bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == (e.x + dx, e.y + dy))]
+            loop.read_contents, loop.read_mode = True, 2  # everything on the whole belt, held
+            bp.add_circuit_connection("red", loop, bp.entities[i], side_2="input")
+        elif e.condition and "count" in e.condition:
+            dx, dy = e.condition["count"]
+            counter = bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == (e.x + dx, e.y + dy))]
+            bp.add_circuit_connection("red", counter, bp.entities[i], side_1="output")
+        elif e.condition and "wire" in e.condition:
             for dx, dy in e.condition["wire"]:
                 bp.add_circuit_connection("red", bp.entities[next(k for k, t in enumerate(placed) if (t.x, t.y) == (e.x + dx, e.y + dy))], bp.entities[i])
         elif e.condition and "tower" in e.condition:

@@ -1,5 +1,6 @@
 // The start of the page, the last of its own scripts to load: init(), the mouse and fingers on the chart and the drawing.
 async function init() {
+  writeWords();  // first: whatever is slow or fails below, no button stays without its words
   if (window.BP_LOADED) await window.BP_LOADED;  // in the browser the first answers may come before the last script
   catalog = await (await fetch("/api/catalog")).json();
   // The player's game, said once at the start: what will not work without Factorio 2.1 with Space Age
@@ -23,6 +24,7 @@ async function init() {
   if (el("chkRemember").checked) {
     if (catalog.recipes.some(r => r.name === PREFS.product && !r.problem)) selectedRecipe = PREFS.product;
     if (PREFS.rate > 0) rateNow = clampRate(PREFS.rate);
+    moreProducts = cleanMore(PREFS.more, selectedRecipe, catalog.recipes, [RATE_LEAST, RATE_MOST]);
   }
   renderCatPills(); renderRecipeGrid();
   const defRec = catalog.recipes.find(r => r.name === selectedRecipe);
@@ -34,6 +36,7 @@ async function init() {
   pick("selTile", PREFS.tile);
   (PREFS.speed || []).forEach(n => speedSet.add(n));
   setRate(rateNow);
+  renderProducts();
 
   if (el("chkRemember").checked) pick("selPlanetPreset", PREFS.planet);
   if (window.BP_WEB) await setLang(currentLang);  // the program may still be loading: the page has its words already
@@ -143,13 +146,16 @@ vp.addEventListener("wheel", ev => {
   zoomAt(ev.clientX - r.left, ev.clientY - r.top, f);
 }, {passive: false});
 vp.addEventListener("mousedown", ev => { stopGlide(); isPanning = true; sx0 = ev.clientX - panX; sy0 = ev.clientY - panY; press = [ev.clientX, ev.clientY]; });
-// A click without moving picks a belt; a second one, or one next to it, lets it go
+// A click without moving picks a belt, or a machine with all it takes from and gives to; a second one, or one next to it, lets it go
 let press = null;
 vp.addEventListener("click", ev => {
   if (!bpState || !press || Math.hypot(ev.clientX - press[0], ev.clientY - press[1]) > 4) return;
   const r = vp.getBoundingClientRect(), size = BP_CELL * scale;
-  const net = beltAt(Math.floor((ev.clientX - r.left - panX) / size), Math.floor((ev.clientY - r.top - panY) / size));
+  const tx = Math.floor((ev.clientX - r.left - panX) / size), ty = Math.floor((ev.clientY - r.top - panY) / size), ent = bpState.entityGrid.get(`${tx},${ty}`);
+  const net = beltAt(tx, ty) || (ent && flowOf(ent) ? ent : null);
   bpState.picked = net === bpState.picked ? null : net;
+  if (net) { pinned = bpState.item = null; for (const b of el("legendList").children) b.setAttribute("aria-pressed", "false"); }
+  showTip(ev.clientX, ev.clientY);  // a finger has no pointer to rest on a machine: the tap asks
   scheduleCanvasDraw();
 });
 window.addEventListener("mousemove", ev => {
@@ -157,29 +163,12 @@ window.addEventListener("mousemove", ev => {
   if (!bpState) return;
   const r = vp.getBoundingClientRect();
   if (ev.target !== vp || ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) {
-    el("tooltip").style.display = "none";
+    hideTip();
     return;
   }
-  const tx = Math.floor((ev.clientX - r.left - panX) / (BP_CELL * scale));
-  const ty = Math.floor((ev.clientY - r.top - panY) / (BP_CELL * scale));
-  const ent = bpState.entityGrid.get(`${tx},${ty}`);
-  const tip = el("tooltip");
-  if (ent) {
-    const mods = Object.entries(ent.modules || {}).map(([m, c]) => `${c}× ${moduleName(m)}`).join(", ");
-    tip.textContent = `${entName(ent.name)}${ent.quality ? ` [${listName(ent.quality)}]` : ""} (${ent.x}, ${ent.y})`
-      + (ent.icon_name ? `\n${t("tip_icon")}: ${itemName(ent.icon_name)}` : "")
-      + (ent.text ? `\n${ent.text}` : "")
-      + (ent.recipe ? `\n${t("tip_recipe")}: ${itemName(ent.recipe)}` : "")
-      + (mods ? `\n${t("tip_modules")}: ${mods}` : "")
-      + (ent.condition?.tower ? `\n${fill(t("tip_below"), {n: ent.condition.below})}` : "");
-    tip.style.display = "block";
-    tip.style.left = (ev.clientX + 12) + "px";
-    tip.style.top = (ev.clientY + 12) + "px";
-  } else {
-    tip.style.display = "none";
-  }
+  showTip(ev.clientX, ev.clientY);
 });
-vp.addEventListener("mouseleave", () => { el("tooltip").style.display = "none"; });
+vp.addEventListener("mouseleave", hideTip);
 window.addEventListener("mouseup", () => { isPanning = false; });
 // Fingers send no mouse moves: one finger moves the drawing, two fingers also zoom it. Where the drawing stands on a page
 // that scrolls (mall, own, power, platform on a phone) one finger up or down belongs to the page (app.css, touch-action)
@@ -205,7 +194,7 @@ vp.addEventListener("pointermove", ev => {
     scale = next;
   }
   panX += is.x - was.x; panY += is.y - was.y;
-  el("tooltip").style.display = "none";
+  hideTip();
   keepInView();
 });
 vp.addEventListener("touchmove", ev => { if (ev.touches.length > 1 && ev.cancelable) ev.preventDefault(); }, {passive: false});  // two fingers: only the drawing

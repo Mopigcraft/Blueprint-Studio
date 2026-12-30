@@ -14,10 +14,12 @@ tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[inserter-2.0]
 tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[processing-unit-0.3]
 tests/test_aquilo.py::test_the_tall_rows_work_on_aquilo[sulfur-4.0]
 tests/test_bus.py::test_the_bus_brings_everything_in_factorio
+tests/test_early_end.py::test_in_the_game_a_slow_layout_is_not_waited_for_once_the_first_one_holds
 tests/test_egg_farm.py::test_in_the_game_nothing_hatches[max_prod_speed_beacons-rates1-True]
 tests/test_egg_farm.py::test_in_the_game_nothing_hatches[none-rates0-False]
 tests/test_egg_farm.py::test_in_the_game_three_blocks_on_one_belt
 tests/test_egg_farm.py::test_in_the_game_with_slow_gear
+tests/test_flight.py::test_a_hull_flies_as_the_formulas_say_and_comes_through_in_the_game
 tests/test_fuel_factory.py::test_full_belts_in_factorio
 tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[100-False-productivity-module-3-speed-module-3]
 tests/test_fuel_factory.py::test_the_factory_and_its_stock_in_factorio[100-True-none-none]
@@ -35,8 +37,11 @@ tests/test_mall_blocks.py::test_an_ordinary_list_fills_every_chest_in_the_game
 tests/test_mall_blocks.py::test_every_tier_of_belts_and_inserters_is_made_in_the_game
 tests/test_mall_blocks.py::test_express_belts_are_made_in_the_game
 tests/test_mall_blocks.py::test_the_game_finds_logistic_chests_and_does_not_end_at_once
+tests/test_mall_blocks.py::test_the_lower_tier_keeps_half_in_the_game
 tests/test_mall_blocks.py::test_tiers_hand_over_through_chests_in_the_game
 tests/test_mall_stations.py::test_a_station_of_every_fluid_fills_its_chest_in_the_game
+tests/test_mall_stations.py::test_stations_that_share_a_pipe_fill_their_chests_from_one_inlet_in_the_game
+tests/test_mall_wagon.py::test_wagon_mall_fills_every_chest_in_factorio
 tests/test_own.py::test_a_machine_without_a_pipe_to_the_outside_gets_no_fluid_in_the_game
 tests/test_own.py::test_a_pump_and_a_storage_tank_in_the_game
 tests/test_own.py::test_furnaces_as_the_game_measures_them[electric-furnace]
@@ -52,6 +57,7 @@ tests/test_planets.py::test_casting_on_nauvis_in_factorio[circuits]
 tests/test_planets.py::test_casting_on_nauvis_in_factorio[ore]
 tests/test_planets.py::test_casting_on_nauvis_in_factorio[pipes]
 tests/test_planets.py::test_recipe_of_vulcanus_runs_in_factorio
+tests/test_power_plants.py::test_blocks_past_one_stretch_of_pipe_drink_through_pumps_in_factorio
 tests/test_power_plants.py::test_every_strength_of_fuel_burns_in_factorio
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[fusion-sizes4]
 tests/test_power_plants.py::test_plant_gives_the_planned_power_in_factorio[fusion-sizes5]
@@ -77,6 +83,10 @@ tests/test_review.py::test_entries_in_the_corner
 tests/test_review.py::test_modules_that_use_one_lane_do_not_share_more_than_half_a_belt
 tests/test_roboports.py::test_a_search_with_roboports_measures_what_it_shows
 tests/test_roboports.py::test_layouts_with_roboports_in_real_factorio
+tests/test_rows.py::test_solid_fuel_without_gaps_in_factorio
+tests/test_scrap_ring.py::test_the_factory_holds_its_plan_in_the_game[holmium]
+tests/test_scrap_ring.py::test_the_factory_holds_its_plan_in_the_game[superconductor]
+tests/test_ships.py::test_the_ship_builds_itself_stocks_up_and_flies_to_fulgora_with_nothing_fed_in
 tests/test_silo.py::test_silos_make_the_planned_parts_in_factorio
 tests/test_smelting.py::test_five_pasted_copies_work_in_the_game_and_come_back_after_a_cut
 tests/test_spoil.py::test_a_spoiling_factory_runs_again_after_a_standstill[carbon-fiber-1.5]
@@ -94,6 +104,7 @@ tests/test_spoil.py::test_the_new_families_run_again_after_a_standstill[nutrient
 tests/test_spoil.py::test_the_new_families_run_again_after_a_standstill[rocket-fuel-from-jelly-1.0]
 tests/test_spoil.py::test_two_rows_come_back_after_a_standstill[bioflux-8.0-size0]
 tests/test_spoil.py::test_two_rows_come_back_after_a_standstill[jellynut-processing-12.0-size1]
+tests/test_stacks_inside.py::test_a_factory_with_stacks_inside_makes_its_plan_in_the_game
 tests/test_stop.py::test_oracle_ends_within_a_second_of_stop_and_removes_its_folder
 tests/test_studio.py::test_block_is_reported_as_too_big_when_its_own_beacon_plan_is
 tests/test_studio.py::test_factorio_oracle_real_simulation

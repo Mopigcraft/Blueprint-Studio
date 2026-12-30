@@ -44,7 +44,8 @@
   "robots": "Robôs trazem: {items}",
   "cold": "Em Áquilo tudo congela: coloque tubos de calor ao lado das máquinas, dos insersores e dos canos.",
   "fluid_station": "{f}: conecte um cano à estação {p}, bloco {x} a partir do oeste, {y} a partir do topo",
-  "fluid_in_south": "{f} entra pelo sul: um cano subterrâneo sob o quadrado {x} a partir do oeste"
+  "fluid_in_south": "{f} entra pelo sul: um cano subterrâneo sob o quadrado {x} a partir do oeste",
+  "fluid_joined": "{f}: um cano vindo de baixo, bloco {x} a partir do oeste, {y} do topo; alimenta {p}"
  },
  "mall_blocks": {
   "empty": "A lista não tem produtos.",
@@ -52,5 +53,24 @@
   "unknown": "receita desconhecida",
   "fluid": "precisa de fluido",
   "machine": "precisa de outra máquina"
+ },
+ "scrap": {
+  "book": "{name} {n}/min de sucata",
+  "whole": "1 {name} {n}/min",
+  "ring": "2 Só o loop de sucata",
+  "line": "3 Só a linha",
+  "book_about": "1: a fábrica inteira. 2 e 3: as duas metades, para colocar separadas.",
+  "scrap_in": "Sucata {n}/s entra pela esquerda, em uma {belt}.",
+  "out": "{name} sai pela direita.",
+  "oil_in": "{name}: um cano entrando na {edge}.",
+  "edge_top": "borda superior",
+  "edge_bottom": "borda inferior",
+  "edge_left": "borda esquerda",
+  "edge_right": "borda direita",
+  "robots": "Coloque {n} robôs logísticos nos roboports. Os baús solicitadores precisam da pesquisa Sistema logístico.",
+  "power": "Energia da sua rede: cerca de {avg} MW, até {peak} MW.",
+  "warm": "Velocidade máxima após cerca de {m} minutos.",
+  "ring_about": "O loop com seus recicladores e baús, com roboports próprios. A linha precisa estar na mesma rede logística.",
+  "line_about": "A linha com seus baús solicitadores, com roboports próprios. Ela pega dos baús da página 2 na mesma rede logística."
  }
 }

@@ -7,27 +7,32 @@ the right, on as few belts as can carry it. Solving one small module well takes 
 from __future__ import annotations
 
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import lru_cache
+from itertools import repeat
 import math
 import subprocess
 import time
 
 from bp_studio.assemble import LANE_SAFE, Assembler, CellLayout, Factory, Unbuildable, _link_poles, factory_variant, narrow_inputs
-from bp_studio.catalog import BELTS, get_fluidbox_ports
+from bp_studio.catalog import BELTS, get_fluidbox_ports, stack_in
 from bp_studio.compact import compact, resized, surfaced
 from bp_studio.flow import check_flow
 from bp_studio.fold import Ports, unfolded
 from bp_studio.layout import prune_redundant_poles, validate_factory_physical
 from bp_studio.models import BeaconStrategy, BlueprintVariant, Direction21, PlacedEntity, StudioConfig, TileMode
+from bp_studio.one_row_of_beacons import merged_rows
 from bp_studio.oracle import _detect_io_ports
 from bp_studio.pieces import is_pipe, make_piece, tiles_of
 from bp_studio.planner import _short, solve_production_dag
 from bp_studio.trim import trimmed
 
 MAX_MODULE_MACHINES = 45
+MAX_BLOCK_MACHINES = 18  # what the engine lays out freely as one block
 MODULE_OVERHEAD = 60.0  # tiles every further module spends on its own inputs and exit
 MAX_MODULES = 100
+BEACONS_SHARE = 0.7  # of the time for pulling a module together, spent before it on beacons it can do without
+WORTH_PROGRAMS = 3000  # things in all modules together, from which they are pulled in programs of their own
 _BELT_OF = {name: b.belt_name for b in BELTS.values() for name in (b.underground_name, b.splitter_name)}
 
 
@@ -46,6 +51,22 @@ def uncrowded(cfg: StudioConfig) -> int:
     return max(1, math.ceil(most / (BELTS[cfg.belt_tier].items_per_sec * LANE_SAFE) - 1e-6))
 
 
+def _one_belt_each(cfg: StudioConfig) -> int:
+    """How many modules until one belt carries what each takes of every thing and gives; 1 when what is made inside fits on a belt.
+
+    Then rows and cells do better: with modules plastic took 1258 tiles for 884, magazines 1804 for 460.
+    """
+    dag = solve_production_dag(cfg)
+    # A machine that takes three things needs belts the block has no room for: inserters took 1890 tiles for 918, piercing rounds 2752 for 1560
+    if len(dag.stages) != 2 or len(dag.stages[-1].item_inputs_each) > 2 or uncrowded(cfg) == 1:
+        return 1
+    last = dag.stages[-1].recipe.results[0][2]
+    solid = {item for s in dag.stages for item, _ in s.item_inputs_each}
+    taken = [r / stack_in(cfg, i) for i, r in dag.raw_inputs_per_sec.items() if i in solid]
+    most = max(taken + ([cfg.target_items_per_sec] if last == "item" else []), default=0.0)
+    return max(1, math.ceil(most / BELTS[cfg.belt_tier].items_per_sec - 0.02))
+
+
 def choose_copies(cfg: StudioConfig, strategies: tuple[BeaconStrategy, ...], least: int = 1) -> int:
     """How many modules, `least` or more: small enough to solve, with as few half-used machines as possible."""
 
@@ -58,7 +79,10 @@ def choose_copies(cfg: StudioConfig, strategies: tuple[BeaconStrategy, ...], lea
         return min(plans, key=lambda p: p[1])
 
     if plan(least)[0] <= MAX_MODULE_MACHINES:
-        return least
+        # More is handed from machine to machine than a belt carries, so cells cannot send it to each other, and the engine lays
+        # out no block for more than a belt out. What is left are rows without modules: 120 green circuits a second took 3570 tiles, and two blocks of 60 take a quarter of that
+        belts = _one_belt_each(cfg)
+        return belts if least < belts <= MAX_MODULES and plan(belts)[0] <= MAX_BLOCK_MACHINES else least
     fits = [k for k in range(least + 1, MAX_MODULES + 1) if plan(k)[0] <= MAX_MODULE_MACHINES]
     if not fits:
         return MAX_MODULES
@@ -226,18 +250,24 @@ def pull(modules: list[BlueprintVariant], cfg: StudioConfig, seconds: float, wor
 
     They end up in a different order than they started: how much a layout can be pulled together shows only by trying.
     """
+    # Most of the work is Python, and threads take turns at that: 12 modules of 1000 things took 27 seconds. In a program of its
+    # own a module needs half the time for the same result. For little work starting the programs takes longer than it saves
+    apart = len(modules) > 1 and workers > 1 and sum(len(v.entities) for v in modules) > WORTH_PROGRAMS
+    with (ProcessPoolExecutor if apart else ThreadPoolExecutor)(max(1, min(workers, len(modules)))) as pool:
+        return sorted(pool.map(_pulled, modules, repeat(cfg), repeat(seconds / 2 if apart else seconds)), key=lambda v: (v.area, len(v.entities)))
 
-    def one(v: BlueprintVariant) -> BlueprintVariant:
-        v, _ = clean(v, cfg)
-        runs = _as_good_as(v, cfg)
-        ports = port_finder(v, cfg)
-        entities = unfolded(compact(unfolded(v.entities, runs, ports), seconds, 1, 6, runs), runs, ports)
-        if entities is v.entities:
-            return v
-        return resized(v, entities).model_copy(update={"variant_id": f"{v.variant_id} pulled"})
 
-    with ThreadPoolExecutor(max(1, workers)) as pool:
-        return sorted(pool.map(one, modules), key=lambda v: (v.area, len(v.entities)))
+def _pulled(v: BlueprintVariant, cfg: StudioConfig, seconds: float) -> BlueprintVariant:
+    stages = solve_production_dag(cfg).stages if any(e.role == "beacon" for e in v.entities) else []
+    v, _ = clean(v, cfg)
+    runs = _as_good_as(v, cfg)
+    ports = port_finder(v, cfg)
+    # Beacons first: a row that goes leaves room to pull the rest together
+    fewer = merged_rows(v.entities, stages, cfg, runs, seconds * BEACONS_SHARE) if stages else v.entities
+    entities = unfolded(compact(unfolded(fewer, runs, ports), seconds, 1, 6, runs), runs, ports)
+    if entities is v.entities:
+        return v
+    return resized(v, entities).model_copy(update={"variant_id": f"{v.variant_id} pulled"})
 
 
 def arrange(v: BlueprintVariant, copies: int, cfg: StudioConfig, seconds: float, workers: int, stop: Callable[[], bool] = lambda: False, first: int = 0) -> BlueprintVariant | None:

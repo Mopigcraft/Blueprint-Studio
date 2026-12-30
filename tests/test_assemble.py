@@ -99,3 +99,23 @@ def test_every_chamber_burns_for_its_own_recipe() -> None:
     both = _fuel_needed([flux, chamber("yumako-processing", 5)], {"bioflux": 1.0, "yumako-processing": 1.0})
     assert both > alone > 0  # mash made next to it lowered the need
     assert _fuel_needed([chamber("bioflux", 0, quality=QualityTier.LEGENDARY)], {"bioflux": 0.5}) == pytest.approx(_fuel_needed([flux], {"bioflux": 0.5}) / 2.5)
+
+
+def test_puzzle_passes_other_cell_layouts_to_assembler() -> None:
+    """`others` previously landed in `CellLayout.uneven`, so turned and alternative layouts never reached the solver."""
+    from bp_studio.cells import CellPlan, CellSpec, SplitResult, _fed
+    from bp_studio.module_search import _Puzzle
+    from bp_studio.patterns import pattern_pieces, turned_pieces
+
+    cfg = StudioConfig(target_recipe="electronic-circuit", target_items_per_sec=4.0, beacon_strategy=BeaconStrategy.NONE)
+    cfg.machines.electronics = "assembling-machine-3"
+    dag = solve_production_dag(cfg, beacon_strategy_override=BeaconStrategy.NONE)
+    main = _fed(pattern_pieces(dag.stages, cfg)[0], dag, cfg)
+    alts = [v for p in turned_pieces(dag.stages, cfg)[:2] if (v := _fed(p, dag, cfg)) is not None]
+    assert main is not None and alts
+    spec = CellSpec("electronic-circuit", "electronic-circuit", frozenset(), 4.0, 1, BeaconStrategy.NONE)
+    plan = CellPlan(spec, dag, sum(s.machine_count for s in dag.stages), 27, layouts=[main], config=cfg)
+    puzzle = _Puzzle(SplitResult([plan]), cfg, {id(plan): alts})
+    assert puzzle.cells[0].uneven == set()
+    assert len(puzzle.cells[0].others) >= 1
+    assert len(puzzle.solver.turns[id(puzzle.cells[0])]) > 4

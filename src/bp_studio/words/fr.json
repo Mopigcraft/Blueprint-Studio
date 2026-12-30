@@ -44,7 +44,8 @@
   "robots": "Les robots apportent : {items}",
   "cold": "Sur Aquilo, tout gèle : posez des caloducs à côté des machines, des bras robotisés et des tuyaux.",
   "fluid_station": "{f} : raccordez un tuyau à la station {p}, tuile {x} depuis l'ouest, {y} depuis le haut",
-  "fluid_in_south": "{f} arrive par le sud : un tuyau souterrain sous la case {x} depuis l'ouest"
+  "fluid_in_south": "{f} arrive par le sud : un tuyau souterrain sous la case {x} depuis l'ouest",
+  "fluid_joined": "{f} : un tuyau par le bas, case {x} depuis l'ouest, {y} depuis le haut ; il alimente {p}"
  },
  "mall_blocks": {
   "empty": "La liste ne contient aucun produit.",
@@ -52,5 +53,24 @@
   "unknown": "recette inconnue",
   "fluid": "nécessite un fluide",
   "machine": "nécessite une autre machine"
+ },
+ "scrap": {
+  "book": "{name} {n}/min à partir de ferraille",
+  "whole": "1 {name} {n}/min",
+  "ring": "2 Boucle de ferraille seule",
+  "line": "3 Ligne seule",
+  "book_about": "1 : toute l'usine. 2 et 3 : ses deux moitiés, pour les placer séparément.",
+  "scrap_in": "Ferraille {n}/s en entrée à gauche, sur un {belt}.",
+  "out": "{name} sort à droite.",
+  "oil_in": "{name} : un tuyau en entrée au {edge}.",
+  "edge_top": "bord supérieur",
+  "edge_bottom": "bord inférieur",
+  "edge_left": "bord gauche",
+  "edge_right": "bord droit",
+  "robots": "Mettez {n} robots logistiques dans les roboports. Les coffres logistiques de demandes nécessitent la recherche Système logistique.",
+  "power": "Consommation sur votre réseau : environ {avg} MW, jusqu'à {peak} MW.",
+  "warm": "Plein régime après environ {m} minutes.",
+  "ring_about": "La boucle avec ses recycleurs et coffres, dotée de ses propres roboports. La ligne doit être dans le même réseau logistique.",
+  "line_about": "La ligne avec ses coffres logistiques de demandes, dotée de ses propres roboports. Elle puise dans les coffres de la page 2 dans le même réseau logistique."
  }
 }

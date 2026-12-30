@@ -44,7 +44,8 @@
   "robots": "Roboter bringen: {items}",
   "cold": "Auf Aquilo friert alles ein: Lege Wärmerohre neben Maschinen, Greifarme und Rohre.",
   "fluid_station": "{f}: Rohr an die Station „{p}“ anschließen, Kachel {x} von Westen, {y} von oben",
-  "fluid_in_south": "{f} kommt von Süden: ein unterirdisches Rohr unter Feld {x} von Westen"
+  "fluid_in_south": "{f} kommt von Süden: ein unterirdisches Rohr unter Feld {x} von Westen",
+  "fluid_joined": "{f}: ein Rohr von unten, Kachel {x} von Westen, {y} von oben; es versorgt {p}"
  },
  "mall_blocks": {
   "empty": "Die Liste enthält keine Produkte.",
@@ -52,5 +53,24 @@
   "unknown": "unbekanntes Rezept",
   "fluid": "braucht eine Flüssigkeit",
   "machine": "braucht eine andere Maschine"
+ },
+ "scrap": {
+  "book": "{name} {n}/min aus Schrott",
+  "whole": "1 {name} {n}/min",
+  "ring": "2 Schrottschleife allein",
+  "line": "3 Linie allein",
+  "book_about": "1: die ganze Fabrik. 2 und 3: ihre beiden Hälften, um sie getrennt zu platzieren.",
+  "scrap_in": "Schrott {n}/s links rein, über ein {belt}.",
+  "out": "{name} kommt rechts raus.",
+  "oil_in": "{name}: ein Rohr am {edge} rein.",
+  "edge_top": "oberen Rand",
+  "edge_bottom": "unteren Rand",
+  "edge_left": "linken Rand",
+  "edge_right": "rechten Rand",
+  "robots": "Lege {n} Logistikroboter in die Roboterhangars. Die Anfragekisten brauchen die Forschung Logistiksystem.",
+  "power": "Strom aus deinem Netz: etwa {avg} MW, bis zu {peak} MW.",
+  "warm": "Volles Tempo nach etwa {m} Minuten.",
+  "ring_about": "Die Schleife mit ihren Recyclern und Kisten, mit eigenen Roboterhangars. Die Linie muss im selben Logistiknetz sein.",
+  "line_about": "Die Linie mit ihren Anfragekisten, mit eigenen Roboterhangars. Sie bedient sich aus den Kisten von Seite 2 im selben Logistiknetz."
  }
 }

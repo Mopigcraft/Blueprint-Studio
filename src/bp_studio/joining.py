@@ -6,6 +6,7 @@ from pathlib import Path
 
 from concurrent.futures import ThreadPoolExecutor
 import subprocess
+import threading
 import time
 
 from bp_studio.assemble import Unbuildable
@@ -14,10 +15,11 @@ from bp_studio.book import block_label, plan_book
 from bp_studio.bus import LOOSE, ways_along_bus
 from bp_studio.long_rows import TRIES, LongRows
 from bp_studio.models import BlueprintVariant, StudioConfig
+from bp_studio.multi import is_multi, variant_reaches, variant_worst_share
 from bp_studio.modules import arrange, module_config, pull, tidied, uncrowded
 from bp_studio import judge
 from bp_studio.judge import too_slow, worth_testing
-from bp_studio.oracle import oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
+from bp_studio.oracle import best_known, oracle_available, reaches_rate, ticks_for_rate, verify_variants_in_factorio
 from bp_studio.planner import _short, careful, solve_production_dag
 from bp_studio.repeat import TESTED, repeatable, side_by_side
 from bp_studio.roboports import has_roboports, with_extras
@@ -54,31 +56,37 @@ class Joining(SearchBase):
 
     def _more_machines(self, sim: ContinuousSimJob, whole: StudioConfig) -> None:
         """Every layout makes too little: belts or inserters cannot feed the machines fast enough. Try with more machines."""
+        multi = is_multi(whole)
         goal, headroom = whole.target_items_per_sec, whole.headroom
-        apart = 1 if careful(solve_production_dag(whole).stages) else uncrowded(whole)
+        apart = 1 if (multi or careful(solve_production_dag(whole).stages)) else uncrowded(whole)
         machines = lambda room: sum(s.machine_count for s in solve_production_dag(whole.model_copy(update={"headroom": round(room, 2)})).stages)  # noqa: E731
         planned, grew = machines(headroom), True
         for _ in range(2):
-            real = max((judge.rate_of(v) or 0.0 for v in sim.variants), default=0.0)
-            if sim.stop_requested or judge.reaches(real, goal, whole.target_recipe) or not sim.variants:
-                return
+            if multi:
+                if sim.stop_requested or any(variant_reaches(v, whole, judge.alone()) for v in sim.variants) or not sim.variants:
+                    return
+                real = max((variant_worst_share(v, judge.alone()) or 0.0 for v in sim.variants), default=0.0)
+            else:
+                real = max((judge.rate_of(v) or 0.0 for v in sim.variants), default=0.0)
+                if sim.stop_requested or judge.reaches(real, goal, whole.target_recipe) or not sim.variants:
+                    return
             own = {}
             if judge.alone():  # in the browser one search follows the other: the time limit holds for both
                 left = sim.req.max_time_sec - (time.perf_counter() - sim.started_at)
                 if all(judge.rate_of(v) is None for v in sim.variants):
                     return  # nothing is known to be too slow
                 if left < MORE_MIN_SEC:
-                    sim.log(f"Only {real}/s in the simulator, and no time left to try with more machines.")
+                    sim.log(f"Only {f'{real:.0%}' if multi else f'{real}/s'} in the simulator, and no time left to try with more machines.")
                     return
                 own = {"max_time_sec": left}
             split = apart > sim.copies  # more machines on the same full belt would give nothing
             if split:
                 sim.log(f"Only {real}/s in {judge.place()}. A belt inside is too full: trying again with {apart} modules.")
             else:
-                headroom = min(8.0, headroom * more_for(real, goal))
+                headroom = min(8.0, headroom * more_for(real, 1.0 if multi else goal))
                 while not grew and headroom < 8.0 and machines(headroom) <= planned:
                     headroom = min(8.0, headroom * 1.05)  # the last round was too small a step to add a machine
-                sim.log(f"Only {real}/s in {judge.place()}. Trying again with {headroom:.1f} times the machines.")
+                sim.log(f"Only {f'{real:.0%}' if multi else f'{real}/s'} in {judge.place()}. Trying again with {headroom:.1f} times the machines.")
             sim.engine_used = "More machines"
             own |= {"config": whole.model_copy(update={"headroom": round(headroom, 2)}), "save_result": False, "warm_start": False}
             child = ContinuousSimJob(f"{sim.sim_id}_more", sim.req.model_copy(update=own))
@@ -90,22 +98,27 @@ class Joining(SearchBase):
                     time.sleep(0.2)
                     child.stop_requested |= sim.stop_requested
                     sim.elapsed_sec = round(time.perf_counter() - sim.started_at, 2)
-            good = [v for v in child.variants if judge.reaches(judge.rate_of(v) or 0.0, goal, whole.target_recipe)]
-            some = good or [v for v in child.variants if (judge.rate_of(v) or 0.0) > real]
+            if multi:
+                good = [v for v in child.variants if variant_reaches(v, whole, judge.alone())]
+                some = good or [v for v in child.variants if (variant_worst_share(v, judge.alone()) or 0.0) > real]
+                best = max((variant_worst_share(v, judge.alone()) or 0.0 for v in child.variants), default=0.0)
+            else:
+                good = [v for v in child.variants if judge.reaches(judge.rate_of(v) or 0.0, goal, whole.target_recipe)]
+                some = good or [v for v in child.variants if (judge.rate_of(v) or 0.0) > real]
+                best = max((judge.rate_of(v) or 0.0 for v in child.variants), default=0.0)
             if some:
                 for v in some:
                     v.variant_id += f" {apart} modules" if split else f" x{headroom:.1f}"
                 with sim.lock:
                     sim.variants = [*some, *sim.variants][:8]
                     sim.version += 1
-            best = max((judge.rate_of(v) or 0.0 for v in child.variants), default=0.0)
             if split:
                 apart = 1  # tried once
                 continue
             # In a small factory a few percent more may still be the same number of machines: that says nothing about more of them
             grew, planned = machines(headroom) > planned, machines(headroom)
             if grew and child.variants and best <= real * MORE_GAIN and not sim.stop_requested:
-                sim.log(f"More machines do not help ({best}/s): something else holds this factory back, such as a full belt.")
+                sim.log(f"More machines do not help ({f'{best:.0%}' if multi else f'{best}/s'}): something else holds this factory back, such as a full belt.")
                 return
 
     @staticmethod
@@ -350,20 +363,35 @@ class Joining(SearchBase):
         self._save_result(sim)
         return True
 
-    def _run_long_rows(self, sim: ContinuousSimJob, whole: StudioConfig, best_map: dict[str, BlueprintVariant]) -> None:
-        """The same factory from long rows of one product each. It joins the results when Factorio confirms its rate."""
-        if not oracle_available() or judge.alone():
+    def _run_long_rows(self, sim: ContinuousSimJob, whole: StudioConfig, best_map: dict[str, BlueprintVariant],
+                       beside: threading.Event | None = None) -> None:
+        """The same factory from long rows of one product each. It joins the results when Factorio confirms its rate; the
+        simulator does where there is no game, but only when nothing but long rows was asked for.
+
+        `beside`: the puzzle is solved at the same time and it is what the page follows, so only `best_map` and the log are
+        written. Set, it ends the work."""
+        asked = sim.req.modules == "long_rows"
+        if not (judge.checked() if asked else oracle_available() and not judge.alone()):
             return
         started = time.perf_counter()
 
         def halt() -> bool:
-            return sim.stop_requested  # the time limit is for the modules: they may have used all of it
+            # the time limit is for the modules: they may have used all of it
+            return sim.stop_requested or sim.beaten() or (beside is not None and beside.is_set())
+
+        def found_one(v: BlueprintVariant) -> None:
+            score_variant(v, sim.req.objective, whole.target_items_per_sec)
+            sim.note_found(v)
+            say(f"Long rows 2/3: joining rows ({v.area} tiles)")
 
         def say(text: str) -> None:
+            if beside is not None:
+                return
             with sim.lock:
                 sim.engine_used = text
 
-        sim.step("rows")
+        if beside is None:
+            sim.step("rows")
         say("Long rows 1/3: choosing rows")
         try:
             rows = LongRows(whole, whole.cpu_workers, stop=halt, tries=max(3, round(TRIES * sim.req.pace)),
@@ -372,7 +400,7 @@ class Joining(SearchBase):
                 sim.log("Stopped while rows were chosen." if halt() else f"Long rows cannot be used here: {rows.why}.")
                 return
             say("Long rows 2/3: joining rows")
-            found = rows.solve(LONG_ROWS_SEC * sim.req.pace, lambda v: say(f"Long rows 2/3: joining rows ({v.area} tiles)"))
+            found = rows.solve(LONG_ROWS_SEC * sim.req.pace, found_one)
             if not found:
                 sim.log("The long rows could not be joined.")
                 return
@@ -384,31 +412,37 @@ class Joining(SearchBase):
             return
         options = sorted([*tight[:2], *found[:2]], key=lambda v: (v.area, len(v.entities)))
         options = [v for n, v in enumerate(options) if v.variant_id not in {o.variant_id for o in options[:n]}]
-        if sim.stop_requested:
+        if halt():
             return
-        sim.step("test")
-        say("Long rows 3/3: checking in real Factorio")
+        if beside is None:
+            sim.step("test")
+        say(f"Long rows 3/3: checking in {'the simulator' if judge.alone() else 'real Factorio'}")
         goal, real = whole.target_items_per_sec, {}
         options = worth_testing(options, whole, goal, max(PROOF_TICKS, ticks_for_rate(goal)), LONG_WARMUP_TICKS, halt)
         for warmup in (WARMUP_TICKS, LONG_WARMUP_TICKS):
-            rep = verify_variants_in_factorio(options, whole, measure_ticks=max(PROOF_TICKS, ticks_for_rate(goal)), warmup=warmup, timeout_sec=400.0, stop=lambda: sim.stop_requested)
+            rep = judge.checker(verify_variants_in_factorio)(options, whole, measure_ticks=max(PROOF_TICKS, ticks_for_rate(goal)), warmup=warmup, timeout_sec=400.0, stop=halt,
+                                                             enough=best_known([v.variant_id for v in options], lambda _, r: judge.reaches(r, goal, whole.target_recipe)))
             real = {r["variant_id"]: r["real_items_per_sec"] for r in rep["results"]}
-            if sim.stop_requested or any(reaches_rate(rate, goal, whole.target_recipe) for rate in real.values()):
+            if halt() or any(judge.reaches(rate, goal, whole.target_recipe) for rate in real.values()):
                 break
-        ok = next((v for v in options if reaches_rate(real.get(v.variant_id, 0.0), goal, whole.target_recipe)), None)
+        ok = next((v for v in options if judge.reaches(real.get(v.variant_id, 0.0), goal, whole.target_recipe)), None)
         if ok is None:
-            sim.log(f"The long rows are too slow in Factorio ({sorted(real.values())}).")
+            sim.log(f"The long rows are too slow in {judge.place()} ({sorted(real.values())}).")
             return
         rate = real[ok.variant_id]
         ok = tidied(ok, whole)
-        ok.real_items_per_sec = rate
+        judge.note(ok, rate)
         score_variant(ok, sim.req.objective, goal)
         ok.audit, ok.ai_diagnosis = audit_variant(ok, whole), _diagnose_variant(ok)
         with sim.lock:
             best_map["long_rows"] = ok
             sim.keep("long_rows", ok)
-            sim.log(f"Long rows: {ok.tile_width}x{ok.tile_height} = {ok.area} tiles, {rate}/s in Factorio ({time.perf_counter() - started:.0f}s).")
-            self._record(sim, best_map, True, 0.0)
+            sim.log(f"Long rows: {ok.tile_width}x{ok.tile_height} = {ok.area} tiles, {rate}/s in {judge.place()} ({time.perf_counter() - started:.0f}s).")
+            if beside is None:
+                self._record(sim, best_map, True, 0.0)
+            else:  # the race on the page shows it at once
+                sim.found_beside["long_rows"] = ok
+                sim.ways = {**sim.ways, "rows": ok.area}
 
     def _share_inputs(self, sim: ContinuousSimJob, module: BlueprintVariant, count: int, stacked: BlueprintVariant) -> BlueprintVariant:
         """Place the modules so that they share inputs and exits. `stacked` stays when that fails or is too slow in Factorio."""

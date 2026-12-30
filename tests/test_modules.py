@@ -47,6 +47,23 @@ def test_small_factory_is_one_module_and_a_big_one_is_divided() -> None:
     assert copies > 1 and sum(s.machine_count for s in stages) <= MAX_MODULE_MACHINES
 
 
+@pytest.mark.parametrize(("rate", "modules"), [(60, 1), (120, 2), (240, 4)])
+def test_a_few_fast_machines_get_a_belt_each(rate: float, modules: int) -> None:
+    """120 green circuits a second were one module of 12 machines: too much for a belt, so no block, and rows of 112 machines
+    without modules took 3570 tiles. Two blocks take 798."""
+    cfg = StudioConfig(target_recipe="electronic-circuit", target_items_per_sec=rate, belt_tier="turbo-transport-belt", inserter_tier="stack-inserter",
+                       supply={"planet_preset": "exact", "external_items": ["iron-plate", "copper-plate"]})
+    assert choose_copies(cfg, (NONE, BeaconStrategy.COMPACT)) == modules
+
+
+def test_only_what_overflows_a_belt_inside_is_split_like_that() -> None:
+    """Measured beside whole factories: these were smaller in one piece."""
+    for recipe, takes in (("plastic-bar", ["coal", "petroleum-gas"]), ("firearm-magazine", ["iron-plate"]), ("inserter", ["iron-plate", "electronic-circuit"]), ("piercing-rounds-magazine", ["iron-plate", "copper-plate", "steel-plate"])):
+        cfg = StudioConfig(target_recipe=recipe, target_items_per_sec=60, belt_tier="express-transport-belt", inserter_tier="bulk-inserter",
+                           supply={"planet_preset": "exact", "external_items": takes})
+        assert choose_copies(cfg, (NONE, BeaconStrategy.COMPACT)) == 1, recipe
+
+
 def test_stack_works_as_a_whole() -> None:
     cfg, module = _module()
     v = stack(module, 3)
@@ -148,3 +165,18 @@ def test_small_shortfall_asks_for_a_few_more_machines() -> None:
     assert 1.03 <= more_for(27.6, 28.5) < 1.1
     assert more_for(10.0, 30.0) == 3.0
     assert more_for(20.0, 28.5) >= 1.25
+
+
+def test_a_crowded_lane_gets_stack_inserters() -> None:
+    """Both machines of a block may drop on one lane: with bulk inserters a yellow one held 7.5 circuits a second of 13.3 (game: 18.7 now)."""
+    from bp_studio import simulator
+    from bp_studio.catalog import research_of
+    from bp_studio.vlsi_bridge import run_rust_vlsi
+
+    cfg = StudioConfig(
+        target_recipe="electronic-circuit", target_items_per_sec=13.34, supply={"planet_preset": "exact", "external_items": ["iron-plate", "copper-plate"]},
+        belt_tier="transport-belt", inserter_tier="stack-inserter", cpu_workers=2,
+    )
+    v = run_rust_vlsi(cfg, BeaconStrategy.COMPACT, "optimize_space", 1500, 2)[0][0]
+    spec = simulator.spec_of(v, cfg, research_of(cfg), 3600, 3600)
+    assert simulator.rate_of(spec, simulator.run([spec])[0]) >= 13.34

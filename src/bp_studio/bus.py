@@ -24,9 +24,10 @@ from random import Random
 import numpy as np
 
 from bp_studio.assemble import link_pole
-from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports
+from bp_studio.catalog import BELTS, POLES, get_fluidbox_ports, stack_in
 from bp_studio.flow import check_fluids, one_lane_entries
 from bp_studio.layout import validate_factory_physical
+from bp_studio.lane_entries import ready
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
 from bp_studio.oracle import _detect_io_ports
 from bp_studio.pieces import Piece, is_pipe, rotate, tiles_of
@@ -85,7 +86,10 @@ class _Pattern:
 def ways_along_bus(v: BlueprintVariant, copies: int, cfg: StudioConfig, full: float = FULL) -> list[BlueprintVariant]:
     """`copies` of a finished module around a main bus: on both sides of it and all on one side, the smallest factory first."""
     found = []
-    narrow = narrow_entries(v, cfg)
+    made = ready(v, cfg)
+    if made is None:
+        return []
+    v, narrow = made, narrow_entries(made, cfg)
     for sides in (2, 1) if copies > 1 else ():
         for tight in (True, False):
             with suppress(_No):
@@ -95,14 +99,14 @@ def ways_along_bus(v: BlueprintVariant, copies: int, cfg: StudioConfig, full: fl
 
 def preview(v: BlueprintVariant, copies: int, cfg: StudioConfig) -> BlueprintVariant | None:
     """One way along the bus, to look at while the search goes on."""
-    rows = 2 * len(v.raw_inputs_per_sec) + 3
+    made, rows = ready(v, cfg), 2 * len(v.raw_inputs_per_sec) + 3
 
     def about(sides: int) -> int:
         return math.ceil(copies / sides) * (v.tile_height + 1) * (sides * (v.tile_width + 2) + rows)
 
     for sides in sorted((1, 2), key=about) if copies > 1 else ():
         with suppress(_No):
-            return _build(v, copies, cfg, sides)
+            return _build(made, copies, cfg, sides) if made else None
     return None
 
 
@@ -187,8 +191,9 @@ def _build(
     ports = [p["name"] for p in into]
     fluid_of = {p["name"]: p["kind"] == "fluid" for p in into}
     taken = [_taken(v, into, i) for i in range(len(into))]  # by every entry of a module
+    high = [1 if p["kind"] == "fluid" else stack_in(cfg, p["name"]) for p in into]
     # Splitters keep the lanes of a belt apart, so modules that use the same lane share half a belt
-    load = [r * (2 if (p["x"], p["y"]) in narrow else 1) for r, p in zip(taken, into)]
+    load = [r / h * (2 if (p["x"], p["y"]) in narrow else 1) for r, h, p in zip(taken, high, into)]
     room = belt.items_per_sec * full
     groups: dict[str, tuple[str, list[tuple[int, int]], int]] = {}  # name -> item, entries (port, side), pairs of modules on one line
     for item in sorted(set(ports), key=lambda i: v.raw_inputs_per_sec[i]):
@@ -196,7 +201,7 @@ def _build(
         if fluid_of[item]:
             groups[item] = (item, [(i, s) for i in mine for s in range(sides)], columns)
             continue
-        if any(taken[i] > belt.items_per_sec * 1.005 for i in mine):
+        if any(taken[i] > belt.items_per_sec * high[i] * 1.005 for i in mine):
             raise _No  # no belt carries that much
         for ways in (
             [[(i, s) for i in mine for s in range(sides)]], [[(i, s) for s in range(sides)] for i in mine], [[(i, s)] for i in mine for s in range(sides)],
@@ -328,7 +333,7 @@ def _build(
     if parts is not None:
         parts.append(len(entities))
     signs += [(1, k, t.item, t.fluid, t.rate * len(taps[k])) for k, t in enumerate(lines) if t.item]
-    if full < 1e6 and any(not fluid and rate > belt.items_per_sec * 1.005 for _, _, _, fluid, rate in signs):
+    if full < 1e6 and any(not fluid and rate > belt.items_per_sec * (stack_in(cfg, item) if x <= 1 else 1) * 1.005 for x, _, item, fluid, rate in signs):
         raise _No
     for x, y, item, fluid, rate in signs:
         taken = next((i for i, e in enumerate(entities) if (e.x, e.y) == (x, y)), None)

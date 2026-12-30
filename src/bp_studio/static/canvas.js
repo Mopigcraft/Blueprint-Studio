@@ -91,6 +91,38 @@ function getCachedIcon(name) {
   return null;
 }
 
+// A machine drawn larger than its icon of 64 pixels: the game's own picture of it from above fades in over the icon
+// (sprites.py). It is a tile wider than the machine on every side. How much of it is seen, 0 to 1:
+// ("Simple view" leaves them out: `bigSeen` goes to 0, a little in every picture.)
+let bigSeen = 1;
+const bigShare = px => bigSeen * Math.max(0, Math.min(1, (px - 64) / 32));
+function stepBigSeen() {
+  const to = el("lkSimple").checked ? 0 : 1;
+  if (bigSeen === to) return;
+  bigSeen = calmMotion.matches ? to : Math.max(0, Math.min(1, bigSeen + (to ? .1 : -.1)));
+  if (bigSeen !== to) scheduleCanvasDraw();
+}
+function bigPicture(e, pxPerTile) {
+  const turned = catalog && catalog.big_pictures ? catalog.big_pictures[e.name] : undefined;
+  const share = turned === undefined ? 0 : bigShare(Math.min(e.width, e.height) * pxPerTile * (window.devicePixelRatio || 1));
+  const img = share ? getCachedIcon(`big--${e.name}${turned ? `--${Math.round(e.direction / 4) % 4 * 4}` : ""}`) : null;
+  return {img, share: img ? share : 0};
+}
+function faded(ctx, share, draw) {
+  if (share <= 0) return;
+  const was = ctx.globalAlpha;
+  ctx.globalAlpha = was * share; draw(); ctx.globalAlpha = was;
+}
+
+// An inserter as it stands in the game, its hand over the place it takes from; three tiles wide. Without the game: its icon
+function drawInserter(ctx, e) {
+  const x = e.x * BP_CELL, y = e.y * BP_CELL, turned = catalog && catalog.big_pictures && catalog.big_pictures[e.name];
+  const img = turned && getCachedIcon(`big--${e.name}--${Math.round(e.direction / 4) % 4 * 4}`), icon = !img && getCachedIcon(e.name);
+  if (img) ctx.drawImage(img, x - BP_CELL, y - BP_CELL, 3 * BP_CELL, 3 * BP_CELL);
+  else if (icon) ctx.drawImage(icon, x + 2, y + 2, BP_CELL - 4, BP_CELL - 4);
+  else { ctx.fillStyle = "#e0af68"; ctx.fillRect(x + 5, y + 5, BP_CELL - 10, BP_CELL - 10); }
+}
+
 const isBelt = e => e.name.includes("transport-belt") || e.name.includes("underground-belt") || e.name.includes("splitter");
 // Colours of the page (`:root` in app.css), read once: the drawing asks for them many times in every picture
 const SKIN = {};
@@ -107,9 +139,9 @@ function buildBeltNetworks(entities, ugPartner) {
     for (let x = e.x; x < e.x + e.width; x++) for (let y = e.y; y < e.y + e.height; y++) at.set(`${x},${y}`, e);
   }
   const root = e => { while (parent.get(e) !== e) { parent.set(e, parent.get(parent.get(e))); e = parent.get(e); } return e; };
-  const feeds = new Set();  // tiles that pass items on to the tile in front of them
+  const feeds = new Set(), links = [];  // tiles that pass items on to the tile in front of them; which belt passes on to which
   for (const [k, e] of at) {
-    if (ugPartner.has(e)) parent.set(root(e), root(ugPartner.get(e)));
+    if (ugPartner.has(e)) { parent.set(root(e), root(ugPartner.get(e))); links.push([e, ugPartner.get(e)]); }
     if (e.io_type === "input" && e.name.includes("underground-belt")) continue;
     const [x, y] = k.split(",").map(Number), [dx, dy] = DIR_VEC[e.direction];
     const nk = `${x + dx},${y + dy}`, o = at.get(nk);
@@ -120,14 +152,18 @@ function buildBeltNetworks(entities, ugPartner) {
     feeds.add(k);
     if (!feeders.has(nk)) feeders.set(nk, []);
     feeders.get(nk).push([-dx, -dy]);
+    links.push([e, o]);
     parent.set(root(e), root(o));
   }
   const nets = new Map(), bends = new Map();  // bends: belt -> from where it is fed
   for (const [k, e] of at) {
     const id = root(e);
-    if (!nets.has(id)) nets.set(id, {color: BELT_COLORS[nets.size % BELT_COLORS.length], path: new Path2D(), parts: new Set()});
+    if (!nets.has(id)) nets.set(id, {color: BELT_COLORS[nets.size % BELT_COLORS.length], path: new Path2D(), chunks: new Map(), parts: new Set(), items: []});
     nets.get(id).parts.add(e);
-    const path = nets.get(id).path, [x, y] = k.split(",").map(Number), [dx, dy] = DIR_VEC[e.direction];
+    const [x, y] = k.split(",").map(Number), [dx, dy] = DIR_VEC[e.direction];
+    const chunks = nets.get(id).chunks, ck = `${x >> 4},${y >> 4}`;
+    if (!chunks.has(ck)) chunks.set(ck, {x: (x >> 4) * 16, y: (y >> 4) * 16, path: new Path2D()});
+    const path = chunks.get(ck).path;
     const cx = (x + 0.5) * BP_CELL, cy = (y + 0.5) * BP_CELL, h = BP_CELL / 2;
     const from = feeders.get(k) || [], ug = e.name.includes("underground-belt");
     const behind = from.some(([fx, fy]) => fx === -dx && fy === -dy);
@@ -143,7 +179,8 @@ function buildBeltNetworks(entities, ugPartner) {
     if (!(ug && e.io_type === "input")) { path.moveTo(cx, cy); path.lineTo(ex, ey); }
     for (const [fx, fy] of from) if (fx !== -dx || fy !== -dy) { path.moveTo(cx + fx * h, cy + fy * h); path.lineTo(cx, cy); }
   }
-  return {list: [...nets.values()], bends, netOf: e => nets.get(root(e)), colorOf: e => nets.get(root(e)).color};
+  for (const n of nets.values()) for (const c of n.chunks.values()) n.path.addPath(c.path);  // the whole belt, for when it is lit
+  return {list: [...nets.values()], bends, links, netOf: e => nets.get(root(e)), colorOf: e => nets.get(root(e)).color};
 }
 
 function drawSvg(v, autoFit = false) {
@@ -176,7 +213,7 @@ function drawSvg(v, autoFit = false) {
       }
     }
   }
-  const ugLinks = [];
+  const ugLinks = [], pipePartner = new Map();
   const ugPaired = new Set();
   const ugPartner = new Map();
   for (let i = 0; i < ugs.length; i++) {
@@ -207,6 +244,7 @@ function drawSvg(v, autoFit = false) {
     }
     if (best) {
       if (a.io_type === "input" && best.io_type === "output") ugPartner.set(a, best);
+      if (a.name === "pipe-to-ground") pipePartner.set(a, best);
       const k = i < ugs.indexOf(best) ? `${i}:${ugs.indexOf(best)}` : `${ugs.indexOf(best)}:${i}`;
       if (!ugPaired.has(k)) {
         ugPaired.add(k);
@@ -215,10 +253,13 @@ function drawSvg(v, autoFit = false) {
     }
   }
 
+  const pipeFluid = pipeFluids(v, pipeMap, pipePartner);
+  for (const l of ugLinks) if (l[5]) { const p = pipeMap.get(`${l[0] - .5},${l[1] - .5}`), name = pipeFluid.get(p); if (name) l[4] = fluidColor(name); }
   const belts = buildBeltNetworks(v.entities, ugPartner);
+  beltItems(v, belts, entityGrid);
   for (const l of ugLinks) if (typeof l[4] !== "string") { l[6] = belts.netOf(l[4]); l[4] = l[6].color; }
   const tunnels = tunnelLines(ugLinks);
-  bpState = { v, cols, rows, entityGrid, pipeMap, fluidSides, heatPipes, heatSides, poles, beacons, tunnels, belts };
+  bpState = { v, cols, rows, entityGrid, pipeMap, pipePartner, pipeFluid, fluidSides, heatPipes, heatSides, poles, beacons, tunnels, belts, wires: poleWires(v, poles), makers: makerGroups(v) };
   worldW = cols * BP_CELL; worldH = rows * BP_CELL;
   if (autoFit) fitViewport(worldW, worldH);
   else scheduleCanvasDraw();
@@ -239,8 +280,10 @@ function scheduleCanvasDraw() {
 }
 
 // Signs on top of machines: from where to where inserters work, fluids and modules
-function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy) {
+function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy, pxPerTile) {
   const cell = BP_CELL, k = look.size;
+  // Close up the arms would cover the belts: they draw back into the inserter's own tile and only the chevron is left. 0 = whole arm, 1 = drawn back
+  const back = Math.max(0, Math.min(1, (pxPerTile - 22) / 12)), drawn = (whole, end) => cell * (whole + (end - whole) * back);
   const disc = (x, y, r, icon, ring) => {
     ctx.fillStyle = skin("d-ink"); ctx.strokeStyle = ring; ctx.lineWidth = 1.8;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -250,18 +293,19 @@ function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy) {
   for (const e of v.entities) {
     if (e.x + e.width < minTx - 1 || e.x > maxTx + 1 || e.y + e.height < minTy - 1 || e.y > maxTy + 1) continue;
     const cx = (e.x + e.width / 2) * cell, cy = (e.y + e.height / 2) * cell;
-    if (look.inserters && e.role === "inserter") {
+    if (e.role === "inserter" && !look.inserters) drawInserter(ctx, e);
+    else if (e.role === "inserter") {
       // An inserter points at the place it takes from and drops on the other side
       // Drawn like a belt, only thinner: dark edge, flat body and the same chevron at the end. The arm passes below the inserter
       const [dx, dy] = DIR_VEC[e.direction] || [0, -1], reach = e.name === "long-handed-inserter" ? 2 : 1;
-      const far = cell * (reach - .3), tip = cell * (reach - .34), w = 3.4 * Math.sqrt(k), x1 = cx - dx * tip, y1 = cy - dy * tip;
+      const far = drawn(reach - .3, 0), tip = drawn(reach - .34, .4), w = 3.4 * Math.sqrt(k), x1 = cx - dx * tip, y1 = cy - dy * tip;
       ctx.lineCap = "round"; ctx.lineJoin = "round";
       for (const [wide, color] of [[w + 4, skin("d-edge")], [w, "#6f8197"]]) {
         ctx.strokeStyle = color; ctx.lineWidth = wide;
         ctx.beginPath(); ctx.moveTo(cx + dx * far, cy + dy * far); ctx.lineTo(x1, y1); ctx.stroke();
       }
-      const img = getCachedIcon(e.name), a = 4.6 * Math.sqrt(k);
-      if (img) ctx.drawImage(img, cx - cell / 2 + 2, cy - cell / 2 + 2, cell - 4, cell - 4);
+      const a = 4.6 * Math.sqrt(k);
+      drawInserter(ctx, e);
       for (const [wide, color] of [[w + 4, skin("d-edge")], [2.4 * Math.sqrt(k), "#c3d2e3"]]) {
         ctx.strokeStyle = color; ctx.lineWidth = wide; ctx.beginPath();
         ctx.moveTo(x1 + dx * a - dy * a, y1 + dy * a + dx * a); ctx.lineTo(x1, y1); ctx.lineTo(x1 + dx * a + dy * a, y1 + dy * a - dx * a); ctx.stroke();
@@ -274,7 +318,8 @@ function drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy) {
         disc((f.x + .5 - dx * .98) * cell, (f.y + .5 - dy * .98) * cell, 10 * k, f.item, f.out ? skin("ok") : skin("d-in"));
       }
     }
-    if (look.modules && e.slots) {
+    if (e.holds) disc(cx, cy, Math.min(e.width, e.height) * cell * .42, e.holds, skin(e.role === "requester" ? "d-in" : "line-strong"));  // whose chest it is
+    if (look.modules && e.slots && e.role !== "chest") {
       const names = Object.entries(e.modules || {}).flatMap(([m, c]) => Array(c).fill(m));
       const n = Math.max(e.slots, names.length), size = Math.min((e.width * cell - 8) / n, (look.dots ? 8 : 14) * k);
       const x0 = cx - n * size / 2, y = (e.y + e.height) * cell - size - 4;
@@ -377,16 +422,17 @@ function drawMouth(to, color, wide, narrow) {
 
 // A beacon fades out towards the north, so a tunnel behind it shows through. Drawn once and kept: there can be hundreds.
 const beaconPictures = new Map();
-function beaconPicture(e) {
+function beaconPicture(e, big = null) {
   const img = getCachedIcon(e.name);
-  const key = `${e.name}:${e.width}x${e.height}:${!!img}`;
+  const key = `${e.name}:${e.width}x${e.height}:${!!img}:${!!big}`;
   if (beaconPictures.has(key)) return beaconPictures.get(key);
   const k = 3, w = e.width * BP_CELL, h = e.height * BP_CELL;
   const c = document.createElement("canvas"); c.width = w * k; c.height = h * k;
   const g = c.getContext("2d"); g.scale(k, k);
   g.fillStyle = "#291d42"; g.fillRect(1.5, 1.5, w - 3, h - 3);
   g.strokeStyle = "#bb9af7"; g.lineWidth = 1.5; g.strokeRect(1.5, 1.5, w - 3, h - 3);
-  if (img) g.drawImage(img, 4, 4, w - 8, h - 8);
+  if (big) g.drawImage(big, -BP_CELL, -BP_CELL, w + 2 * BP_CELL, h + 2 * BP_CELL);
+  else if (img) g.drawImage(img, 4, 4, w - 8, h - 8);
   const fade = g.createLinearGradient(0, 0, 0, h);
   fade.addColorStop(0, "rgba(0,0,0,.22)"); fade.addColorStop(0.45, "#000");
   g.globalCompositeOperation = "destination-in"; g.fillStyle = fade; g.fillRect(0, 0, w, h);
@@ -409,6 +455,15 @@ function drawDots(ctx, w, h, pxPerTile, ox, oy) {
   }
 }
 
+// Under a blueprint they are noise, so only for who wants them; they come and go a little in every picture
+let dotsSeen = 0;
+function stepDots() {
+  const to = el("lkDots").checked ? 1 : 0;
+  if (dotsSeen === to) return;
+  dotsSeen = calmMotion.matches ? to : Math.max(0, Math.min(1, dotsSeen + (to ? .1 : -.1)));
+  if (dotsSeen !== to) scheduleCanvasDraw();
+}
+
 function renderBlueprintCanvas() {
   const cvs = el("bpCanvas");
   if (!cvs) return;
@@ -422,6 +477,7 @@ function renderBlueprintCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = skin("d-ground");
   ctx.fillRect(0, 0, r.width, r.height);
+  fillLegend();
   if (!bpState) { drawDots(ctx, r.width, r.height, BP_CELL, r.width / 2 % BP_CELL, r.height / 2 % BP_CELL); return; }
 
   const { v, cols, rows } = bpState;
@@ -432,7 +488,8 @@ function renderBlueprintCanvas() {
   ctx.fillRect(panX, panY, cols * pxPerTile, rows * pxPerTile);
   ctx.strokeStyle = skin("d-line"); ctx.lineWidth = 1;
   ctx.strokeRect(Math.round(panX) - .5, Math.round(panY) - .5, Math.round(cols * pxPerTile) + 1, Math.round(rows * pxPerTile) + 1);
-  drawDots(ctx, r.width, r.height, pxPerTile, panX, panY);
+  stepDots();
+  faded(ctx, dotsSeen, () => drawDots(ctx, r.width, r.height, pxPerTile, panX, panY));
 
   // Viewport frustum in tile coordinates (ONLY draw what is actually on screen!)
   const minTx = Math.max(0, Math.floor(-panX / pxPerTile) - 2);
@@ -450,16 +507,20 @@ function renderBlueprintCanvas() {
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(far, 0, 0, cols * cell, rows * cell);
   } else drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy);
-  if (bpState.picked) drawPicked(ctx, minTx, maxTx, minTy, maxTy);
+  drawLit(ctx, minTx, maxTx, minTy, maxTy);
   if (bpState.found && typeof drawFound === "function") drawFound(ctx);
   ctx.restore();
 
+  drawMakers(ctx, panX, panY, pxPerTile, r.width, r.height);
   drawPorts(ctx, panX, panY, pxPerTile, r.width, r.height);
 }
 
 // Amounts next to the panels, always readable: their size does not follow the zoom. Blue arrow = comes in, green OUT = leaves.
 // Every badge shows the picture of its item. Badges of one item that would touch become one with the sum, and nothing is ever left out.
 const BADGE_H = 20, BADGE_GAP = 2, PORT_FONT = '600 12px "Segoe UI", system-ui, sans-serif';
+const OUT_FONT = '700 12px "Segoe UI", system-ui, sans-serif';  // the word on an exit
+// The numbers a sign says ("14.3/s = 24%") written as the language writes them, with as many decimals as they came with
+const localNums = s => s.replace(/\d+(\.\d+)?(?=\/s|%)/g, (n, part) => fmtNum(Number(n), part ? part.length - 1 : 0));
 let portsKept = {v: null, px: -1, cols: -1, lang: "", list: []};
 const portFade = new Map();  // badge key -> {a, b}: how visible it is, and the badge itself while it fades out
 let portsClock = 0;
@@ -498,7 +559,17 @@ function leavesHere(v, item, left) {
 }
 // ---- end of what leaves ----
 const IN_PIPES = new Set(["storage-tank", "pump"]);  // things among the pipes with a picture of their own
+// The coloured end of an exit's badge: as wide as the word needs in this language
+function outSignWidth(ctx) {
+  if (el("bpCanvas").clientWidth < NARROW_PX) return 20;  // a phone: an arrow in place of the word
+  ctx.save();
+  ctx.font = OUT_FONT;
+  const width = Math.ceil(ctx.measureText(t("port_out")).width) + 14;
+  ctx.restore();
+  return width;
+}
 function portBadges(ctx, v, cols, px) {
+  const outSign = outSignWidth(ctx);
   ctx.font = PORT_FONT;
   const narrow = el("bpCanvas").clientWidth < NARROW_PX;
   // The pipes of a mall say only the name of their fluid: on a phone its picture is enough, or the names cover the drawing
@@ -510,17 +581,21 @@ function portBadges(ctx, v, cols, px) {
     const left = e.x < cols / 2, top = e.y === 0 && e.x > 0 && left && e.role === "signpost", side = top ? "top" : left ? "left" : "right";
     const item = e.icon_name || e.name, m = /^([\d.]+)\s*\/s/.exec(e.text);
     const out = leavesHere(v, item, left);
-    const row = {e, out, at: top ? (e.x + 1) * px : (e.y + 0.5) * px, rate: m ? parseFloat(m[1]) : null, text: e.text.replace(/ planned$/, "")};  // the card says that it is calculated
+    const row = {e, out, at: top ? (e.x + 1) * px : (e.y + 0.5) * px, rate: m ? parseFloat(m[1]) : null, text: localNums(e.text.replace(/ planned$/, ""))};  // the card says that it is calculated
     const key = `${side}|${item}|${out}`;
     if (!groups.has(key)) groups.set(key, {side, item, out, rows: []});
     groups.get(key).rows.push(row);
   }
   // What leaves as the product: the measured amount, shared out over its exits as the plan shares it
-  const exits = [...groups.values()].filter(g => v.made && g.item === v.made.item).flatMap(g => g.rows).filter(r => r.out && r.rate !== null);
-  const planned = exits.reduce((n, r) => n + r.rate, 0);
-  if (planned > 0) for (const r of exits) {
-    r.rate *= v.made.rate / planned;
-    r.text = `${r.rate ? fmtNum(r.rate, r.rate >= 1 ? 1 : 1 - Math.floor(Math.log10(r.rate))) : "0"}/s`;
+  // With several products each has its own exits and its own measured amount
+  const measuredOuts = v.made ? [v.made, ...(v.made.more || [])] : [];
+  for (const made of measuredOuts) {
+    const exits = [...groups.values()].filter(g => g.item === made.item).flatMap(g => g.rows).filter(r => r.out && r.rate !== null);
+    const planned = exits.reduce((n, r) => n + r.rate, 0);
+    if (planned > 0) for (const r of exits) {
+      r.rate *= made.rate / planned;
+      r.text = `${r.rate ? fmtNum(r.rate, r.rate >= 1 ? 1 : 1 - Math.floor(Math.log10(r.rate))) : "0"}/s`;
+    }
   }
   const badges = [];
   for (const g of groups.values()) g.rows.sort((p, q) => p.at - q.at);
@@ -551,9 +626,9 @@ function portBadges(ctx, v, cols, px) {
       // "iron-plate|copper-plate": one belt with a thing of its own on each lane, both have to be brought
       const pair = !icons && g.item.includes("|") ? [...new Set(g.item.split("|").filter(Boolean))] : null;
       const text = icons || rows.every(nameOnly) ? "" : rows.length > 1 ? `${fmtNum(sum, 1)}/s${narrow ? "" : `, ${lines(rows.length, rows[0].e.icon_type === "fluid")}`}` : narrow ? rows[0].text.split(" = ")[0] : rows[0].text;
-      const sign = g.out ? 34 : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + (narrow ? 6 : 14) + 18 + (pair ? 20 * (pair.length - 1) : 0);
+      const sign = g.out ? outSign : 20, wide = icons ? sign + 6 + 20 * icons.length : ctx.measureText(text).width + sign + (narrow ? 6 : 14) + 18 + (pair ? 20 * (pair.length - 1) : 0);
       badges.push({
-        short: g.out && g.item === v.made?.item ? v.made.short : "",
+        short: g.out && measuredOuts.find(m => m.item === g.item)?.short || "",
         side: g.side, out: g.out, item: g.item, icons: icons || pair, rows, text, sign, wide, waste: g.out && g.item in (v.byproducts_per_sec || {}),
         c: (rows[0].at + rows.at(-1).at) / 2, x: g.side === "left" && rows[0].e.x === 1 ? 0 : rows[0].e.x, key: `${g.side}|${g.item}|${rows.map(r => `${r.e.x},${r.e.y}`).join(";")}`,
       });
@@ -569,9 +644,9 @@ function portBadges(ctx, v, cols, px) {
 function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
   if (!el("lkAmounts").checked) return;
   const { v, cols } = bpState, box = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
-  if (portsKept.v !== v || portsKept.made !== v.made?.rate || portsKept.px !== pxPerTile || portsKept.cols !== cols || portsKept.lang !== currentLang) {
+  if (portsKept.v !== v || portsKept.made !== v.made || portsKept.px !== pxPerTile || portsKept.cols !== cols || portsKept.lang !== currentLang) {
     if (portsKept.v !== v) portFade.clear();
-    portsKept = {v, made: v.made?.rate, px: pxPerTile, cols, lang: currentLang, list: portBadges(ctx, v, cols, pxPerTile)};
+    portsKept = {v, made: v.made, px: pxPerTile, cols, lang: currentLang, list: portBadges(ctx, v, cols, pxPerTile)};
   }
   const now = performance.now(), dt = Math.min(64, now - portsClock);
   portsClock = now;
@@ -623,10 +698,13 @@ function drawPorts(ctx, panX, panY, pxPerTile, width, height, still = false) {
     ctx.globalAlpha = a * .22; ctx.fillStyle = color; box(x, y, b.sign, BADGE_H, [4, 0, 0, 4]); ctx.fill(); ctx.globalAlpha = a;
     ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.globalAlpha = a * .55; box(x + .5, y + .5, b.wide - 1, BADGE_H - 1, 4); ctx.stroke(); ctx.globalAlpha = a;
     ctx.fillStyle = color; ctx.font = PORT_FONT;
-    if (b.out) { ctx.font = '700 10px "Segoe UI", system-ui, sans-serif'; ctx.fillText("OUT", x + 7, y + 10.5); ctx.font = PORT_FONT; }
+    if (b.out && width >= NARROW_PX) { ctx.font = OUT_FONT; ctx.fillText(t("port_out"), x + 7, y + 10.5); ctx.font = PORT_FONT; }
     else {
       ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.lineCap = ctx.lineJoin = "round";
-      ctx.beginPath(); ctx.moveTo(x + 5, y + 10); ctx.lineTo(x + 14, y + 10); ctx.moveTo(x + 10.5, y + 6.5); ctx.lineTo(x + 14, y + 10); ctx.lineTo(x + 10.5, y + 13.5); ctx.stroke();
+      const end = b.out ? 12.5 : 14;
+      ctx.beginPath(); ctx.moveTo(x + 4, y + 10); ctx.lineTo(x + end, y + 10); ctx.moveTo(x + end - 3.5, y + 6.5); ctx.lineTo(x + end, y + 10); ctx.lineTo(x + end - 3.5, y + 13.5);
+      if (b.out) { ctx.moveTo(x + 16, y + 5); ctx.lineTo(x + 16, y + 15); }  // out of the factory: the arrow ends at a bar
+      ctx.stroke();
     }
     (b.icons || [b.item]).forEach((item, k) => {
       const icon = getCachedIcon(item), ix = x + b.sign + (width < NARROW_PX ? 1 : 2) + k * 20;
@@ -695,25 +773,59 @@ function drawBeltTop(ctx, e, belts, col, arrows) {
   ctx.restore();
 }
 
-// The belt the reader has clicked, bright from its first tile to the last one, while everything else steps back
-function drawPicked(ctx, minTx, maxTx, minTy, maxTy) {
-  const { picked, tunnels, belts } = bpState, cell = BP_CELL, thin = px => Math.max(px, px / 6 / scale);
+// The belts that are lit, bright from their first tile to the last one, and the machines of the item, while the rest
+// steps back
+function drawPicked(ctx, lit, minTx, maxTx, minTy, maxTy) {
+  const { tunnels, belts } = bpState, cell = BP_CELL, thin = px => Math.max(px, px / 6 / scale), nets = new Set(lit.nets);
   ctx.fillStyle = "rgba(18,16,14,.78)";
   ctx.fillRect(minTx * cell, minTy * cell, (maxTx - minTx) * cell, (maxTy - minTy) * cell);
   // Alone in the light, so back in the middle of its mouths: the room made for a neighbour in the same row is not needed
-  const below = tunnels.filter(l => l.net === picked).map(l => ({...l, shift: 0, half: l.pipe ? 4.5 : 7}));
-  ctx.fillStyle = picked.color;
+  const below = tunnels.filter(l => nets.has(l.net)).map(l => ({...l, shift: 0, half: l.pipe ? 4.5 : 7}));
   for (const l of below) {  // a light edge shows that the tunnel belongs to it
     const a = l.from * cell, long = (l.to - l.from) * cell, side = l.at * cell + l.shift, h = thin(l.half * 2 + 3);
+    ctx.fillStyle = l.net.color;
     if (l.flat) ctx.fillRect(a, side - h / 2, long, h); else ctx.fillRect(side - h / 2, a, h, long);
   }
   drawTunnels(ctx, below, minTx, maxTx, minTy, maxTy);
+  if (lit.pipes) drawLitPipes(ctx, lit.pipes, thin);
   ctx.lineCap = "butt"; ctx.lineJoin = "round";
-  for (const [width, color] of [[27, skin("text")], [23, skin("d-ink")], [20, picked.color]]) { ctx.lineWidth = thin(width); ctx.strokeStyle = color; ctx.stroke(picked.path); }
-  if (cell * scale < FAR_PX) return;
-  for (const e of picked.parts) {
+  for (const net of lit.nets) {
+    for (const [width, color] of [[27, lit.edge ? lit.edge.get(net) : skin("text")], [23, skin("d-ink")], [20, net.color]]) { ctx.lineWidth = thin(width); ctx.strokeStyle = color; ctx.stroke(net.path); }
+  }
+  // Who makes it has a solid ring, who uses it a dashed one. Around a clicked machine: blue where it takes from, green where it gives to
+  for (const {e, gives, ring} of lit.machines) {
     if (e.x + e.width < minTx || e.x > maxTx || e.y + e.height < minTy || e.y > maxTy) continue;
-    drawBeltTop(ctx, e, belts, e.name.includes("transport-belt") ? skin("d-ink") : skin("text"), true);
+    const x = e.x * cell, y = e.y * cell, w = e.width * cell, h = e.height * cell, img = getCachedIcon(e.recipe || e.icon_name || e.name), side = Math.min(w, h) * .6;
+    ctx.fillStyle = "#2a2724"; ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+    if (img) ctx.drawImage(img, x + (w - side) / 2, y + (h - side) / 2, side, side);
+    ctx.strokeStyle = ring || (gives ? skin("ok") : skin("d-in")); ctx.lineWidth = thin(4);
+    if (!ring && !gives) ctx.setLineDash([thin(10), thin(6)]);
+    ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.setLineDash([]);
+  }
+  if (cell * scale < FAR_PX) return;
+  for (const net of lit.nets) {
+    for (const e of net.parts) {
+      if (e.x + e.width < minTx || e.x > maxTx || e.y + e.height < minTy || e.y > maxTy) continue;
+      drawBeltTop(ctx, e, belts, e.name.includes("transport-belt") ? skin("d-ink") : skin("text"), true);
+    }
+  }
+  drawBeltItems(ctx, lit.nets, minTx, maxTx, minTy, maxTy, cell * scale);
+  if (lit.arms) drawSigns(ctx, {entities: lit.arms}, {inserters: true, size: Number(el("lkSize").value)}, minTx, maxTx, minTy, maxTy, cell * scale);
+}
+// Pipes of a clicked machine: one line through them and under the ground, blue where it takes from, green where it gives to
+function drawLitPipes(ctx, lines, thin) {
+  const cell = BP_CELL;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (const under of [true, false]) {  // what is under the ground: thin and dashed, below the rest
+    for (const [width, color] of under ? [[4, null]] : [[17, null], [13, PIPE_COLORS.casing], [8, PIPE_COLORS.body]]) {
+      ctx.lineWidth = thin(width); ctx.setLineDash(under ? [thin(7), thin(7)] : []);
+      for (const l of lines) {
+        ctx.strokeStyle = color || l.color; ctx.beginPath();
+        for (const [ax, ay, bx, by, below] of l.parts) if (!!below === under) { ctx.moveTo(ax * cell, ay * cell); ctx.lineTo(bx * cell, by * cell); }
+        ctx.stroke();
+      }
+    }
   }
 }
 function beltAt(tx, ty) {
@@ -724,7 +836,39 @@ function beltAt(tx, ty) {
   return under ? under.net : null;
 }
 
-// Grey steel carries fluids, copper carries heat
+// A pipe has the colour of its fluid, near to the one in the game; grey steel when nothing tells what it carries. Copper carries heat
+const FLUID_COLORS = {water: "#4a9fd8", steam: "#d3dbe3", "crude-oil": "#7d6250", "heavy-oil": "#c7772e", "light-oil": "#e0c04a", "petroleum-gas": "#a678d0",
+  "sulfuric-acid": "#c9d63f", lubricant: "#58b04a", lava: "#e8452c", "molten-iron": "#f07a5a", "molten-copper": "#f0a83c", "holmium-solution": "#e07fc4",
+  electrolyte: "#45c4a5", ammonia: "#7d92e8", "ammoniacal-solution": "#5a78c8", fluorine: "#a5dc7c", "fluoroketone-hot": "#f0708a", "fluoroketone-cold": "#6fd6f0",
+  "lithium-brine": "#d8d090", "thruster-fuel": "#f08fb8", "thruster-oxidizer": "#8fc4f0", "fusion-plasma": "#f050c8"};
+const fluidColor = name => FLUID_COLORS[name] || PIPE_COLORS.body;
+const pipeSkins = new Map();
+function pipeColors(name) {
+  if (!FLUID_COLORS[name]) return PIPE_COLORS;
+  if (!pipeSkins.has(name)) {
+    const c = [1, 3, 5].map(i => parseInt(FLUID_COLORS[name].slice(i, i + 2), 16)), mix = (to, k) => `rgb(${c.map(x => Math.round(x + (to - x) * k)).join()})`;
+    pipeSkins.set(name, {casing: mix(20, .82), body: FLUID_COLORS[name], shine: mix(255, .5), window: mix(255, .7), joint: mix(20, .5)});
+  }
+  return pipeSkins.get(name);
+}
+// What every pipe carries: from the openings of the machines and the signs at the ends, along the pipes and under the ground
+function pipeFluids(v, pipeMap, pipePartner) {
+  const told = new Map(), work = [], sides = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  const say = (p, name) => { if (p && name && !told.has(p)) { told.set(p, name); work.push(p); } };
+  const opens = (p, dx, dy) => p.name !== "pipe-to-ground" || (DIR_VEC[p.direction] || [0, -1]).join() === `${dx},${dy}`;
+  const spread = () => { while (work.length) {
+    const p = work.pop(), name = told.get(p);
+    say(pipePartner.get(p), name);
+    for (const [dx, dy] of sides) { const q = pipeMap.get(`${p.x + dx},${p.y + dy}`); if (q && opens(p, dx, dy) && opens(q, -dx, -dy) && (!q.fluid_name || q.fluid_name === name)) say(q, name); }
+  } };
+  for (const p of pipeMap.values()) say(p, p.fluid_name);
+  for (const e of v.entities) for (const f of e.fluids || []) say(pipeMap.get(`${f.x},${f.y}`), f.item);
+  spread();
+  for (const e of v.entities) if (e.role === "signpost" && e.icon_type === "fluid") for (const [dx, dy] of sides) say(pipeMap.get(`${e.x + dx},${e.y + dy}`), e.icon_name);
+  spread();
+  return told;
+}
+
 const PIPE_COLORS = {casing: "#2b3440", body: "#8a9bb0", shine: "#c3d2e3", window: "#60a5fa", joint: "#4b5b6e"};
 const HEAT_COLORS = {casing: "#3d1c10", body: "#c4572b", shine: "#f59f5b", window: "#ffd08a", joint: "#8a3418"};
 
@@ -763,9 +907,28 @@ function drawMarks(ctx, e, cx, cy) {
   }
 }
 
+// Which poles are joined by a wire: every pair within reach, looked for only among the poles of the squares around
+function poleWires(v, poles) {
+  const reach = p => ((v.pole_specs && v.pole_specs[p.name]) || {reach: 9}).reach, squares = new Map(), out = [];
+  const size = Math.max(9, ...poles.map(reach));
+  for (const a of poles) {
+    const ax = a.x + a.width / 2, ay = a.y + a.height / 2, sx = Math.floor(ax / size), sy = Math.floor(ay / size);
+    for (let i = sx - 1; i <= sx + 1; i++) for (let j = sy - 1; j <= sy + 1; j++) {
+      for (const [b, bx, by] of squares.get(`${i},${j}`) || []) {
+        if (Math.hypot(ax - bx, ay - by) <= Math.min(reach(a), reach(b)) + 1e-5) out.push([ax, ay, bx, by]);
+      }
+    }
+    const k = `${sx},${sy}`;
+    if (!squares.has(k)) squares.set(k, []);
+    squares.get(k).push([a, ax, ay]);
+  }
+  return out;
+}
+
 // Everything that stands on the ground or runs below it, in units of BP_CELL per tile
 function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
-  const { v, pipeMap, fluidSides, heatPipes, heatSides, poles, beacons, tunnels, belts } = bpState;
+  stepBigSeen();
+  const { v, pipeMap, pipeFluid, fluidSides, heatPipes, heatSides, poles, beacons, tunnels, belts } = bpState;
   const cell = BP_CELL, pxPerTile = cell * scale;
   // Beacon & Power Overlays (frustum-culled)
   if (el("ovBeacon").checked) {
@@ -773,24 +936,26 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     ctx.strokeStyle = "rgba(187,154,247,0.28)";
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
+    ctx.beginPath();  // one shape, filled once: hundreds of see-through squares on each other were slow and muddy
     for (const b of beacons) {
       if (b.x + 6 < minTx || b.x - 3 > maxTx || b.y + 6 < minTy || b.y - 3 > maxTy) continue;
-      ctx.fillRect((b.x - 3) * cell, (b.y - 3) * cell, 9 * cell, 9 * cell);
-      ctx.strokeRect((b.x - 3) * cell, (b.y - 3) * cell, 9 * cell, 9 * cell);
+      ctx.rect((b.x - 3) * cell, (b.y - 3) * cell, 9 * cell, 9 * cell);
     }
+    ctx.fill(); ctx.stroke();
     ctx.setLineDash([]);
   }
   if (el("ovPower").checked) {
     ctx.fillStyle = "rgba(122,162,247,0.08)";
     ctx.strokeStyle = "rgba(122,162,247,0.32)";
     ctx.lineWidth = 1;
+    ctx.beginPath();
     for (const p of poles) {
       const ps = (v.pole_specs && v.pole_specs[p.name]) || {supply: 7, reach: 9};
       const m = Math.floor((ps.supply - p.width) / 2);
       if (p.x - m + ps.supply < minTx || p.x - m > maxTx || p.y - m + ps.supply < minTy || p.y - m > maxTy) continue;
-      ctx.fillRect((p.x - m) * cell, (p.y - m) * cell, ps.supply * cell, ps.supply * cell);
-      ctx.strokeRect((p.x - m) * cell, (p.y - m) * cell, ps.supply * cell, ps.supply * cell);
+      ctx.rect((p.x - m) * cell, (p.y - m) * cell, ps.supply * cell, ps.supply * cell);
     }
+    ctx.fill(); ctx.stroke();
   }
 
   // 3. Tunnels: what runs under the ground stays visible
@@ -801,12 +966,15 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
 
   // Belts: dark edge first, then the body, so connected tiles merge into one ribbon without seams
   ctx.lineCap = "butt"; ctx.lineJoin = "round";
+  const near = [];
+  for (const n of belts.list) for (const c of n.chunks.values()) if (c.x <= maxTx + 1 && c.x + 16 >= minTx - 1 && c.y <= maxTy + 1 && c.y + 16 >= minTy - 1) near.push([n, c.path]);
+  const alpha = ctx.globalAlpha;
   for (const [width, color] of [[24, skin("d-edge")], [20, skin("d-belt")], [20, null]]) {
     ctx.lineWidth = width;
-    ctx.globalAlpha = color ? 1 : 0.42;
-    for (const n of belts.list) { ctx.strokeStyle = color || n.color; ctx.stroke(n.path); }
+    ctx.globalAlpha = color ? alpha : alpha * 0.42;
+    for (const [n, path] of near) { ctx.strokeStyle = color || n.color; ctx.stroke(path); }
   }
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = alpha;
 
   for (const e of v.entities) {
     if (e.x + e.width < minTx || e.x > maxTx || e.y + e.height < minTy || e.y > maxTy) continue;
@@ -819,25 +987,25 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
     } else if (e.role === "pipe" && !IN_PIPES.has(e.name)) {
       // Context-aware Factorio pipe & directional pipe-to-ground rendering!
       const isUgPipe = e.name === "pipe-to-ground";
-      const half = cell / 2;
+      const half = cell / 2, colors = pipeColors(pipeFluid.get(e));
       if (isUgPipe) {
         // Direction points TOWARD above-ground open pipe side; opposite is underground tunnel!
         const [odx, ody] = DIR_VEC[e.direction] || [0, -1];
         // Draw above-ground metallic pipe arm
         ctx.strokeStyle = "#2b3440"; ctx.lineWidth = 12; ctx.lineCap = "butt";
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + odx * half, cy + ody * half); ctx.stroke();
-        ctx.strokeStyle = "#8a9bb0"; ctx.lineWidth = 8.5;
+        ctx.strokeStyle = colors.body; ctx.lineWidth = 8.5;
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + odx * half, cy + ody * half); ctx.stroke();
-        ctx.strokeStyle = "#c3d2e3"; ctx.lineWidth = 2.6;
+        ctx.strokeStyle = colors.shine; ctx.lineWidth = 2.6;
         ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + odx * half, cy + ody * half); ctx.stroke();
         // Metallic flange at open edge
-        ctx.strokeStyle = "#485668"; ctx.lineWidth = 2.4;
+        ctx.strokeStyle = colors.joint; ctx.lineWidth = 2.4;
         ctx.beginPath();
         ctx.moveTo(cx + odx * (half - 2) - ody * 5.5, cy + ody * (half - 2) + odx * 5.5);
         ctx.lineTo(cx + odx * (half - 2) + ody * 5.5, cy + ody * (half - 2) - odx * 5.5);
         ctx.stroke();
         ctx.save(); ctx.translate(cx, cy); ctx.rotate((e.direction + 8) * Math.PI / 8);
-        drawMouth(ctx, PIPE_TUNNEL, 7.5, 4.5);
+        drawMouth(ctx, colors.body, 7.5, 4.5);
         ctx.restore();
       } else {
         // Regular pipe: connect ONLY to adjacent pipes, matching pipe-to-ground openings, or fluid machines!
@@ -857,20 +1025,92 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
           }
           if (conn) dirs.push([nx, ny]);
         }
-        drawPipe(ctx, cx, cy, dirs, PIPE_COLORS);
+        drawPipe(ctx, cx, cy, dirs, colors);
       }
     } else if (e.name === "heat-pipe") {
       const dirs = [[0,-1],[1,0],[0,1],[-1,0]].filter(([nx, ny]) => heatPipes.has(`${e.x + nx},${e.y + ny}`) || heatSides.has(`${e.x},${e.y},${nx},${ny}`));
       drawPipe(ctx, cx, cy, dirs, HEAT_COLORS);
     } else if (e.role === "inserter") {
-      const img = getCachedIcon(e.name);
-      if (img) ctx.drawImage(img, rx + 2, ry + 2, rw - 4, rh - 4);
-      else {
-        ctx.fillStyle = "#e0af68";
-        ctx.fillRect(rx + 5, ry + 5, rw - 10, rh - 10);
-      }
+      // Above the belts and machines its hand reaches over: `drawSigns`
     } else if (e.role === "beacon") {
-      ctx.drawImage(beaconPicture(e), rx, ry, rw, rh);
+      const big = bigPicture(e, pxPerTile);
+      faded(ctx, 1 - big.share, () => ctx.drawImage(beaconPicture(e), rx, ry, rw, rh));
+      faded(ctx, big.share, () => ctx.drawImage(beaconPicture(e, big.img), rx, ry, rw, rh));
+    } else if (e.role === "rail") {
+      // Straight rail (2x2): wooden sleepers across and two bright steel rails along its direction
+      const horiz = (e.direction || 0) % 8 === 4;
+      ctx.fillStyle = "#4d3a2c";
+      const ties = 4;
+      for (let i = 0; i < ties; i++) {
+        const off = (i + 0.5) / ties;
+        if (horiz) ctx.fillRect(rx + off * rw - 3, ry + 5, 6, rh - 10);
+        else ctx.fillRect(rx + 5, ry + off * rh - 3, rw - 10, 6);
+      }
+      ctx.fillStyle = "#9da9b8";
+      ctx.strokeStyle = skin("d-edge");
+      ctx.lineWidth = 1;
+      for (const side of [0.24, 0.76]) {
+        if (horiz) {
+          ctx.fillRect(rx, ry + side * rh - 2.5, rw, 5);
+          ctx.strokeRect(rx, ry + side * rh - 2.5, rw, 5);
+        } else {
+          ctx.fillRect(rx + side * rw - 2.5, ry, 5, rh);
+          ctx.strokeRect(rx + side * rw - 2.5, ry, 5, rh);
+        }
+      }
+    } else if (e.role === "wagon") {
+      // Stationary cargo wagon (2x6 or 6x2) on rails: warm steel hull, roof hatches, couplers, and filtered-item icons
+      const horiz = e.width > e.height;
+      const padX = horiz ? 5 : 4, padY = horiz ? 4 : 5;
+      const bx = rx + padX, by = ry + padY, bw = rw - padX * 2, bh = rh - padY * 2;
+      // Couplers at both ends
+      ctx.fillStyle = "#7a828c";
+      if (horiz) {
+        ctx.fillRect(rx + 1, cy - 5, 5, 10);
+        ctx.fillRect(rx + rw - 6, cy - 5, 5, 10);
+      } else {
+        ctx.fillRect(cx - 5, ry + 1, 10, 5);
+        ctx.fillRect(cx - 5, ry + rh - 6, 10, 5);
+      }
+      // Wagon body
+      ctx.fillStyle = "#3c3128";
+      ctx.strokeStyle = "#d49a52";
+      ctx.lineWidth = Math.max(1.5, 1.8 / Math.sqrt(scale));
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 4);
+      ctx.fill();
+      ctx.stroke();
+      // Inner cargo bay rim & hatch dividers
+      ctx.strokeStyle = "#705d4d";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 4, by + 4, bw - 8, bh - 8);
+      for (const frac of [1 / 3, 2 / 3]) {
+        ctx.beginPath();
+        if (horiz) { ctx.moveTo(bx + bw * frac, by + 4); ctx.lineTo(bx + bw * frac, by + bh - 4); }
+        else { ctx.moveTo(bx + 4, by + bh * frac); ctx.lineTo(bx + bw - 4, by + bh * frac); }
+        ctx.stroke();
+      }
+      // Filtered item icons inside the wagon (like Alt-mode in Factorio!)
+      const slots = (e.wagon && e.wagon.slots) || [];
+      if (pxPerTile >= 12 && slots.length) {
+        const shown = slots.slice(0, 6);
+        const ico = Math.min(20, (horiz ? bh : bw) - 14);
+        const span = horiz ? bw - 14 : bh - 14;
+        const step = span / Math.max(1, shown.length);
+        for (let i = 0; i < shown.length; i++) {
+          const img = getCachedIcon(shown[i].item);
+          const ix = horiz ? bx + 7 + (i + 0.5) * step - ico / 2 : cx - ico / 2;
+          const iy = horiz ? cy - ico / 2 : by + 7 + (i + 0.5) * step - ico / 2;
+          ctx.fillStyle = "rgba(18,16,14,.78)";
+          ctx.beginPath();
+          ctx.roundRect(ix - 1.5, iy - 1.5, ico + 3, ico + 3, 3);
+          ctx.fill();
+          if (img) ctx.drawImage(img, ix, iy, ico, ico);
+        }
+      } else {
+        const img = getCachedIcon("cargo-wagon");
+        if (img) ctx.drawImage(img, ...iconBox(bx, by, bw, bh, 4));
+      }
     } else if (e.name === "pump") {
       // The pump lies along its flow: the picture on the first tile, an arrow on the last one
       const [dx, dy] = DIR_VEC[e.direction] || [1, 0], long = Math.max(rw, rh), side = Math.min(rw, rh);
@@ -888,7 +1128,7 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
       const colors = {
         primary: ["#262a30", "#8aa9d6"],
         beacon: ["#2b2338", "#bb9af7"],
-        pole: ["#36232b", "#f7768e"],
+        pole: ["#2b2427", "#8f6570"],
         signpost: ["#1f2f2b", "#73daca"],
         chest: ["#2b2216", "#c9a36b"],  // the chests of a mall
         requester: ["#22303f", "#5aa9ff"],  // and those filled by robots
@@ -905,16 +1145,21 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
         const iconId = e.role === "signpost" ? (e.icon_name || e.name) : e.name;
         const img = getCachedIcon(iconId);
         const pad = e.role === "signpost" ? 2 : 4;
-        const turn = iconTurn(e);
-        if (img && turn) {
+        const turn = iconTurn(e), big = bigPicture(e, pxPerTile), was = ctx.globalAlpha;
+        ctx.globalAlpha = was * (1 - big.share);
+        if (big.share === 1) { /* the icon is gone */ }
+        else if (img && turn) {
           ctx.save(); ctx.translate(cx, cy); ctx.rotate(turn);
           ctx.drawImage(img, ...iconBox(-rw / 2, -rh / 2, rw, rh, pad));
           ctx.restore();
         } else if (img) ctx.drawImage(img, ...iconBox(rx, ry, rw, rh, pad));
+        ctx.globalAlpha = was;
+        faded(ctx, big.share, () => ctx.drawImage(big.img, rx - BP_CELL, ry - BP_CELL, rw + 2 * BP_CELL, rh + 2 * BP_CELL));
         if (pxPerTile > FAR_PX) drawMarks(ctx, e, cx, cy);  // from far away they would only be noise
         if (e.role === "primary" && e.recipe) {
           const rImg = getCachedIcon(e.recipe);
-          const bSz = Math.min(rw, rh) * 0.50;
+          // Half of the machine while that is small on the screen; from 40 pixels on it stands still, so close up the machine is seen
+          const side = Math.min(rw, rh), bSz = Math.min(side * .5, Math.max(40 / scale, side * .24), 2.5 * cell);
           ctx.fillStyle = "rgba(18,16,14,.86)";
           ctx.beginPath(); ctx.arc(cx, cy, bSz * 0.62, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = "#e0af68";
@@ -925,22 +1170,19 @@ function drawWorld(ctx, scale, minTx, maxTx, minTy, maxTy) {
       }
     }
   }
-  drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy);
+  if (el("lkItems").checked && pxPerTile > FAR_PX) drawBeltItems(ctx, belts.list, minTx, maxTx, minTy, maxTy, pxPerTile);
+  drawSigns(ctx, v, look, minTx, maxTx, minTy, maxTy, pxPerTile);
   if ((v.variant_id === "own" || /^power-/.test(v.variant_id)) && typeof drawOwn === "function") drawOwn(ctx, v, BP_CELL);
 
   // 5. Power wire overlay
   if (el("ovPower").checked) {
     ctx.strokeStyle = "rgba(224,175,104,0.7)";
     ctx.lineWidth = 1.3;
-    for (let i = 0; i < poles.length; i++) {
-      const a = poles[i], sa = (v.pole_specs && v.pole_specs[a.name]) || {reach: 9};
-      for (let j = i + 1; j < poles.length; j++) {
-        const b = poles[j], sb = (v.pole_specs && v.pole_specs[b.name]) || {reach: 9};
-        const ax = a.x + a.width / 2, ay = a.y + a.height / 2, bx = b.x + b.width / 2, by = b.y + b.height / 2;
-        if (Math.hypot(ax - bx, ay - by) <= Math.min(sa.reach, sb.reach) + 1e-5) {
-          ctx.beginPath(); ctx.moveTo(ax * cell, ay * cell); ctx.lineTo(bx * cell, by * cell); ctx.stroke();
-        }
-      }
+    ctx.beginPath();
+    for (const [ax, ay, bx, by] of bpState.wires) {
+      if (Math.max(ax, bx) < minTx || Math.min(ax, bx) > maxTx || Math.max(ay, by) < minTy || Math.min(ay, by) > maxTy) continue;
+      ctx.moveTo(ax * cell, ay * cell); ctx.lineTo(bx * cell, by * cell);
     }
+    ctx.stroke();
   }
 }

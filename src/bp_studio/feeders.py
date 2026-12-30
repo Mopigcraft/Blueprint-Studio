@@ -20,7 +20,7 @@ from dataclasses import replace
 from itertools import permutations, product
 import math
 
-from bp_studio.catalog import BELTS, inserter_speed
+from bp_studio.catalog import BELTS, inserter_speed, stack_in
 from bp_studio.models import PlacedEntity, StudioConfig
 from bp_studio.patterns import EAST, LONG, NORTH, SOUTH, WEST, _No, _Plan, _power
 from bp_studio.pieces import Piece, Port
@@ -103,8 +103,8 @@ def _rate(s: StagePlan, per_machine: float) -> float:
     return per_machine * min(1.0, 1.03 * s.exact_machines / s.machine_count)
 
 
-def _row(feeder: StagePlan, helpers: dict[str, StagePlan], share: dict[str, int], spare: float = HELPER_SPARE) -> list[tuple[StagePlan, list[int]]]:
-    """Machines of one side from left to right, each with the neighbours it hands to (-1 left, 1 right).
+def _row(feeder: StagePlan, helpers: dict[str, StagePlan], share: dict[str, int], spare: float = HELPER_SPARE) -> list[tuple[StagePlan, list[int], float]]:
+    """Machines of one side from left to right, each with the neighbours it hands to (-1 left, 1 right) and its load.
 
     Every feeder needs every helper item next to it; a helper between two feeders shares its output between them.
     """
@@ -138,9 +138,11 @@ def _row(feeder: StagePlan, helpers: dict[str, StagePlan], share: dict[str, int]
             out = []
             for k, s in enumerate(line):
                 if s is feeder:
-                    out.append((s, []))
+                    out.append((s, [], min(1.0, 1.03 * s.exact_machines / s.machine_count)))
                 else:
-                    out.append((s, [d for d in (-1, 1) if 0 <= k + d < len(line) and line[k + d] is feeder]))
+                    # What this helper actually has to craft for its adjacent feeders (not the average across both sides)
+                    load = min(1.0, given[k] * 1.03 / max(1e-9, s.item_out_per_sec_each))
+                    out.append((s, [d for d in (-1, 1) if 0 <= k + d < len(line) and line[k + d] is feeder], load))
             return out
     raise _No
 
@@ -178,7 +180,7 @@ def _build(stages: list[StagePlan], roles: tuple[list[StagePlan], dict[str, Stag
     raws = []
     for side in (0, 1):
         line = rows[side]
-        raws.append(sorted({i for s, _ in line for i, _ in s.item_inputs_each if i not in helpers}))
+        raws.append(sorted({i for s, _, _ in line for i, _ in s.item_inputs_each if i not in helpers}))
         if len(raws[side]) > 2:
             raise _No
     # A raw belt with two items is fed from both of its sides at its head; only one side can have that
@@ -203,14 +205,14 @@ def _build(stages: list[StagePlan], roles: tuple[list[StagePlan], dict[str, Stag
         x = 1 if shared or side != double else 0
         x0 = x
         line = rows[side]
-        for k, (s, gives) in enumerate(line):
+        for k, (s, gives, load) in enumerate(line):
             m = s.machine
             if k and (gives and -1 in gives or line[k - 1][1] and 1 in line[k - 1][1]):
                 x += 1  # a column for the inserters that hand over sideways
             plan.entities.append(PlacedEntity(name=m.name, x=x, y=top, width=m.width, height=m.height, direction=NORTH, quality=cfg.quality, recipe=s.recipe.name, role="primary"))
             at = x
-            # Raw items from the near belt
-            raw_rate = sum(_rate(s, r) for i, r in s.item_inputs_each if i not in helpers)
+            # Raw items from the near belt (sized for what this machine really makes, not the stage average)
+            raw_rate = sum(r * load for i, r in s.item_inputs_each if i not in helpers)
             if raw_rate > 0:
                 name, count, cap = choose_inserter(raw_rate, cfg, m.width)
                 if cap < raw_rate * 0.95:
@@ -228,7 +230,7 @@ def _build(stages: list[StagePlan], roles: tuple[list[StagePlan], dict[str, Stag
             if at > x + m.width:
                 raise _No
             for d in gives:
-                rate = _rate(s, s.item_out_per_sec_each) / len(gives)
+                rate = s.item_out_per_sec_each * load / len(gives)
                 name, count, cap = choose_inserter(rate, cfg, m.height)
                 if cap < rate * 0.95:
                     raise _No
@@ -389,13 +391,13 @@ def _build_two(
     belt = belt_spec.belt_name
     long_speed = inserter_speed(LONG, cfg)
     P, Q = 0, 1  # the feeders' products, and raw items then the consumers' products
-    raws = sorted({i for side in rows for s, _ in side for i, _ in s.item_inputs_each if i not in helpers})
+    raws = sorted({i for side in rows for s, _, _ in side for i, _ in s.item_inputs_each if i not in helpers})
     if not 1 <= len(raws) <= 2:
         raise _No
     # Every raw item keeps to one lane of Q
     for item in raws:
-        need = sum(_rate(s, r) * 1.0 for side in rows for s, _ in side for i, r in s.item_inputs_each if i == item)
-        if need > belt_spec.items_per_sec / 2 * 0.98:
+        need = sum(r * load for side in rows for s, _, load in side for i, r in s.item_inputs_each if i == item)
+        if need > belt_spec.items_per_sec / 2 * stack_in(cfg, item) * 0.98:
             raise _No
     plan = _Plan()
     tops = (-4, 3)
@@ -408,14 +410,14 @@ def _build_two(
         away, toward = (NORTH, SOUTH) if side == 0 else (SOUTH, NORTH)
         x = 0
         line = rows[side]
-        for k, (s, gives) in enumerate(line):
+        for k, (s, gives, load) in enumerate(line):
             m = s.machine
             if k and (gives and -1 in gives or line[k - 1][1] and 1 in line[k - 1][1]):
                 x += 1
             plan.entities.append(PlacedEntity(name=m.name, x=x, y=top, width=m.width, height=m.height, direction=NORTH, quality=cfg.quality, recipe=s.recipe.name, role="primary"))
             at = x
-            # A helper next to a feeder that works all the time works all the time too, whatever its stage plans
-            raw_rate = sum(r if s not in feeders else _rate(s, r) for i, r in s.item_inputs_each if i not in helpers)
+            # Raw items sized for what this machine really makes for its neighbours
+            raw_rate = sum(r * load for i, r in s.item_inputs_each if i not in helpers)
             if raw_rate > 0:
                 if side == 0:  # Q is the far belt; a long arm that picks two things from a belt needs room to spare
                     name, count = LONG, max(1, math.ceil(raw_rate / (long_speed * LONG_EASY)))
@@ -442,7 +444,7 @@ def _build_two(
             if at > x + m.width:
                 raise _No
             for d in gives:
-                rate = _rate(s, s.item_out_per_sec_each) / len(gives)
+                rate = s.item_out_per_sec_each * load / len(gives)
                 name, count, cap = choose_inserter(rate, cfg, m.height)
                 if cap < rate * 0.95:
                     raise _No

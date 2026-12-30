@@ -1,5 +1,85 @@
 # Changelog
 
+## [1.6.0]
+**Two or three products in one line** (new)
+- Pick up to three products, each with its own rate: one blueprint, one belt out for each on the right. When one of them is not taken, the others keep going (checked in the game). Separate blueprints are often a little smaller.
+- Fixed: in some orders one of the products stood still, because an ingredient took the whole belt and left no room for the parts made inside.
+- When one product goes into another (green circuits into red ones), one block makes them for everybody: green and red circuits together took 484 tiles instead of 846.
+
+**Cargo ship** (Spaceships)
+- A ship that carries cargo between two planets: pick one of five routes and 0 to 8 cargo bays, copy the blueprint. Flown in the game without losing a building with 0 and 8 bays.
+
+**Order from Fulgora scrap** (new, early demo)
+- A lot is still to be improved here, and the page says so when you open it.
+- Say what you want and how much a minute: the whole factory in one compact blueprint. One belt goes round and sorts the scrap, logistic robots carry from its chests to the production line.
+- You bring scrap on a belt, heavy oil by pipe where needed, logistic robots (research: Logistic system) and power from your own grid. The page says how many and how much before you copy.
+- Measured in the game: all seven orders tried make their amount. Very small ones need up to two hours to get going.
+- Orders too big for one belt of scrap work too: up to eight equal factories, one under another in one blueprint, each with its own belt of scrap. Electromagnetic science 120 a minute gave 122.7 in the game.
+- While it searches you see the best layout so far, as in the production line. The result is checked in the game at the end; with that setting off, the "Check in the game" button does it when you want.
+
+**Lightning on Fulgora**
+- Factories for Fulgora come with lightning rods. Without them the night storms broke them within minutes.
+
+**Power plants**
+- Fixed advice: steam, nuclear, fusion and heating plants from here have no heat pipes, so they freeze on Aquilo. The page now says so.
+- Heating towers can also burn spare yumako and jellynut.
+
+**One pipe in**
+- Every blueprint takes each fluid at one place. Nuclear, steam and heating tower plants join their halves and blocks inside, and in the mall the stations that take the same fluid share one pipe.
+
+**Mall**
+- New way of building: wagons on rails. A cargo wagon stands still as the shared chest of up to 8 machines around it. A fifth to two fifths less ground than blocks and only 1 to 4 belts in; long lists fill more slowly, and nothing that needs a fluid.
+- Fixed: a shared link to a mall built as a long strip opened as blocks.
+- When the next tier takes from a chest (assembler 2 for assembler 3), half of the chest stays for you.
+- A tip for the time before logistic robots: what is used rarely can go into a chest by hand instead of on one more belt.
+
+**Production line**
+- Big orders of green circuits and transport belts take about a quarter of the ground: 240 circuits a second went from 7416 to about 1600 tiles.
+- Very big factories of many steps are smaller: speed modules 3 at 1 a second take about 5000 tiles instead of 6100, processing units at 8 a second about 1300 instead of 1800. Cable and circuits travel inside in stacks (needs stack inserters).
+- Fixed: a search for a big factory could, rarely, stand still for good.
+- Very big orders of a single recipe are made of copies of one good row: 73 flamethrowers a second take 3256 tiles instead of 6035, 200 display panels a second 468 instead of 980.
+- New setting "Ingredients arrive in stacks": when your belts are loaded by stack inserters, big orders need fewer belts in (gears 60 a second: 2 instead of 6).
+- The first good layout comes sooner: ready shapes are tried first, and the search stops when it cannot find anything better. "Search on" uses the whole time.
+- "Oil / Gas" on Nauvis now really chooses: gas, light and heavy oil by pipe from your refinery, or everything made on the spot from coal. Rocket fuel, lubricant and other oil products need fewer machines with pipes.
+- Fewer beacons: where one row can serve the machines on both sides, the second row goes, and beacons that speed up nothing that is short go too. A factory of three products went from 83 to 61 beacons at the same rate.
+- New choice for big factories: long rows, one product each. Some factories come out smaller that way, others larger.
+- Big factories are ready about a third sooner: modules and long rows are worked out at the same time.
+- Fluid recipes such as solid fuel, batteries, plastic and explosives fit on up to a fifth less ground: chemical plants stand side by side without gaps.
+- Settings for copies and big factories are folded under "Advanced", and every choice is explained.
+- Pick solid fuel and the page offers the generator made for it, which builds whole belts at once. The offer also stays on the empty drawing when the page remembers the fuel from last time.
+- "Parameters" and "Saved" are easier to see in the top bar.
+- Other ways to make a product open in a small menu at the "+", and the list stays where it is.
+
+**Drawing**
+- The same item has the same belt colour everywhere.
+- Zoomed out, groups of machines say what they make and how many there are. "Legend" lists everything that goes in and out: point at an item and its belts and machines light up.
+- "Simple view" under "Look" keeps plain icons when you zoom in.
+- **Upgrades:** a new tab that makes upgrade planners for belts, inserters, machines and modules, with ready-made sets or your own rules.
+- Inserters are drawn the way they stand in the game, so you can see where each one takes from without the arrows.
+- Rows with beacons can fill both lanes of their exit, so big orders need fewer, longer rows and fewer belts in and out.
+- Pipes have the colour of their fluid. Point at a belt to see how full it is.
+- Roboports are added only when a side of the layout has at least 40 tiles, and one that sticks out no longer counts as area.
+- When a product takes no productivity modules, the settings say that its machines get speed modules.
+- Zoomed in, belts show what rides on each of their two lanes. Turn on "Items move on the belts" under "Look" to see them move.
+- Click a machine: the belts, pipes and machines it takes from light up blue, those it gives to green.
+- Zoomed in, inserter arms and recipe icons get out of the way, so belts and machines stay visible.
+- The note on a machine shows what one of them makes, its ingredients and modules. On a phone it opens with a tap.
+- Zoomed in, machines show the real picture from the game instead of a blurred icon.
+
+**Own blueprint**
+- Blueprints with up to 5000 things can be pasted, before it was 1500.
+- The drawing appears as soon as you paste, says what the program is doing, and while it searches how much smaller the best layout is so far.
+- Improving starts at once: what was already counted is not counted again.
+
+**The page**
+- A greyed out field or button says why it cannot be used, and what to change first lights up.
+- With animations turned off nothing flickers any more.
+- Error messages are red and appear right beside the field or the controls, not only in the line at the bottom. The wrong entry is marked.
+- "Copy" looks the same everywhere, and testing in the game has one name: "Measure in Factorio".
+- Solar plants start with ready 50×50 blocks. A plant for a power of your own is a small switch below them.
+- Plain words replaced jargon. New texts come in English and Polish first; the other languages show English there.
+- The buttons of the view no longer cover the drawing, and on a phone the note that Factorio was not found is gone.
+
 ## [1.5.7]
 **Aquilo**
 - A whole production line now comes as a blueprint book with one heated page for every step. You join the pages with belts and pipes, and your own heat pipe.

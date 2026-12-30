@@ -4,8 +4,9 @@
 const MALL = {
   options: null, step: 1, rows: [], built: null, check: null, busy: false,
   products: [], sources: {}, auto: {}, touched: {},
-  gear: {belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole", chest: "iron-chest", fill_minutes: 10, search_sec: 15, target_minutes: 60},
+  gear: {layout: "blocks", belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole", chest: "iron-chest", fill_minutes: 10, search_sec: 15, target_minutes: 60},
 };
+const ML_LAYOUTS = new Set(["blocks", "strip", "wagon"]);
 const ML_STEPS = 4;
 const ML_DEFAULT_GEAR = {...MALL.gear};
 
@@ -82,16 +83,19 @@ function mallPrefs() {
   if (kept && typeof kept === "object") {
     if (Array.isArray(kept.products)) MALL.products = kept.products.filter(p => p && typeof p.recipe === "string").map(p => ({recipe: p.recipe, slots: Math.max(1, Math.min(48, parseInt(p.slots, 10) || 1))}));
     if (kept.sources && typeof kept.sources === "object") MALL.sources = kept.sources;
-    if (kept.gear && typeof kept.gear === "object") { const {shape, rows, ...gear} = kept.gear; Object.assign(MALL.gear, gear); }  // up to 1.5.5 the shape was chosen here
+    if (kept.gear && typeof kept.gear === "object") { const {shape, rows, ...gear} = kept.gear; Object.assign(MALL.gear, gear); if (!ML_LAYOUTS.has(MALL.gear.layout)) MALL.gear.layout = "blocks"; }
     if (kept.touched && typeof kept.touched === "object") Object.assign(MALL.touched, kept.touched);
     else for (const key in kept.gear || {}) if (kept.gear[key] !== ML_DEFAULT_GEAR[key]) MALL.touched[key] = true;  // saved before this was kept
   }
 })();
 
-// Always blocks 23 tiles high that work alone; the server falls back to the long strip by itself when they cannot hold the list
+const mlLayout = () => ML_LAYOUTS.has(MALL.gear.layout) ? MALL.gear.layout : "blocks";
 const mlRequest = () => ({products: MALL.products, sources: {...MALL.auto, ...MALL.sources}, ...MALL.gear,
-  layout: "blocks", rows: 3,
-  fill_minutes: Number(MALL.gear.fill_minutes) || 10, search_sec: mlSearchSec(), target_minutes: mlTarget(), lang: currentLang});
+  layout: mlLayout(), rows: 3,
+  fill_minutes: Number(MALL.gear.fill_minutes) || 10,
+  search_sec: mlLayout() === "blocks" ? mlSearchSec() : 0,
+  target_minutes: mlLayout() === "blocks" ? mlTarget() : 0,
+  lang: currentLang});
 // Minutes after which the last chest should be full (4.14.8); 0 = no target
 function mlTarget() {
   const v = Number(MALL.gear.target_minutes);
@@ -122,6 +126,8 @@ function showModePick() {
 }
 function hideModePick() {
   const box = el("modePick");
+  // the focus goes back to the button that opens the window: hidden with its card, the keyboard would start over
+  if (box.contains(document.activeElement)) el("btnMode").focus({preventScroll: true});
   box.classList.remove("open");
   setTimeout(() => box.classList.add("hidden"), calmMotion.matches ? 0 : 260);
 }
@@ -155,6 +161,10 @@ function pickMode(mode) {
 
 async function mlOpen() {
   if (!MALL.options) {
+    // The lists can take a few seconds (longer while a search runs): say so, and nothing leads on before they are here
+    mlStatus(t("ml_loading"));
+    offFor(el("mlNext"), "why_busy");
+    offFor(el("mlBack"), "why_first");
     try {
       MALL.options = await (await fetch("/api/mall/options")).json();
     } catch (e) { mlStatus(t("ml_err") + " " + e.message, true); return; }
@@ -203,6 +213,41 @@ function mlPick(id, list, key, onPick, name = mlName, icon = n => n) {
   face();
 }
 
+function mlRenderLayout(animate = false) {
+  const lay = mlLayout();
+  const box = el("mlLayout");
+  if (box) {
+    for (const b of box.querySelectorAll(".om-btn")) {
+      const on = b.dataset.layout === lay;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", String(on));
+    }
+  }
+  const hint = el("mlLayoutHint");
+  if (hint) {
+    const next = t(`ml_lay_${lay}_d`);
+    const changed = hint.textContent !== next;
+    hint.textContent = next;
+    if (animate && changed) move(hint, [{opacity: 0, transform: "translateY(-4px)"}, {opacity: 1, transform: "none"}], 220);
+  }
+  const notBlocks = lay !== "blocks" ? "why_blocks_only" : "";
+  offFor(el("mlSearchSec"), notBlocks, "mlLayout");
+  offFor(el("mlTarget"), notBlocks, "mlLayout");
+}
+
+function mlSetLayout(next) {
+  if (!ML_LAYOUTS.has(next) || mlLayout() === next) return;
+  MALL.gear.layout = next;
+  MALL.touched.layout = true;
+  mlDropCheck();
+  MALL.built = null; MALL.check = null; MALL.failed = null;
+  mlDropStale();
+  mlRenderLayout(true);
+  mlRenderRail();
+  mlLoadTable();
+  keepSoon();
+}
+
 function mlFillSelects() {
   const o = MALL.options;
   const changed = key => () => { MALL.built = null; MALL.check = null; mlDropStale(); if (key === "machine") mlLoadTable(); };
@@ -212,6 +257,7 @@ function mlFillSelects() {
     take: n => { MALL.gear.search_sec = n; MALL.built = null; MALL.check = null; mlDropStale(); keepSoon(); }});
   numberField(el("mlFill"), {low: 1, high: 120, now: () => Number(MALL.gear.fill_minutes) || 10,
     take: n => { MALL.gear.fill_minutes = n; MALL.touched.fill_minutes = true; MALL.built = null; MALL.check = null; mlDropStale(); }});
+  mlRenderLayout();
 }
 
 function mlStatus(text, bad = false) {
@@ -219,6 +265,9 @@ function mlStatus(text, bad = false) {
   s.textContent = text || "";
   s.classList.toggle("bad", bad);
 }
+
+// What stands at the bottom under a finished mall
+const mlBuiltText = b => fill(t(b.layout === "wagon" ? "ml_built_wagons" : "ml_built"), {n: b.segments.length, w: b.here_width ?? b.width, h: b.height});
 
 // ---- Steps ----
 function mlGo(step) {
@@ -236,20 +285,21 @@ function mlRender() {
     b.classList.toggle("active", n === MALL.step);
     b.setAttribute("aria-selected", String(n === MALL.step));
     b.tabIndex = n === MALL.step ? 0 : -1;  // one stop for Tab; the arrows move between the steps
-    b.disabled = n > 1 && !MALL.products.length;
+    offFor(b, n > 1 && !MALL.products.length ? "why_product" : "");
   }
   for (const p of document.querySelectorAll(".mall-page")) p.classList.toggle("hidden", Number(p.dataset.page) !== MALL.step);
-  el("mlBack").disabled = MALL.step === 1;
+  offFor(el("mlBack"), MALL.step === 1 ? "why_first" : "");
   const next = el("mlNext");
   next.classList.toggle("hidden", MALL.step === ML_STEPS);
   next.textContent = t(MALL.step === 3 ? "ml_build" : "ml_next");
-  next.disabled = !MALL.products.length || MALL.busy;
+  offFor(next, !MALL.products.length ? "why_product" : MALL.busy ? "why_busy" : "");
   mlRenderPresets();
   mlRenderProducts();
+  mlRenderLayout();
   if (MALL.step === 2) mlRenderTable();
   if (MALL.step === 4) mlRenderResult();
   else { if (!document.body.classList.contains("mode-own")) mlStage(false); mlRenderRail(); }  // a new language must not take the drawing away
-  if (!MALL.busy) mlStatus(MALL.products.length ? fill(t("ml_count"), {n: MALL.products.length}) : t("ml_empty"));
+  if (!MALL.busy) mlStatus(MALL.step === 4 && MALL.built && MALL.built.ok ? mlBuiltText(MALL.built) : MALL.products.length ? fill(t("ml_count"), {n: MALL.products.length}) : t("ml_empty"));
 }
 
 // ---- The column next to steps 1-3: what the mall holds so far ----
@@ -277,6 +327,11 @@ function mlRenderRail() {
   }
   if (MALL.step === 3 && MALL.options) {
     const g = document.createElement("div"); g.className = "rail-group rail-gear";
+    const ls = document.createElement("span"); ls.textContent = t("ml_g_layout");
+    const lb = document.createElement("b");
+    if (mlLayout() === "wagon") lb.append(makeIcon("cargo-wagon"));
+    lb.append(t(`ml_lay_${mlLayout()}`));
+    g.append(ls, lb);
     for (const [k, label] of [["belt", "ml_g_belt"], ["inserter", "ml_g_inserter"], ["machine", "ml_g_machine"], ["pole", "ml_g_pole"], ["chest", "ml_g_chest"]]) {
       const s = document.createElement("span"); s.textContent = t(label).replace(/\s*\(.*\)$/, "");
       const b = document.createElement("b"); b.append(makeIcon(MALL.gear[k]), mlName(MALL.gear[k]));
@@ -391,13 +446,13 @@ function mlSuggestRoom() {
 window.addEventListener("resize", mlSuggestRoom);
 function mlAdd(name) {
   if (!MALL.products.some(p => p.recipe === name)) MALL.products.push({recipe: name, slots: mlSlots()});
-  el("mlSearch").value = ""; mlAt = 0;
+  el("mlSearch").value = ""; mlAt = 0; markInvalid(el("mlSearch"), false);
   mlChanged();
   mlSuggest(document.activeElement === el("mlSearch"));
 }
 function mlAddFromSearch() {
   if (mlHits.length) mlAdd(mlHits[mlAt].name);
-  else if (el("mlSearch").value.trim()) mlStatus(t("ml_not_found"), true);
+  else if (el("mlSearch").value.trim()) { mlStatus(t("ml_not_found"), true); markInvalid(el("mlSearch"), true); }
 }
 
 function mlChanged() {
@@ -478,7 +533,7 @@ function mlRenderTable() {
         b.type = "button"; b.className = "om-btn"; b.textContent = t("ml_src_" + s); b.dataset.src = s;
         b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(r.source === s));
         b.classList.toggle("active", r.source === s);
-        b.disabled = s === "made" && !r.can_make;
+        offFor(b, s === "made" && !r.can_make ? "why_not_made" : "");
         b.onclick = () => {  // the keyboard; the mouse paints (mlPaint)
           if (ML_PAINT.done) { ML_PAINT.done = false; return; }
           mlSetSource(r, s); MALL.built = null; mlLoadTable();
@@ -533,7 +588,7 @@ function mlPaintRow(row) {
 }
 el("mlTable").addEventListener("pointerdown", e => {
   const b = e.target.closest(".om-btn");
-  if (!b || b.disabled || e.button !== 0) return;
+  if (!b || isOff(b) || e.button !== 0) return;
   if (e.pointerType === "touch") return;  // a finger scrolls the page; its tap is a click
   e.preventDefault();
   ML_PAINT.src = b.dataset.src; ML_PAINT.rows.clear();
@@ -675,7 +730,7 @@ async function mlBuild() {
   if (last && last.state === "error") MALL.failed = last.error;
   mlRender();
   if (last && last.state === "error") mlStatus(t("ml_err") + " " + last.error, true);
-  else if (MALL.built && MALL.built.ok) mlStatus(fill(t("ml_built"), {n: MALL.built.segments.length, w: MALL.built.here_width ?? MALL.built.width, h: MALL.built.height}));
+  else if (MALL.built && MALL.built.ok) mlStatus(mlBuiltText(MALL.built));
 }
 
 // "Stop searching": the server ends the search and sends the narrowest layout found so far
@@ -689,7 +744,7 @@ async function mlStopSearch() {
 function mlDropStale() {
   if (!MALL.job || mlSig() === MALL.jobSig) return;
   mlStopJob();
-  el("mlNext").disabled = !MALL.products.length;
+  offFor(el("mlNext"), !MALL.products.length ? "why_product" : "");
 }
 function mlStopJob() {
   if (!MALL.job) return;
@@ -901,17 +956,18 @@ function mlRenderResult() {
   empty.classList.toggle("hidden", !!(b && b.ok) || MALL.busy);
   el("mlWorking").classList.toggle("hidden", !(MALL.busy && !(b && b.ok)));
   box.classList.toggle("hidden", !(b && b.ok));
-  el("mlVerify").disabled = el("mlRebuild").disabled = MALL.busy || !!MALL.checking;
-  el("mlVerify").textContent = t(MALL.checking ? "ml_checking" : "ml_verify");
+  for (const id of ["mlVerify", "mlRebuild"]) offFor(el(id), MALL.busy || MALL.checking ? "why_busy" : "");
+  el("mlVerify").textContent = t(MALL.checking ? "ml_checking" : "btn_verify_oracle");
   el("mlWorkingWhat").textContent = fill(t("ml_working_what"), {n: MALL.products.length});
   if (!b || !b.ok) {  // never an empty page: the search (the cogs above), or here why there is no layout
     const bad = Object.entries(b && b.problems || {}).map(([n, why]) => `${mlName(n)} (${t("ml_why_" + why)})`);
     empty.textContent = b ? [t("ml_nothing"), bad.join(", ")].join(" ").trim() : MALL.failed ? t("ml_err") + " " + MALL.failed : t("ml_wait");
-    mlStage(false); return;
+    if (!document.body.classList.contains("mode-own")) mlStage(false);
+    return;
   }
   el("mlKpis").replaceChildren(...[
     ["ml_k_products", MALL.products.length - Object.keys(b.problems || {}).length],
-    ["ml_k_segments", b.segments.length],
+    [b.layout === "wagon" ? "ml_k_wagons" : "ml_k_segments", b.segments.length],
     ["ml_k_size", `${b.here_width ?? b.width} × ${b.height}`],
     ["ml_k_entries", Object.keys(b.entries).length],
     ["ml_k_fill", fill(t("ml_about"), {m: mlAbout(b.fill_minutes)})],
@@ -931,8 +987,7 @@ function mlRenderResult() {
   mlRenderBring(b);
   mlRenderRobots(b);
   if (el("mlPasteHow")) el("mlPasteHow").textContent = "";
-  el("mlVerify").disabled = !MALL.options.game || MALL.busy || !!MALL.checking;
-  el("mlVerify").title = MALL.options.game ? "" : t("ml_no_game");
+  offFor(el("mlVerify"), !MALL.options.game ? "ml_no_game" : MALL.busy || MALL.checking ? "why_busy" : "");
   const verdict = new Map((MALL.check && MALL.check.machines || []).filter(m => !m.head && !m.helper).map(m => [m.recipe, m]));
   // The bus once, belt by belt from the top: what comes in from the west, ★ what the mall makes itself
   const bus = document.createElement("article");
@@ -958,8 +1013,9 @@ function mlRenderResult() {
   for (const fl of b.fluids || []) {  // lubricant for the express belts, or the port of a station
     const p = document.createElement("p");
     p.className = "ml-muted ml-fluid";
-    const words = {south: "ml_fluid_south", station: "ml_fluid_station"}[fl.edge] || "ml_fluid_in";
-    p.append(makeIcon(fl.name), fill(t(words), {f: mlName(fl.name), x: fl.x + 1, y: fl.y + 1, p: fl.for ? mlName(fl.for) : ""}));
+    const words = {south: "ml_fluid_south", station: "ml_fluid_station", joined: "ml_fluid_joined"}[fl.edge] || "ml_fluid_in";
+    const served = (fl.stations || (fl.for ? [fl.for] : [])).map(mlName).join(", ");
+    p.append(makeIcon(fl.name), fill(t(words), {f: mlName(fl.name), x: fl.x + 1, y: fl.y + 1, p: served}));
     bus.append(p);
   }
   const segs = el("mlSegments");
@@ -968,7 +1024,9 @@ function mlRenderResult() {
     const card = document.createElement("article");
     card.className = "ml-seg";
     const h = document.createElement("h3");
-    h.textContent = s.station ? fill(t("ml_station"), {n: k + 1 - blockCount, p: mlName(s.station)}) : fill(t("ml_seg"), {n: k + 1, w: s.width});
+    h.textContent = s.wagon ? fill(t("ml_wagon_seg"), {n: s.wagon.index, w: s.width})
+      : s.station ? fill(t("ml_station"), {n: k + 1 - blockCount, p: mlName(s.station)})
+      : fill(t("ml_seg"), {n: k + 1, w: s.width});
     if (s.planet) h.append(" ", mlPlanetMark(s.planet));
     const list = document.createElement("ul");
     list.className = "ml-made";
@@ -991,7 +1049,32 @@ function mlRenderResult() {
       }
       list.append(li);
     }
-    card.append(h, list);
+    card.append(h);
+    if (s.wagon) {
+      const w = s.wagon;
+      const meta = document.createElement("p");
+      meta.className = "ml-wagon-meta";
+      if (!w.distinct) meta.append(t("ml_wagon_none"));
+      else meta.append(makeIcon("cargo-wagon"), fill(t("ml_wagon_items"), {n: w.distinct, m: w.max_slots}), " · ", fill(t("ml_wagon_slots_used"), {u: w.used_slots, m: w.max_slots}));
+      const slotsBox = document.createElement("div");
+      slotsBox.className = "ml-wagon-slots";
+      slotsBox.setAttribute("aria-label", t("ml_wagon_slots_t"));
+      for (const sl of w.slots || []) {
+        const c = document.createElement("span");
+        c.className = "ml-slot-chip";
+        c.append(makeIcon(sl.item), mlName(sl.item), ` ×${sl.slots}`);
+        slotsBox.append(c);
+      }
+      const barred = w.max_slots - w.used_slots;
+      if (barred > 0 && w.distinct) {
+        const c = document.createElement("span");
+        c.className = "ml-slot-chip barred";
+        c.textContent = fill(t("ml_wagon_barred"), {n: barred});
+        slotsBox.append(c);
+      }
+      card.append(meta, slotsBox);
+    }
+    card.append(list);
     for (const [key, items] of [["ml_heads", s.heads], ["ml_beside", s.helpers]]) {
       if (!items.length) continue;
       const p = document.createElement("p");
@@ -1062,9 +1145,10 @@ function mlFind(recipe) {
 // ---- Wiring ----
 el("mlBack").onclick = () => mlGo(MALL.step - 1);
 el("mlNext").onclick = () => mlGo(MALL.step + 1);
+for (const b of document.querySelectorAll("#mlLayout .om-btn")) b.onclick = () => mlSetLayout(b.dataset.layout);
 for (const b of document.querySelectorAll("#mlSteps .tab-btn")) b.onclick = () => mlGo(Number(b.dataset.step));
 el("mlSteps").addEventListener("keydown", e => {
-  const tabs = [...document.querySelectorAll("#mlSteps .tab-btn")].filter(b => !b.disabled);
+  const tabs = [...document.querySelectorAll("#mlSteps .tab-btn")].filter(b => !isOff(b));
   const at = tabs.indexOf(document.activeElement);
   const to = {ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1}[e.key];
   if (at < 0 || to === undefined) return;
@@ -1092,7 +1176,7 @@ el("mlSearch").addEventListener("keydown", e => {
   mlAt = (mlAt + step + mlHits.length) % Math.max(1, mlHits.length);
   mlSuggest(true);
 });
-el("mlSearch").addEventListener("input", () => { mlAt = 0; mlSuggest(true); });
+el("mlSearch").addEventListener("input", () => { markInvalid(el("mlSearch"), false); mlAt = 0; mlSuggest(true); });
 el("mlSearch").addEventListener("focus", () => mlSuggest(true));
 el("mlSearch").addEventListener("blur", () => mlSuggest(false));
 el("mlClear").onclick = () => { MALL.products = []; MALL.sources = {}; mlChanged(); };

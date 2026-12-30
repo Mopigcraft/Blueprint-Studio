@@ -72,6 +72,7 @@ def test_a_factory_gets_a_powered_network(name: str) -> None:
     assert got.real_items_per_sec is None  # a changed layout has to be measured again
     assert _detect_io_ports(got, cfg) == _detect_io_ports(v, cfg)  # what comes in and goes out stays where it was
     assert add_roboports(got, cfg) is got
+    assert got.area == v.area  # a strip for the roboport is no part of the shape
     assert export_blueprint_string(got, cfg).startswith("0")
 
 
@@ -159,10 +160,12 @@ def test_layouts_with_roboports_in_real_factorio() -> None:
 
 @pytest.mark.game
 @pytest.mark.skipif(not oracle_available(), reason="Factorio 2.1 not installed")
-def test_a_search_with_roboports_measures_what_it_shows(tmp_path: Path) -> None:
+def test_a_search_with_roboports_measures_what_it_shows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from bp_studio import roboports
     from bp_studio.search_state import SimRequest
     from bp_studio.sessions import StudioSessionManager
 
+    monkeypatch.setattr(roboports, "WORTH_FROM", 0)  # a factory this small gets none otherwise, and a big one takes too long
     cfg = _cfg("advanced-circuit", 1.0, add_lamps=True)
     manager = StudioSessionManager()
     sim = manager.get_sim(manager.start_simulation(SimRequest(config=cfg, max_time_sec=20, save_result=False, warm_start=False, cells_dir=str(tmp_path))))
@@ -175,3 +178,10 @@ def test_a_search_with_roboports_measures_what_it_shows(tmp_path: Path) -> None:
     print(f"  [roboports] search: planned {best.items_per_sec:.2f}/s, measured {best.real_items_per_sec}/s, {best.tile_width}x{best.tile_height}")
     assert _ports(best) and any(e.name == "small-lamp" for e in best.entities)
     assert reaches_rate(best.real_items_per_sec or 0.0, 1.0)
+
+
+def test_a_small_factory_gets_none() -> None:
+    cfg = SAMPLES["circuits"]
+    v = whole_patterns(cfg)[0]
+    assert max(v.tile_width, v.tile_height) < 40 and with_extras(v, cfg) is v
+    assert _ports(with_extras(v.model_copy(update={"tile_width": 40}), cfg))

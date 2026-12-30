@@ -15,7 +15,7 @@ from pathlib import Path
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import combinations
 import math
 import os
@@ -25,10 +25,10 @@ import time
 
 from bp_studio.beacons import thinned
 from bp_studio import egg_farm
-from bp_studio.catalog import BELTS, STAYS, loop_items
+from bp_studio.catalog import BELTS, STAYS, loop_items, stack_in, stack_made, with_loose
 from bp_studio.loops import loop_pieces
 from bp_studio.cell_store import MAX_LAYOUTS, CellStore, works_with_one_lane
-from bp_studio.assemble import Assembler, CellLayout, NoPort, Unbuildable, _same_ports, factory_variant, surface_only
+from bp_studio.assemble import Assembler, CellLayout, LANE_SAFE, NoPort, Unbuildable, _same_ports, factory_variant, in_stacks, surface_only
 from bp_studio.compact import compact, resized
 from bp_studio.fold import unfolded
 from bp_studio.models import BeaconStrategy, BlueprintVariant, PlacedEntity, StudioConfig
@@ -40,7 +40,7 @@ from bp_studio.oracle import _detect_io_ports, oracle_available, ticks_for_rate
 from bp_studio.feeders import feeder_pieces, feeder_shape
 from bp_studio.chains import chain_pieces
 from bp_studio.towers import tower_pieces
-from bp_studio.pair_beacons import beacon_pair_pieces
+from bp_studio.pair_beacons import beacon_chain_pieces, beacon_pair_pieces
 from bp_studio.fluid_pieces import fluid_pieces
 from bp_studio.silo import is_silo, silo_pieces
 from bp_studio.fluid_rows import fluid_row_pieces
@@ -48,7 +48,7 @@ from bp_studio.rows import row_pieces
 from bp_studio.sandwich import on_sides, sandwich_pieces, stack, stacked_pieces
 from bp_studio.patterns import helper_shape, pattern_pieces, turned_pieces
 from bp_studio.pieces import Piece, make_piece
-from bp_studio.planner import DagSolution, careful, solve_production_dag
+from bp_studio.planner import DagSolution, StagePlan, careful, solve_production_dag
 from bp_studio.strips import longest_strip, strip_pieces
 from bp_studio.vlsi_bridge import run_rust_vlsi
 
@@ -66,6 +66,8 @@ MEASURE_TICKS = 10_800  # machines in a row work in step, a single minute can be
 MIN_RATE_SHARE = 0.97
 NO_SPLIT_PATIENCE = 3
 OTHER_SPLITS = 9
+MUCH_CHEAPER = 0.85  # a split expected to take this little of the best finished one is worth waiting for
+WAIT_FOR_CHEAPER = 1.6  # times the usual time, at most
 OTHER_LAYOUTS = 3
 TURNED_LAYOUTS = 5  # versions of a chosen cell with belts that run the other way; some of them cannot be fed
 PULL_SEC = 2.0  # a cell is usually pulled together in half a second
@@ -163,8 +165,38 @@ def _surplus(cells: list[CellPlan]) -> float:
 def cell_config(cfg: StudioConfig, spec: CellSpec) -> StudioConfig:
     supply = cfg.supply.model_copy(update={"external_items": sorted({*cfg.supply.external_items, *spec.shipped})})
     return cfg.model_copy(
-        update={"target_recipe": spec.recipe, "target_items_per_sec": spec.rate / spec.copies, "supply": supply}
+        update={"target_recipe": spec.recipe, "target_items_per_sec": spec.rate / spec.copies, "more_products": [], "supply": supply,
+                **with_loose(cfg, set(spec.shipped) - set(cfg.supply.external_items), spec.item)}
     )
+
+
+def heavy(stages: list[StagePlan], cfg: StudioConfig) -> list[str]:
+    """What is made inside in such amounts that one belt of single pieces would not carry it: it is handed on in stacks."""
+    if stack_made(cfg) == 1 or cfg.more_products:
+        return []
+    belt = BELTS[cfg.belt_tier].items_per_sec * LANE_SAFE
+    return sorted(s.item_name for s in stages[:-1] if s.recipe.results[0][2] == "item" and len(s.recipe.results) == 1 and s.required_per_sec * INNER_SLACK > belt)
+
+
+def _max_internal_demand(whole: DagSolution, targets: dict[str, float]) -> tuple[dict[str, float], dict[str, float]]:
+    """For a multi-product factory: `(total_max_internal, biggest_single_consumer)` per item.
+
+    Propagates each root's installed machine capacity down the DAG so shared producers and root-as-ingredient stages
+    are sized enough not to be starved by an over-provisioned downstream consumer.
+    """
+    total: dict[str, float] = defaultdict(float)
+    biggest: dict[str, float] = defaultdict(float)
+    for s in reversed(whole.stages):
+        ext = targets.get(s.item_name, 0.0)
+        cap_s = s.output_per_sec_each * s.machine_count
+        # A root product is drained freely by its exit, so its machines can run at full installed speed;
+        # an internal-only stage runs only as fast as its downstream consumers can take.
+        run_rate = cap_s if ext > 0 else min(cap_s, total[s.item_name])
+        scale = run_rate / max(1e-9, s.output_per_sec_each)
+        for iname, irate_one in (*s.item_inputs_each, *s.fluid_inputs_each):
+            total[iname] += irate_one * scale
+            biggest[iname] = max(biggest[iname], irate_one * s.exact_machines)
+    return dict(total), dict(biggest)
 
 
 def _measure(
@@ -214,9 +246,13 @@ class CellSearch:
             [BeaconStrategy.NONE, BeaconStrategy.COMPACT] if cfg.beacon_strategy == BeaconStrategy.AUTO else [cfg.beacon_strategy]
         )
         self.whole = solve_production_dag(cfg, beacon_strategy_override=BeaconStrategy.NONE)
+        if thick := heavy(self.whole.stages, cfg):
+            self.cfg = cfg.model_copy(update={"stacked": thick})
+        self.targets: dict[str, float] = dict(self.whole.targets) if cfg.more_products else {self.whole.stages[-1].item_name: cfg.target_items_per_sec}
         self.target = self.whole.stages[-1].item_name
         self.stages = {s.item_name: s for s in self.whole.stages}
-        self.inner_items = [s.item_name for s in self.whole.stages[:-1]]
+        self.inner_items = [s.item_name for s in self.whole.stages if s.item_name not in self.targets]
+        self._max_int, self._biggest_use = _max_internal_demand(self.whole, self.targets) if cfg.more_products else ({}, {})
         self._plans: dict[CellSpec, CellPlan | None] = {}
         self._checked: dict[tuple, bool] = {}
         # Without the game: layouts the simulator does not know (they stay, not checked), and ones it was close to passing
@@ -245,7 +281,8 @@ class CellSearch:
         if spec not in self._plans:
             plan = None
             if spec.copies <= 24:
-                dag = solve_production_dag(cell_config(self.cfg, spec), beacon_strategy_override=spec.beacons)
+                own = cell_config(self.cfg, spec)
+                dag = solve_production_dag(own, beacon_strategy_override=spec.beacons)
                 machines = sum(s.machine_count for s in dag.stages)
                 # Every item has one belt into a cell and one out of it
                 belt = BELTS[self.cfg.belt_tier].items_per_sec * 1.005
@@ -254,7 +291,7 @@ class CellSearch:
                 piped = dag.stages[-1].recipe.results[0][2] == "fluid"
                 # Rows on both sides of the corridor have a belt each (copper for cables above and below): up to two
                 lanes = 2 if len(dag.stages) == 2 else 1
-                fits = (piped or spec.rate / spec.copies <= belt) and all(r <= belt * lanes for i, r in dag.raw_inputs_per_sec.items() if i in solids)
+                fits = (piped or spec.rate / spec.copies <= belt * stack_in(own, spec.item)) and all(r <= belt * lanes * stack_in(own, i) for i, r in dag.raw_inputs_per_sec.items() if i in solids)
                 # Three or more recipes: the free engine, or intermediates made at the head of the corridor (feeders.py)
                 # Three or four recipes: also helpers at the head of the producers' belts (patterns.py, chemical science)
                 inside = (FEEDERS and feeder_shape(dag.stages)) or helper_shape(dag.stages)
@@ -274,11 +311,30 @@ class CellSearch:
         stage = self.stages[item]
         arriving = self._arriving(item, shipped)
         best: CellPlan | None = None
-        rate = stage.required_per_sec * (1.0 if item == self.target else INNER_SLACK)
+        if self.cfg.more_products:
+            d_ext = self.targets.get(item, 0.0)
+            d_int = max(0.0, stage.required_per_sec - d_ext)
+            if d_ext > 0 and d_int <= 1e-9:
+                rate = d_ext
+            elif d_ext > 0:
+                # Both exported on the right edge and consumed internally: guard against over-provisioned consumers
+                cap_i = self._max_int.get(item, d_int)
+                base = d_ext + d_int * INNER_SLACK
+                safe = min(d_ext + cap_i * 1.02, 2.0 * max(d_ext, d_int * INNER_SLACK))
+                rate = max(base, safe)
+            else:
+                base = d_int * INNER_SLACK
+                cap_i = self._max_int.get(item, d_int)
+                big = self._biggest_use.get(item, d_int)
+                belt_cap = BELTS[self.cfg.belt_tier].items_per_sec
+                safe = min(cap_i * 1.02, max(base, 2.0 * big * INNER_SLACK)) if (big < d_int * 0.99 and d_int <= belt_cap) else base
+                rate = min(max(base, safe), base * 1.2)
+        else:
+            rate = stage.required_per_sec * (1.0 if item == self.target else INNER_SLACK)
         # A fast machine can take more than a belt brings: then more copies than machines, each with belts of its own
         belt = BELTS[self.cfg.belt_tier].items_per_sec
-        solid = [q * stage.exact_machines for _, q in stage.item_inputs_each]
-        solid += [stage.required_per_sec] if stage.recipe.results[0][2] == "item" else []
+        solid = [q * stage.exact_machines / (1 if i in self.stages and i not in self.cfg.stacked else stack_in(self.cfg, i)) for i, q in stage.item_inputs_each]
+        solid += [stage.required_per_sec / stack_in(self.cfg, item)] if stage.recipe.results[0][2] == "item" else []
         belts = math.ceil(max(solid, default=0.0) * rate / max(1e-9, stage.required_per_sec) / belt)
         options = [(b, max(stage.machine_count, min(24, belts))) for b in self.beacon_options]
         if self.cfg.beacon_strategy == BeaconStrategy.AUTO:
@@ -292,8 +348,14 @@ class CellSearch:
 
     def _split(self, shipped: frozenset[str], laid: bool = False) -> tuple[float, list[CellPlan]]:
         cells: list[CellPlan] = []
-        for item in (*(i for i in self.inner_items if i in shipped), self.target):
-            plan = self._best_cell(item, shipped, laid)
+        if self.cfg.more_products:
+            eff_shipped = shipped | frozenset(self.targets)
+            ordered = (*(i for i in self.inner_items if i in shipped), *self.targets)
+        else:
+            eff_shipped = shipped
+            ordered = (*(i for i in self.inner_items if i in shipped), self.target)
+        for item in ordered:
+            plan = self._best_cell(item, eff_shipped, laid)
             if plan is None:
                 return math.inf, []
             cells.append(plan)
@@ -371,7 +433,11 @@ class CellSearch:
                     shown = True
                     on_simple(SplitResult(done, len(candidates), laid_out))
                 # Without any complete split there is nothing to fall back on, so the search may take longer
-                timeout = time.perf_counter() - start > (max_seconds if done else max(max_seconds * NO_SPLIT_PATIENCE, self.least_patience))
+                if done:
+                    patience = max_seconds * _worth_waiting(ranked[0][0] if ranked else math.inf, next(cost for cost, cells in complete if cells is done))
+                else:
+                    patience = max(max_seconds * NO_SPLIT_PATIENCE, self.least_patience)
+                timeout = time.perf_counter() - start > patience
                 if stop():
                     return None
                 nothing_open = all(c.layouts is not None for _, cells in ranked for c in cells)
@@ -576,6 +642,8 @@ class CellSearch:
             self._unlucky.add(key)
         for v in good:
             v.occupied_tiles = _space(make_piece(v, cfg))
+            if dag.stages[-1].item_name in cfg.stacked:
+                v.entities = in_stacks(v.entities, dag.stages[-1].item_name)
         good.sort(key=lambda v: v.occupied_tiles)
         for v in good[:2]:
             less = thinned(v.entities, dag.stages, cfg)
@@ -586,7 +654,7 @@ class CellSearch:
             self._unlucky.add(key)
             return [v for v in strips if works_with_one_lane(v, cfg)]
         strips = [v for v in (pulled(v, cfg, self.pull_sec, self._stop) for v in strips) if has_ports(v, cfg, dag)]
-        open_ones = [v for v in (pulled(v, cfg, self.pull_sec) for v in good[:MAX_LAYOUTS]) if _connectable(v, cfg, dag, workers)]
+        open_ones = [v for v in (pulled(v, cfg, self.pull_sec, self._stop) for v in good[:MAX_LAYOUTS]) if _connectable(v, cfg, dag, workers)]
         if self._stop():
             self._unlucky.add(key)
         return sorted((v for v in strips + open_ones if works_with_one_lane(v, cfg) and enough_belts(v, cfg, dag)), key=lambda v: v.occupied_tiles)
@@ -600,7 +668,7 @@ def enough_belts(v: BlueprintVariant, cfg: StudioConfig, dag: DagSolution) -> bo
     """Does every raw item have as many entries as it needs belts? A cell may take more than one belt of an item."""
     belt = BELTS[cfg.belt_tier].items_per_sec * 1.005
     entries = Counter(q.item for q in make_piece(v, cfg).inputs if q.kind == "item")  # fluids come through pipes
-    return all(r <= belt * entries[i] for i, r in dag.raw_inputs_per_sec.items() if i in entries)
+    return all(r <= belt * stack_in(cfg, i) * entries[i] for i, r in dag.raw_inputs_per_sec.items() if i in entries)
 
 
 def has_ports(v: BlueprintVariant, cfg: StudioConfig, dag: DagSolution) -> bool:
@@ -647,32 +715,39 @@ def _shape_of(v: BlueprintVariant, cfg: StudioConfig) -> tuple[int, int]:
     return min(p.width, p.height), max(p.width, p.height)
 
 
+def _worth_waiting(expected: float, finished: float) -> float:
+    """How many times the usual time to look for splits. Time that ran out a moment too early left processing units with the
+    only finished split: 2068 tiles instead of 1320."""
+    return WAIT_FOR_CHEAPER if expected < MUCH_CHEAPER * finished else 1.0
+
+
 def _space(p: Piece) -> int:
     """What a piece takes up in a puzzle: its neighbours can use about half of the corners it leaves free."""
     return (p.width * p.height + sum(row.bit_count() for row in p.rows)) // 2
 
 
-def _strip_layouts(cfg: StudioConfig, beacons: BeaconStrategy) -> list[BlueprintVariant]:
-    """Cells in straight rows, with feed lines so they can be measured on their own."""
+def _strip_pieces(cfg: StudioConfig, beacons: BeaconStrategy) -> tuple[StudioConfig, DagSolution, list[Piece]]:
+    """Cells in straight rows, still without feed lines: those take the engine, and long rows need them for a few only."""
     if beacons == BeaconStrategy.NONE:  # else "auto" put beacons in, and the cell was kept as one without them
         cfg = cfg.model_copy(update={"beacon_strategy": beacons})
     dag = solve_production_dag(cfg, beacon_strategy_override=beacons)
     if is_silo(dag.stages):
-        return [v for v in (_fed(piece, dag, cfg) for piece in silo_pieces(dag.stages, cfg, joined=True)) if v is not None]
+        return cfg, dag, silo_pieces(dag.stages, cfg, joined=True)
     if careful(dag.stages):
-        return [v for v in (_fed(piece, dag, cfg) for piece in row_pieces(dag.stages, cfg, joined=True)) if v is not None]
+        return cfg, dag, row_pieces(dag.stages, cfg, joined=True)
     if two_results.fits(dag.stages):  # other shapes would leave both products on one belt
-        return [v for v in (_fed(piece, dag, cfg) for piece in pattern_pieces(dag.stages, cfg)[:6]) if v is not None]
+        return cfg, dag, pattern_pieces(dag.stages, cfg)[:6]
     if len(dag.stages) > 2:
-        pieces = [*(feeder_pieces(dag.stages, cfg) if FEEDERS else []), *pattern_pieces(dag.stages, cfg)[:4]]
-        return [v for v in (_fed(piece, dag, cfg) for piece in pieces) if v is not None]
-    out = []
+        return cfg, dag, [*(feeder_pieces(dag.stages, cfg) if FEEDERS else []), *pattern_pieces(dag.stages, cfg)[:4]]
     strips = strip_pieces(dag.stages[0], cfg, beacons)[:3] if len(dag.stages) == 1 else []
-    for piece in [*sandwich_pieces(dag.stages, cfg, joined=True)[:2], *beacon_pair_pieces(dag.stages, cfg), *pattern_pieces(dag.stages, cfg)[:4], *strips, *row_pieces(dag.stages, cfg, joined=True, most=2)]:
-        v = _fed(piece, dag, cfg)
-        if v is not None:
-            out.append(v)
-    return out
+    return cfg, dag, [*sandwich_pieces(dag.stages, cfg, joined=True)[:2], *beacon_pair_pieces(dag.stages, cfg), *pattern_pieces(dag.stages, cfg)[:4],
+                      *strips, *row_pieces(dag.stages, cfg, joined=True, most=2)]
+
+
+def _strip_layouts(cfg: StudioConfig, beacons: BeaconStrategy) -> list[BlueprintVariant]:
+    """Cells in straight rows, with feed lines so they can be measured on their own."""
+    cfg, dag, pieces = _strip_pieces(cfg, beacons)
+    return [v for v in (_fed(piece, dag, cfg) for piece in pieces) if v is not None]
 
 
 def stacked_patterns(cfg: StudioConfig) -> list[Piece]:
@@ -701,14 +776,16 @@ def own_pieces(dag: DagSolution, cfg: StudioConfig) -> list[Piece]:
     if two_results.fits(stages):
         return pattern_pieces(stages, cfg, tight=True)[:4]
     if len(stages) > 2:
-        return [*tower_pieces(stages, cfg), *chain_pieces(stages, cfg)[:2], *(feeder_pieces(stages, cfg) if FEEDERS else []), *pattern_pieces(stages, cfg, tight=True)[:4]]
+        return [*tower_pieces(stages, cfg), *chain_pieces(stages, cfg)[:2], *beacon_chain_pieces(stages, cfg), *(feeder_pieces(stages, cfg) if FEEDERS else []), *pattern_pieces(stages, cfg, tight=True)[:4]]
     if len(stages) == 1:
         return [*fluid_pieces(stages, cfg), *fluid_row_pieces(stages, cfg), *sandwich_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *strip_pieces(stages[0], cfg, cfg.beacon_strategy)[:3], *row_pieces(stages, cfg)]
-    return [*sandwich_pieces(stages, cfg), *beacon_pair_pieces(stages, cfg), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *stacked_patterns(cfg), *row_pieces(stages, cfg)]
+    return [*sandwich_pieces(stages, cfg), *beacon_pair_pieces(stages, cfg, joined=False), *stacked_pieces(cfg)[:2], *pattern_pieces(stages, cfg, tight=True)[:4], *stacked_patterns(cfg), *row_pieces(stages, cfg)]
 
 
 def _fed(piece: Piece, dag: DagSolution, cfg: StudioConfig) -> BlueprintVariant | None:
     """A piece with its own feed lines and exit, so that it can be measured."""
+    if dag.stages[-1].item_name in cfg.stacked:
+        piece = replace(piece, entities=in_stacks(piece.entities, dag.stages[-1].item_name))
     cell = CellLayout(dag.stages[-1].item_name, 1, piece, cfg.target_items_per_sec, dag.raw_inputs_per_sec, cfg.target_items_per_sec, dag.byproducts_per_sec)
     try:
         factories = Assembler([cell], cfg).solve(1.0, enough=1)

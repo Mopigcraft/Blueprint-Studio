@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from bp_studio import smelting
+from bp_studio.catalog import BELTS, INSERTERS, MODULE_PRESET_INFO, POLES
+from bp_studio.models import QualityTier, TileMode
 from bp_studio.graph import production_graph
 from bp_studio.models import MachinePreferences, StudioConfig
 
@@ -43,8 +45,10 @@ def _part(script: str, name: str) -> str:
 
 
 def _has(lang: str, *keys: str) -> None:
+    """In the page's words; only English and Polish have to have them all, the page shows English for what another language lacks."""
+    text = _words(lang) + ("" if lang in ("en", "pl") else _words("en"))
     for key in keys:
-        assert re.search(rf"^\s*{key}:", _words(lang), re.M), f"{lang} lacks {key}"
+        assert re.search(rf"^\s*{key}:", text, re.M), f"{lang} lacks {key}"
 
 
 def test_a_layout_below_its_goal_is_called_so() -> None:
@@ -600,3 +604,338 @@ console.log(JSON.stringify([turns("fusion-generator", 3, 5), turns("steam-turbin
     generator, turbine, boiler, square = _node(code)
     assert generator == [-1, 0, 1, 0]  # quarters of a turn: plasma comes in from behind
     assert turbine == [0, 1, 0, 3] and boiler == [0, 1, 0, 3] and square == [0, 0, 0, 0]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_leads_to_the_generator_of_solid_fuel(lang: str) -> None:
+    _has(lang, "ot_title", "ot_what", "ot_oil", "ot_stay", "ot_go")
+
+
+def test_the_rate_goes_along_to_the_generator_of_solid_fuel() -> None:
+    page = (STATIC / "power.js").read_text(encoding="utf-8")
+    code = page[page.index("const OWN_TAB"):page.index('el("btnOwnTab")')] + """
+const opened = []; const openDlg = id => opened.push(id); const moreProducts = [];
+const PW_FULL = [1, 2, 3, 4, 6, 8], PW_BELTS = {slow: 15, fast: 30, express: 45};
+const el = () => ({options: Object.keys(PW_BELTS).map(value => ({value}))});
+offerOwnTab("solid-fuel-from-petroleum-gas"); offerOwnTab("solid-fuel-from-ammonia"); offerOwnTab("electronic-circuit");
+console.log(JSON.stringify([opened, ...[8, 30, 31, 50, 9999].map(r => { const b = pwBeltsFor(r); return [b.belts, b.belt]; })]));
+"""
+    assert _node(code) == [["dlgOwnTab"], [1, "slow"], [1, "fast"], [1, "express"], [2, "fast"], [8, "express"]]
+
+
+def test_a_product_brought_back_by_the_page_leads_to_its_generator_too() -> None:
+    """The window opens on a click in the list; last time's product, a saved one or one from a link gets a note instead."""
+    page = _read("power.js")
+    code = page[page.index("const OWN_TAB"):page.index("// The fewest full belts")] + """
+const moreProducts = []; const seen = {}; const el = id => ({classList: {toggle: (c, on) => { seen[id] = [c, on]; }}});
+const out = ["solid-fuel-from-light-oil", "electronic-circuit"].map(r => { noteOwnTab(r); return seen.ownTabNote; });
+console.log(JSON.stringify(out));
+"""
+    assert _node(code) == [["on", True], ["on", False]]
+    badge = _read("page.js")
+    assert "noteOwnTab(" in badge[badge.index("function setTargetBadge"):][:500]  # every way to choose a product goes through it
+
+
+def test_every_endless_loop_stops_for_calm_motion() -> None:
+    """The page's calm rule makes animations 1 ms long: an endless one then flickers, unless it is turned off."""
+    css = re.sub(r"/\*.*?\*/", "", _read("app.css"), flags=re.S)
+    looping = [s.strip() for s, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"animation[^;]*\binfinite\b", body)]
+    assert looping
+    def stopped(part: str) -> str:
+        rules = re.findall(r"([^{}]+)\{[^{}]*\banimation: none\b[^{}]*\}", part)
+        return " ".join(" ".join(r.split()) for r in rules)
+    # by the setting, and by the system's wish for less motion
+    calm = stopped("".join(line for line in css.splitlines(True) if "html.calm" in line))
+    reduced = stopped("".join(re.findall(r"@media \(prefers-reduced-motion: reduce\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}", css)))
+    for selector in looping:
+        # .cogs .small is a cog too
+        name = ".cogs .cog" if selector == ".cogs .small" else selector
+        assert name in calm, f"{selector} flickers under html.calm"
+        assert name in reduced, f"{selector} flickers under prefers-reduced-motion"
+
+
+@pytest.mark.parametrize("lang", ["en", "pl", "de", "fr", "es-ES", "pt-BR", "ja", "zh-CN"])
+def test_every_choice_of_the_parameters_has_a_name_in_every_language(lang: str) -> None:
+    """A choice with no entry in `lists` shows the server's English label."""
+    block = re.search(r"(?m)^ *\"?lists\"?: \{(.*?)^ *\},?$", _read(f"lang/{lang}.js"), flags=re.S).group(1)
+    named = set(re.findall(r'(?m)^\s*"?([\w-]+)"?:', block))
+    offered = {entry["id"] for entry in MODULE_PRESET_INFO} | set(BELTS) | set(INSERTERS) | set(POLES) | {q.value for q in QualityTier}
+    offered |= {"tile_none" if m.value == "none" else m.value for m in TileMode} | {"auto_substation"}
+    offered |= set(re.findall(r'\{"id": "([a-z0-9-]+)", "label": "[^"]*\(\d×\d', (STATIC.parent / "server.py").read_text(encoding="utf-8")))
+    assert not offered - named, sorted(offered - named)
+
+
+def test_a_phone_is_not_told_that_the_game_was_not_found() -> None:
+    assert '.game-warn[data-problem="no_game"] { display: none; }' in _read("app.css").split("/* ---- Low windows:")[1]
+    assert 'el("gameWarn").dataset.problem = game.problem' in _read("supplies.js")
+
+
+def test_polish_has_one_word_for_a_beacon_the_games_own() -> None:
+    values = re.findall(r'(?<![\w])"(?:[^"\\\n]|\\.)*"(?!:)|`(?:[^`\\]|\\.)*`', _read("lang/pl.js"))
+    other = [v for v in values if re.search(r"(?<![\w{.])([Bb]eacon|[Nn]adajnik)", v)]
+    assert not other, other[:5]
+
+
+@pytest.mark.parametrize(("box", "script"), [("owError", "own.js"), ("pwError", "power.js"), ("pfError", "platforms.js")])
+def test_what_went_wrong_is_said_where_the_player_looks(box: str, script: str) -> None:
+    """The grey line at the bottom was missed: a refusal is also written in an alert beside the controls."""
+    assert f'<p id="{box}" class="say-error" role="alert"></p>' in _read("index.html")
+    assert f'el("{box}"), text, bad)' in _read(script)
+
+
+def test_whatever_cannot_be_used_says_why() -> None:
+    """A greyed control without a reason is a riddle: `offFor` in page.js takes the reason together with the switch."""
+    static = STATIC
+    words = (static / "lang" / "en.js").read_text(encoding="utf-8")
+    for name in ("own.js", "mall.js", "power.js", "platforms.js", "ships.js", "find.js", "factoriolab.js"):
+        code = (static / name).read_text(encoding="utf-8")
+        assert not re.findall(r"\w\)?\.disabled = (?!true|false|o\.value)", code), name
+        for key in re.findall(r'"(why_\w+|ml_no_game|lab_pick_unit)"', code):
+            assert f"  {key}:" in words, key
+
+
+RECIPES_JS = """
+const recipes = [{name: "gear", product: "gear"}, {name: "plate", product: "plate"}, {name: "cable", product: "cable"},
+  {name: "fuel-light", product: "fuel"}, {name: "fuel-heavy", product: "fuel"}, {name: "locked", product: "locked", problem: "x"}];
+"""
+
+
+def test_a_line_takes_at_most_three_products_each_once() -> None:
+    said = _node(_part("products.js", "more products") + RECIPES_JS + """
+const ask = list => cleanMore(list, "fuel-light", recipes, [0.5, 240]).map(p => `${p.recipe}@${p.rate}`);
+console.log(JSON.stringify([
+  ask([{recipe: "gear", rate: 1000}, {recipe: "gear", rate: 1}, {recipe: "fuel-heavy", rate: 1}, {recipe: "plate", rate: 0.1}, {recipe: "cable", rate: 1}]),
+  ask([{recipe: "locked", rate: 1}, {recipe: "nothing", rate: 1}, {recipe: "gear", rate: -1}, null]),
+  ask(undefined),
+  moreAsked(moreTaken([{recipe: "gear", items_per_sec: 1.5}])),
+]));
+""")
+    assert said == [["gear@240", "plate@0.5"], [], [], [{"recipe": "gear", "items_per_sec": 1.5}]]
+
+
+def test_every_product_of_a_line_is_held_to_its_own_rate() -> None:
+    said = _node(_part("page.js", "what a layout makes") + """
+const p = (recipe, planned, more) => ({recipe, item: recipe, planned, measured: null, simulated: null, ...more});
+const rd = {target_recipe: "a", target_items_per_sec: 8, variants: []};
+const v = products => ({variant_id: "x", items_per_sec: 8, real_items_per_sec: 8, products});
+const report = {...rd, oracle_report: {ok: true, results: [{variant_id: "x", real_items_per_sec: 4}]}};
+console.log(JSON.stringify([
+  shortOf(rd, v([p("a", 8, {measured: 8}), p("b", 2, {measured: 2})])),
+  shortOf(rd, v([p("a", 8, {measured: 8}), p("b", 2, {measured: 1})])),
+  shortOf(rd, v([p("a", 8, {measured: 0}), p("b", 2, {simulated: 0})])),
+  shortOf(rd, v([])),
+  goods(report, v([p("a", 8), p("b", 2, {simulated: 2})])).map(x => [x.rate, x.game, x.short]),
+]));
+""")
+    assert said == ["", "slow", "none", "", [[4, True, "slow"], [2, False, ""]]]
+
+
+@pytest.mark.parametrize("lang", LANGS)
+def test_every_language_can_speak_of_several_products(lang: str) -> None:
+    _has(lang, "add_product", "remove_product", "product_n", "why_three", "why_chosen", "line_products", "lab_also", "lab_use_many")
+
+
+def test_the_reason_goes_when_the_control_can_be_used_under_the_pointer() -> None:
+    """The mouse rests on Copy while the search ends: the bubble said "working" over a control that worked, until the
+    pointer left it; and a new reason under the same pointer kept the old words."""
+    page = _read("page.js")
+    code = """
+const cls = () => { const s = new Set(); return {add: c => s.add(c), remove: c => s.delete(c), has: c => s.has(c)}; };
+const box = {classList: cls(), style: {}, textContent: "", offsetWidth: 100, offsetHeight: 20};
+const el = id => box, t = w => "said " + w, innerWidth = 1000, innerHeight = 800;
+const document = {body: {append: () => {}}, querySelectorAll: () => [], addEventListener: () => {}};
+class Element {}
+let said = "";
+const node = {dataset: {}, disabled: false, setAttribute: (k, v) => { said = v; }, removeAttribute: () => { said = ""; }, closest: () => null, matches: () => true, getBoundingClientRect: () => ({left: 0, top: 0, bottom: 10})};
+""" + page[page.index("const offByAria"):page.index("const whyOf")] + """
+const seen = [];
+offFor(node, "why_busy"); whyShow(node); seen.push([box.classList.has("on"), said]);
+offFor(node, "why_no_layout"); seen.push([box.classList.has("on"), box.textContent]);
+offFor(node, ""); seen.push([box.classList.has("on"), isOff({disabled: node.disabled, getAttribute: () => null})]);
+console.log(JSON.stringify(seen));
+"""
+    assert _node(code) == [[True, "said why_busy"], [True, "said why_no_layout"], [False, False]]
+
+
+def test_the_words_come_before_anything_is_asked_for() -> None:
+    """Seen once on a phone: the start of the page got stuck and 396 of its 446 words stayed empty."""
+    start = _read("app.js")
+    start = start[start.index("async function init()"):]
+    assert start.index("writeWords()") < start.index("await ")
+
+
+def test_the_mall_says_that_its_lists_are_coming() -> None:
+    """They can take seconds (longer while a search runs): an empty page with Next looking usable says nothing."""
+    code = _read("mall.js")
+    opening = code[code.index("async function mlOpen"):]
+    before = opening[:opening.index('fetch("/api/mall/options")')]
+    assert 'mlStatus(t("ml_loading"))' in before and 'offFor(el("mlNext"), "why_busy")' in before
+    for lang in LANGS:
+        _has(lang, "ml_loading")
+
+
+def test_the_focus_goes_back_when_the_window_of_modes_closes() -> None:
+    """Hidden together with its card it fell to the body, and the keyboard started over from the top."""
+    code = _read("mall.js")
+    closing = code[code.index("function hideModePick"):][:500]
+    assert 'box.contains(document.activeElement)) el("btnMode").focus(' in closing
+
+
+def test_on_a_low_window_the_welcome_keeps_its_buttons_in_sight() -> None:
+    css = _read("app.css")
+    low = css[css.index("@media (max-height: 760px)"):][:300]
+    assert ".welcome-act { position: sticky;" in low
+    assert css.index("@media (max-height: 760px)") < css.index("/* ---- Phones:")  # the phone's own rule wins
+
+
+def test_on_a_phone_the_line_of_a_running_mall_search_is_not_cut() -> None:
+    css = _read("app.css")
+    phones = css[css.index("/* ---- Phones:"):]
+    assert ".ml-live { white-space: normal; width: max-content; }" in phones
+
+
+def test_a_rate_that_cannot_be_taken_says_what_to_type() -> None:
+    """"Not a number" was said for 0, which is one."""
+    assert 'rate_bad: "type a number above 0"' in _words("en")
+    assert 'rate_bad: "wpisz liczbę większą od 0"' in _words("pl")
+
+
+def test_work_left_for_another_mode_stays_in_sight() -> None:
+    """A search went on unseen after the change of mode, with no Stop."""
+    said = _node(_part("running.js", "work in other modes") + """
+const since = {}, jobs = [{key: "line", mode: "line", game: false, seconds: 12.7}, {key: "mall", mode: "mall", game: true, seconds: null}, {key: "own", mode: "own", seconds: null}];
+const look = (mode, list, now) => workElsewhere(mode, list, since, now).map(j => [j.key, j.words, j.seconds]);
+console.log(JSON.stringify([look("mall", jobs, 1000), look("mall", jobs, 6000), look("line", jobs.slice(2), 9000), Object.keys(since)]));
+""")
+    assert said == [[["line", "run_line", 12], ["own", "run_own", 0]], [["line", "run_line", 12], ["own", "run_own", 5]],
+                    [["own", "run_own", 8]], ["own"]]  # the mode on the screen says it itself; what is over is forgotten
+    for lang in LANGS:
+        _has(lang, "run_lbl", "run_back", "run_line", "run_line_game", "run_mall", "run_mall_game", "run_own", "run_power", "run_platform")
+
+
+def test_a_search_in_the_background_leaves_the_canvas_alone() -> None:
+    """Its pictures pulled the one canvas into the hidden panel of another mode."""
+    own = _read("own.js")
+    assert 'el("ownView").classList.contains("hidden")' in own[own.index("function ownStage"):][:500]
+    mall = _read("mall.js")
+    result = mall[mall.index("if (!b || !b.ok) {  // never an empty page"):][:600]
+    assert 'if (!document.body.classList.contains("mode-own")) mlStage(false);' in result
+
+
+def test_after_stop_the_status_line_says_that_it_is_stopping() -> None:
+    saves, search = _read("saves.js"), _read("search.js")
+    handler = saves[saves.index('el("btnStop").onclick'):]
+    assert handler.index('setStatus(t("st_stopping"))') < handler.index("await fetch")
+    assert 'if (stopping) setStatus(t("st_stopping"));' in search and "if (isRun && !stopping) showLive" in search
+    for lang in LANGS:
+        _has(lang, "st_stopping")
+
+
+def test_the_button_beside_a_result_says_less_only_when_it_is_less() -> None:
+    """"Why it makes less than planned" over a layout that made 8.69 of 8."""
+    said = _node(_part("page.js", "what a layout makes") + """
+const rd = {target_recipe: "a", target_items_per_sec: 8, variants: []};
+const one = rate => ({variant_id: "v", items_per_sec: 8, simulated_items_per_sec: rate});
+const p = (recipe, simulated) => ({recipe, planned: 4, simulated});
+const several = list => ({variant_id: "v", products: list});
+console.log(JSON.stringify([one(8.69), one(8), one(5), one(0), one(null),
+  several([p("a", 4), p("b", 4.5)]), several([p("a", 4), p("b", 1)]), several([p("a", 1), p("b", 0)])].map(v => whyTitle(rd, v))));
+""")
+    ok, less, some = "tip_can_be_less_t", "tip_less_than_planned_t", "tip_some_less_t"
+    assert said == [ok, ok, less, less, ok, ok, some, less]
+    assert "why.title = t(whyTitle(sim, " in _read("results.js")
+    for lang in LANGS:
+        _has(lang, ok, less, some)
+
+
+def test_a_control_that_is_off_stays_in_reach_of_the_keyboard() -> None:
+    """A disabled button was skipped by Tab, so its reason could never be read without a mouse."""
+    page = _read("page.js")
+    code = """
+const t = w => "said " + w, WHY = {node: null}, seen = [];
+const make = (kind, label) => { const at = {}; const n = {kind, dataset: {}, disabled: false, at,
+  matches: () => kind !== "select", closest: () => label || null,
+  setAttribute: (k, v) => { at[k] = v; }, removeAttribute: k => { delete at[k]; }, getAttribute: k => at[k] ?? null}; return n; };
+""" + page[page.index("const offByAria"):page.index("const WHY")] + """
+const button = make("button"), label = make("label"), list = make("select", label);
+label.matches = () => false;
+for (const n of [button, list]) offFor(n, "why_busy");
+seen.push([button.disabled, button.at["aria-disabled"], isOff(button), list.disabled, list.at["aria-disabled"] ?? null, label.tabIndex, "whyHold" in label.dataset]);
+for (const n of [button, list]) offFor(n, "");
+seen.push([isOff(button), isOff(list), Object.keys(label.at), Object.keys(button.at)]);
+const own = make("button"); own.at["aria-disabled"] = "true"; offFor(own, ""); seen.push(own.at["aria-disabled"]);  // off for another reason
+console.log(JSON.stringify(seen));
+"""
+    assert _node(code) == [[False, "true", True, True, None, 0, True], [False, False, [], []], "true"]
+
+
+def test_using_a_control_that_is_off_does_nothing() -> None:
+    code = """
+class Element { constructor(off) { this.off = off; } closest() { return this.off ? this : null; } }
+const heard = {}, window = {addEventListener: (type, fn, capture) => { heard[type] = [fn, capture]; }};
+const shown = [], whyShow = () => shown.push(1);
+""" + _part("page.js", "using a control that is off") + """
+const use = (type, off, key) => { const done = []; heard[type][0]({type, key, target: new Element(off), preventDefault: () => done.push("p"), stopImmediatePropagation: () => done.push("s")}); return done.join(""); };
+console.log(JSON.stringify([Object.values(heard).every(h => h[1] === true),
+  ["click", "change", "input", "dragstart"].map(type => use(type, true)), use("click", false),
+  ["Enter", " ", "Tab", "Escape", "ArrowDown"].map(key => use("keydown", true, key)), shown.length]));
+"""
+    assert _node(code) == [True, ["ps", "ps", "ps", "ps"], "", ["ps", "ps", "", "", ""], 3]
+
+
+def test_the_looks_and_the_code_know_both_kinds_of_off() -> None:
+    css, mall, own = _read("app.css"), _read("mall.js"), _read("own.js")
+    assert ":not(:disabled)" not in css
+    assert "b.disabled" not in mall
+    wrapped = own[own.index("function ownWays"):]
+    assert wrapped.index("label.append(s)") < wrapped.index("offFor(s,")  # the label must be there to take the focus
+
+
+def test_a_clicked_machine_shows_where_it_takes_from_and_gives_to():
+    """Belts, pipes also under the ground, and the machines at their other end; a pole or a machine nothing leads to: nothing."""
+    code = _read("reading.js")
+    flow = code[code.index("function flowOf("):code.index("// Fades in and out;")]
+    ends = code[code.index("function inserterEnds("):code.index("// ---- what the belts carry ----")]
+    script = """
+const DIR_VEC = {0: [0, -1], 4: [1, 0], 8: [0, 1], 12: [-1, 0]}, skin = n => n, isBelt = e => e.role === "belt";
+const R = {cable: [["copper"], ["cable"]], circuit: [["cable"], ["circuit"]], board: [["circuit"], ["board"]], gear: [["iron"], ["gear"]]};
+const takenBy = r => R[r][0], madeBy = (v, r) => R[r][1];
+""" + ends + flow + """
+const box = (id, x, y, recipe, more = {}) => ({id, name: id, role: "primary", x, y, width: 1, height: 1, recipe, ...more});
+const arm = (x, takes) => ({id: "arm" + x, name: "inserter", role: "inserter", x, y: 0, width: 1, height: 1, direction: takes});
+const belt = (id, x) => ({id, name: "transport-belt", role: "belt", x, y: 0, width: 1, height: 1});
+const pipe = (id, x, y, more = {}) => ({id, name: "pipe", role: "pipe", x, y, fluid_name: "water", ...more});
+// cable -> A -> circuit -> B -> board; a gear machine puts its own things on the belt A too
+const E = [box("cable", 0, 0, "cable"), arm(1, 12), belt("A", 2), arm(3, 12),
+  box("circuit", 4, 0, "circuit", {fluids: [{x: 4, y: 1, d: 8, item: "water", out: false}]}), arm(5, 12), belt("B", 6), arm(7, 12), box("board", 8, 0, "board"),
+  {...arm(2, 0), id: "side", y: 1, direction: 8}, box("gear", 2, 2, "gear"),
+  pipe("p1", 4, 1), pipe("u1", 4, 2, {name: "pipe-to-ground", direction: 0}), pipe("u2", 4, 6, {name: "pipe-to-ground", direction: 8}), pipe("p2", 4, 7), pipe("oil", 5, 7, {fluid_name: "oil"}),
+  box("well", 4, 8, null, {fluids: [{x: 4, y: 7, d: 0, item: "water", out: true}]}), {id: "pole", name: "pole", role: "pole", x: 9, y: 9, width: 1, height: 1}, box("alone", 11, 11, "gear")];
+const by = id => E.find(e => e.id === id), entityGrid = new Map(E.map(e => [`${e.x},${e.y}`, e]));
+const pipeMap = new Map(E.filter(e => e.role === "pipe").map(e => [`${e.x},${e.y}`, e]));
+const bpState = {v: {entities: E}, belts: {netOf: e => e.id}, entityGrid, pipeMap, pipePartner: new Map([[by("u1"), by("u2")], [by("u2"), by("u1")]])};
+const f = flowOf(by("circuit"));
+console.log(JSON.stringify({edge: Object.fromEntries(f.edge), rings: Object.fromEntries(f.machines.map(m => [m.e.id, m.ring])), arms: f.arms.map(a => a.id),
+  under: f.pipes[0].parts.filter(p => p[4]).length, parts: f.pipes[0].parts.length, none: [flowOf(by("pole")), flowOf(by("alone"))]}));
+"""
+    got = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    assert got["edge"] == {"A": "d-in", "B": "ok"}
+    assert got["rings"] == {"cable": "d-in", "board": "ok", "well": "d-in", "circuit": "text"}  # not the gears on the same belt
+    assert got["arms"] == ["arm3", "arm5"]
+    assert got["under"] == 1 and got["parts"] == 5  # three joints and the ends at both machines, no oil
+    assert got["none"] == [None, None]
+
+
+def test_disabled_mall_fields_live_inside_labels_so_off_for_explains_them() -> None:
+    """Native disabled inputs suppress pointer/focus events; offFor attaches [data-why-hold] to their enclosing <label>."""
+    page = _read("index.html")
+    for field_id in ("mlSearchSec", "mlTarget"):
+        assert re.search(rf"<label\b[^>]*>[^<]*(?:<[^>]+>[^<]*)*<input\b[^>]*id=\"{field_id}\"", page), field_id
+
+
+
+def test_balancers_are_hidden_and_the_scrap_page_says_it_is_a_demo() -> None:
+    page = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert 'class="mode-card hidden" type="button" data-mode="balancers"' in page
+    assert '"balancers"' not in (STATIC / "start.js").read_text(encoding="utf-8").split("pickMode")[0]
+    assert 'id="dlgScrapDemo"' in page and 'openDlg("dlgScrapDemo")' in (STATIC / "scrap.js").read_text(encoding="utf-8")

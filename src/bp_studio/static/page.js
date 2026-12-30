@@ -2,6 +2,7 @@
 // then what a search is doing: its steps, the Algorithms window and the production diagram.
 let catalog = null, selectedGroup = "All", selectedRecipe = "electronic-circuit", maxCpu = 20;
 let activeSimId = null, currentSim = null, lastSimVersion = -1, activeVariantIdx = 0;
+let moreProducts = [];  // the products besides the first one, on the same line: {recipe, rate per second, unit} (products.js)
 let openedSave = null;  // a saved blueprint on screen, in the shape of a finished search; the real search goes on behind it
 const shownSim = () => openedSave || currentSim;
 let savedBlocks = {...PREFS.save_blocks};  // saved book -> the block that was shown last (0 is block 1)
@@ -26,10 +27,28 @@ function goalOf(rd, v) {
   const whole = !v.repeat && (rd.variants || []).some(x => x.variant_id === v.variant_id);
   return whole ? goal : Math.min(goal, v.items_per_sec);
 }
+// Every product of a line with several: what it was planned for and what was measured; [] with one product
+function goods(rd, v) {
+  const rep = rd.oracle_report && rd.oracle_report.ok && (rd.oracle_report.results || []).find(r => r.variant_id === v.variant_id);
+  return (v.products || []).map(p => {
+    const again = rep && (rep.products || []).find(x => x.recipe === p.recipe);  // measured on request, after the search
+    const real = again?.measured ?? (rep && p.recipe === rd.target_recipe ? rep.real_items_per_sec : null) ?? p.measured ?? null;
+    const rate = real ?? p.simulated ?? null;
+    return {...p, rate, game: real != null, short: rate === null ? "" : !(rate > 0) ? "none" : simPasses(rate, p.planned) ? "" : "slow"};
+  });
+}
 // "none": it makes nothing, "slow": under its goal, "": fine or not measured
 function shortOf(rd, v) {
+  const all = goods(rd, v);
+  if (all.length) return all.every(p => p.short === "none") ? "none" : all.some(p => p.short) ? "slow" : "";
   const m = measured(rd, v);
   return !m ? "" : !(m.rate > 0) ? "none" : simPasses(m.rate, goalOf(rd, v)) ? "" : "slow";
+}
+// The title of the button beside a result: "less than planned" only when something is measured and falls short
+function whyTitle(rd, v) {
+  const short = shortOf(rd, v), all = goods(rd, v);
+  if (!short) return "tip_can_be_less_t";
+  return all.length && !all.every(p => p.short) ? "tip_some_less_t" : "tip_less_than_planned_t";
 }
 // ---- end of what a layout makes ----
 // The measured rate, or what it was planned for when nothing has measured it
@@ -47,7 +66,8 @@ let notedFor = "";
 function sayCopied(sim, v) {
   const short = shortOf(sim, v), lines = [];
   const block = (sim.book || []).find(b => b.variant_id === v.variant_id);
-  if (short) lines.push(fill(t(`copied_${short}${block ? "_block" : ""}`), {n: block && block.number, r: fmtNum(rateOf(sim, v), 2), g: fmtNum(goalOf(sim, v), 2)}));
+  const bad = goods(sim, v).find(p => p.short);
+  if (short) lines.push((bad ? `${itemName(bad.item)}. ` : "") + fill(t(`copied_${short}${block ? "_block" : ""}`), {n: block && block.number, r: fmtNum(bad ? bad.rate : rateOf(sim, v), 2), g: fmtNum(bad ? bad.planned : goalOf(sim, v), 2)}));
   lines.push(t("paste_how"));
   notedFor = `${v.variant_id} ${short}`;
   showNote("copyNote", lines);
@@ -71,12 +91,12 @@ let panX = 24, panY = 24, scale = 1.0, isPanning = false, sx0 = 0, sy0 = 0;
 function el(id) { return document.getElementById(id); }
 const systemCalm = matchMedia("(prefers-reduced-motion: reduce)");
 const calmMotion = {get matches() { const m = el("selMotion").value; return m === "calm" || (m === "system" && systemCalm.matches); }};
-const showMotion = () => document.documentElement.classList.toggle("calm", calmMotion.matches);
+const showMotion = () => { document.documentElement.classList.toggle("calm", calmMotion.matches); if (typeof moveOff === "function") moveOff(); };
 systemCalm.addEventListener("change", showMotion);
 function openDlg(id) {
   const d = el(id), from = document.activeElement && document.activeElement.getBoundingClientRect();
   d.showModal();
-  if (id === "dlgProduct") renderRecipeGrid();
+  if (id === "dlgProduct") { facePicker(); renderRecipeGrid(); }
   for (const part of d.querySelectorAll(".dlg-body")) part.scrollTop = 0;  // every window starts with its heading
   if (from && from.width) {
     // Layout size, not the scaled one that the opening animation shows
@@ -186,17 +206,17 @@ function setStatus(text, bad = false) {
 }
 // Draft, cells, puzzle and test run one after another; small products may finish without a puzzle
 let pollFailures = 0;
-const FOOT_STEPS = ["parts", "join", "block", "whole", "cells", "puzzle", "tighten", "modules", "rows", "test"];
-function showSteps(steps) {
+const FOOT_STEPS = ["parts", "join", "whole", "block", "cells", "puzzle", "tighten", "modules", "rows", "test", "test_sim", "scrap", "scrap_game"];
+function showSteps(steps, box = el("steps")) {
   const list = (steps || ["cells", "puzzle", "tighten", "modules", "test"].map(name => ({name, state: "waiting"}))).filter(x => FOOT_STEPS.includes(x.name) && x.state !== "skipped")
     .filter(x => x.state !== "waiting" || !["parts", "join", "block", "whole", "rows"].includes(x.name));  // these are not for every factory
   // A step that runs counts its seconds, a finished one shows how long it took
   const time = x => x.state === "running" || (x.state === "done" && x.seconds >= 0.1) ? `${fmtNum(x.seconds, x.seconds < 10 ? 1 : 0)} s` : "";
   const key = list.map(x => x.name + x.state + time(x)).join() + currentLang;
-  if (el("steps").dataset.key === key) return;
-  el("steps").dataset.key = key;
-  const had = new Set([...el("steps").children].map(li => li.dataset.name + li.className));
-  el("steps").replaceChildren(...list.map(x => {
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const had = new Set([...box.children].map(li => li.dataset.name + li.className));
+  box.replaceChildren(...list.map(x => {
     const li = document.createElement("li"), mark = document.createElement("i"), name = document.createElement("span"), took = document.createElement("small");
     li.dataset.name = x.name;
     li.className = {running: "now", done: "done"}[x.state] || "";
@@ -285,6 +305,96 @@ function gameClock(name, tell, early = false) {
     }
   })();
   return () => { over = true; };
+}
+// An entry that cannot be taken: said to screen readers, and the frame turns red (app.css)
+function markInvalid(field, bad) { if (bad) field.setAttribute("aria-invalid", "true"); else field.removeAttribute("aria-invalid"); }
+// A control that cannot be used says why, under the pointer or after a tap, and what has to be changed first lights up.
+// `why` is a word of the language files ("" = it can be used), `at` the control that unlocks it.
+// A button, checkbox or radio stays in reach of Tab (aria-disabled) and is kept from doing anything further down. A list
+// or a slider can still be changed by the browser's own picker, so it is really disabled and its label takes the focus
+const offByAria = node => node.matches("button, input[type=checkbox], input[type=radio]");
+const isOff = node => node.disabled || node.getAttribute("aria-disabled") === "true";
+function offFor(node, why, at = "") {
+  const old = WHY.node === node && (node.dataset.why !== (why || undefined) || node.dataset.whyAt !== at);  // its bubble is open
+  const aria = offByAria(node);
+  node.disabled = !aria && !!why;
+  if (aria && why) node.setAttribute("aria-disabled", "true"); else if (node.dataset.off === "aria") node.removeAttribute("aria-disabled");
+  const label = aria ? null : node.closest("label");
+  if (why) node.dataset.off = aria ? "aria" : "native"; else delete node.dataset.off;
+  if (label && why) { label.tabIndex = 0; label.setAttribute("role", "group"); label.dataset.whyHold = ""; label.setAttribute("aria-description", t(why)); }
+  else if (label && "whyHold" in label.dataset) { for (const a of ["tabindex", "role", "aria-description", "data-why-hold"]) label.removeAttribute(a); }
+  if (why) { node.dataset.why = why; node.dataset.whyAt = at; } else { delete node.dataset.why; delete node.dataset.whyAt; }
+  if (why) node.setAttribute("aria-description", t(why)); else node.removeAttribute("aria-description");  // no pointer: a screen reader says it
+  if (!old) return;
+  const touch = WHY.touch;
+  whyHide();
+  if (why) whyShow(node, touch);  // another reason under the same pointer; none when it can be used now
+}
+const WHY = {node: null, timer: 0, touch: false};
+function whyHide() {
+  clearTimeout(WHY.timer);
+  if (!WHY.node) return;
+  WHY.node = null;
+  el("whyNot").classList.remove("on");
+  for (const n of document.querySelectorAll(".why-at")) n.classList.remove("why-at");
+}
+function whyShow(node, touch) {
+  if (WHY.node === node) return;
+  whyHide();
+  const box = el("whyNot");
+  (node.closest("dialog[open]") || document.body).append(box);  // a window lies above everything else on the page
+  box.textContent = t(node.dataset.why);
+  whyPlace(node, box);
+  void box.offsetWidth;
+  box.classList.add("on");
+  WHY.node = node; WHY.touch = !!touch;
+  const at = node.dataset.whyAt && el(node.dataset.whyAt);
+  if (at) (at.closest(".ow-field") || at).classList.add("why-at");
+  if (touch) WHY.timer = setTimeout(whyHide, 5000);
+}
+function whyPlace(node, box) {
+  const r = node.getBoundingClientRect(), line = (node.closest("label") || node).getBoundingClientRect();
+  const wide = Math.min(320, innerWidth - 24);
+  box.style.maxWidth = `${wide}px`;
+  box.style.left = `${Math.max(12, Math.min(line.left, innerWidth - 12 - Math.min(wide, box.offsetWidth)))}px`;
+  const under = r.bottom + 6, room = innerHeight - under;
+  box.style.top = `${room > box.offsetHeight + 12 ? under : Math.max(12, r.top - 6 - box.offsetHeight)}px`;
+}
+const whyOf = target => {
+  if (!(target instanceof Element)) return null;
+  const own = target.closest("[data-why]"), holder = own ? null : target.closest("label, [data-why-hold]");
+  return own || (holder && holder.querySelector("[data-off]"));
+};
+document.addEventListener("pointerover", e => { if (e.pointerType === "touch") return; const n = whyOf(e.target); if (n) whyShow(n); else whyHide(); }, true);
+document.addEventListener("pointerdown", e => { const n = whyOf(e.target); if (n) whyShow(n, e.pointerType === "touch"); else whyHide(); }, true);
+// The keyboard: the reason comes with the focus and goes with it
+document.addEventListener("focusin", e => { const n = whyOf(e.target); if (n && e.target.matches(":focus-visible")) whyShow(n); });
+document.addEventListener("focusout", e => { if (WHY.node && whyOf(e.target) === WHY.node) whyHide(); });
+// Tab may scroll the control into sight: its bubble follows instead of going
+document.addEventListener("scroll", () => {
+  if (WHY.node && whyOf(document.activeElement) === WHY.node) whyPlace(WHY.node, el("whyNot")); else whyHide();
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" || !whyOf(e.target)) whyHide(); }, true);
+// ---- using a control that is off ----
+// Nothing happens: stopped on the window, before any handler of the page hears of it
+const offTarget = e => e.target instanceof Element ? e.target.closest('[data-off="aria"]') : null;
+function offStop(e) {
+  const node = offTarget(e);
+  if (!node || e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.type === "click" || e.type === "keydown") whyShow(node, e.pointerType === "touch");
+}
+for (const type of ["click", "auxclick", "dblclick", "keydown", "input", "change", "dragstart"]) window.addEventListener(type, offStop, true);
+// ---- end of using a control that is off ----
+
+// A line of news under a mode that went wrong is also written where the player looks: beside the field, or on top of
+// the panel. The line itself is then left out of what a screen reader says, so it is not heard twice
+function sayError(line, box, text, bad) {
+  line.textContent = text; line.classList.toggle("bad", bad); line.setAttribute("aria-hidden", String(bad));
+  if (box.textContent === (bad ? text : "")) return;
+  box.textContent = bad ? text : "";
+  if (bad) box.scrollIntoView({block: "nearest", behavior: document.documentElement.classList.contains("calm") ? "auto" : "smooth"});
 }
 function fmtNum(v, digits = 0, least = digits) { return v.toLocaleString(numLocale(), {minimumFractionDigits: least, maximumFractionDigits: digits, useGrouping: "always"}); }
 const ALGO_ICONS = {
@@ -420,12 +530,12 @@ function renderGraph(v) {
     const group = svgEl("g", {transform: `translate(${x} ${y})`, class: `g-node ${n.kind}`, tabindex: 0});
     group.append(svgEl("rect", {width: nw, height: nh, rx: 7}), svgEl("image", {href: API + `/api/icon/${encodeURIComponent(n.item)}`, x: 9, y: 13, width: 36, height: 36}));
     // the product says what was measured, the other boxes are the plan
-    const own = v.made && n.kind === "stage" && n.item === v.made.item;
-    const name = itemName(n.item), line2 = `${perSec(own ? v.made.rate : n.rate)}`;
+    const made = v.made && n.kind === "stage" ? [v.made, ...(v.made.more || [])].find(m => m.item === n.item) : null, own = !!made;
+    const name = itemName(n.item), line2 = `${perSec(own ? made.rate : n.rate)}`;
     const line3 = n.kind === "stage" ? `${fmtNum(n.machines)}× ${entName(n.machine)}` : t(n.kind === "input" ? "g_input" : "g_waste");
     [[name, 18, "g-name"], [line2, 35, "g-rate"], [line3, 51, "g-more"]].forEach(([str, ty, cls]) => {
       const tx = svgEl("text", {x: 53, y: ty, class: cls});
-      if (own && cls === "g-rate" && v.made.short) tx.style.fill = v.made.short === "none" ? "var(--danger)" : "var(--warn)";
+      if (own && cls === "g-rate" && made.short) tx.style.fill = made.short === "none" ? "var(--danger)" : "var(--warn)";
       tx.textContent = str.length > 20 ? `${str.slice(0, 19)}…` : str; group.append(tx);
     });
     const title = svgEl("title", {}); title.textContent = name; group.append(title);
@@ -465,4 +575,5 @@ function setTargetBadge(recipeName, displayName) {
   b.appendChild(makeIcon(recipeName, "ico-sm"));
   b.appendChild(document.createTextNode(displayName));
   setRate(rateNow);  // belts are no unit for a fluid
+  noteOwnTab(recipeName);
 }

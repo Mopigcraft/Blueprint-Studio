@@ -9,15 +9,7 @@ el("rngRate").oninput = e => setRate(sliderToRate(e.target.value), "slider");
 el("numRate").oninput = () => { el("rateNote").classList.remove("on"); readRate(); };
 el("numRate").onfocus = e => e.target.select();
 el("numRate").onblur = takeRate;
-el("numRate").onkeydown = e => {
-  if (e.key === "Enter") { takeRate(); e.target.select(); }
-  else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-    e.preventDefault();
-    const by = (BELT_RATES[unitNow()] ? .1 : unitNow() === "min" ? 10 : 1) * (e.shiftKey ? 5 : 1) * (e.key === "ArrowUp" ? 1 : -1);
-    const next = rateNow / unitSize(unitNow()) + by;
-    if (next > 0) setRate(next * unitSize(unitNow()));
-  }
-};
+el("numRate").onkeydown = e => rateKeys(e, unitNow(), rateNow, setRate, () => { takeRate(); e.target.select(); });
 el("unitMenu").onclick = ev => {
   const b = ev.target.closest("[data-unit]");
   if (!b) return;
@@ -36,20 +28,28 @@ window.addEventListener("resize", () => { if (currentSim && el("dlgChart").open)
 // The drawing area has no fixed size, so the picture follows it
 new ResizeObserver(() => { if (bpState) fitViewport(worldW, worldH); else scheduleCanvasDraw(); }).observe(el("bpCanvas"));
 el("btnStart").onclick = () => { dropUndo(); startSimulation(); };
+el("btnOn").onclick = () => { dropUndo(); startSimulation(true); };
 el("btnStop").onclick = async () => {
   if (!activeSimId) return;
   el("btnStop").disabled = true;
   el("btnStop").textContent = t("btn_stopping");
+  stopAsked = activeSimId;
+  setStatus(t("st_stopping"));
+  el("statusTxt").classList.remove("warn");
   await fetch(`/api/sim/${activeSimId}/stop`, {method: "POST"});
 };
 // The look of the drawing is the reader's choice and is remembered
-const LOOK = ["ovPower", "ovBeacon", "lkArrows", "lkInserters", "lkFluids", "lkAmounts", "lkModules", "lkRequesters", "lkStyle", "lkSize"];
+const LOOK = ["ovPower", "ovBeacon", "lkArrows", "lkInserters", "lkFluids", "lkAmounts", "lkModules", "lkRequesters", "lkItems", "lkMove", "lkDots", "lkSimple", "lkStyle", "lkSize"];
 const savedLook = PREFS.look || {};
 for (const id of LOOK) {
   const n = el(id), key = n.type === "checkbox" ? "checked" : "value";
   if (id in savedLook) n[key] = savedLook[id];
   n.oninput = scheduleCanvasDraw;
 }
+// Things move on the belts only where they are drawn and motion is wanted
+function moveOff() { offFor(el("lkMove"), calmMotion.matches ? "why_move_calm" : el("lkItems").checked ? "" : "why_move_items"); scheduleCanvasDraw(); }
+el("lkItems").addEventListener("change", moveOff);
+moveOff();
 el("btnFit").onclick = () => { if (bpState) fitViewport(worldW, worldH, true); };
 const shownString = async () => activeLayout().blueprint_string || loadBlueprintString(currentSim, activeVariantIdx);
 // ---- where the test copy is made ----
@@ -91,7 +91,10 @@ el("copyMenu").onclick = ev => {
 document.addEventListener("keydown", ev => {
   if (ev.key !== "Escape") return;
   const look = document.querySelector(".layers");
-  if (el("unitMenu").classList.contains("open")) { showUnitMenu(false); el("btnUnit").focus(); }
+  if (el("legend").classList.contains("open")) { showLegend(false); el("btnLegend").focus(); return; }
+  const own = document.querySelector("#moreList .menu.open");  // the unit list of an added product
+  if (own) { MENUS.get(own)(false); own.parentElement.querySelector(".unit").focus(); }
+  else if (el("unitMenu").classList.contains("open")) { showUnitMenu(false); el("btnUnit").focus(); }
   else if (el("copyMenu").classList.contains("open")) { showCopyMenu(false); el("btnCopyMore").focus(); }
   else if (look.open) { look.open = false; look.querySelector("summary").focus(); }
   else if (el("dlgChart").open && !document.querySelector("dialog:modal")) el("dlgChart").close();
@@ -103,8 +106,8 @@ async function saveCard(btn) {
   for (let i = 0; i < 40 && [...iconCache.values()].includes("loading"); i++) await new Promise(ok => setTimeout(ok, 100));
   const { cols, rows } = bpState, px = Math.max(8, Math.min(40, 4200 / Math.max(cols, rows)));
   // Writing keeps its share of the picture, however big the factory is
-  const k = Math.max(1, Math.max(cols, rows) * px / 1100), foot = 108;
-  const W = Math.max(760, cols * px / k + 280), H = rows * px / k + 48 + foot, left = (W - cols * px / k) / 2;
+  const k = Math.max(1, Math.max(cols, rows) * px / 1100), foot = 108, all = goods(sim, v);
+  const W = Math.max(760, cols * px / k + 280), H = rows * px / k + 48 + foot + 26 * all.length, left = (W - cols * px / k) / 2;
   const c = document.createElement("canvas"), ctx = c.getContext("2d");
   c.width = Math.round(W * k); c.height = Math.round(H * k);
   ctx.scale(k, k);
@@ -112,22 +115,29 @@ async function saveCard(btn) {
   ctx.save(); ctx.translate(left, 24); ctx.scale(px / k / BP_CELL, px / k / BP_CELL); ctx.imageSmoothingQuality = "high";
   drawWorld(ctx, px / BP_CELL, 0, cols, 0, rows);
   ctx.restore();
-  drawPorts(ctx, left, 24, px / k, W, H - foot, true);
-  const y = H - foot, real = (sim.oracle_report && (sim.oracle_report.results || []).find(r => r.variant_id === v.variant_id) || v).real_items_per_sec;
-  ctx.fillStyle = skin("panel"); ctx.fillRect(0, y, W, foot); ctx.fillStyle = skin("line"); ctx.fillRect(0, y, W, 1);
+  drawPorts(ctx, left, 24, px / k, W, H - foot - 26 * all.length, true);
+  const y = H - foot - 26 * all.length, real = (sim.oracle_report && (sim.oracle_report.results || []).find(r => r.variant_id === v.variant_id) || v).real_items_per_sec;
+  ctx.fillStyle = skin("panel"); ctx.fillRect(0, y, W, foot + 26 * all.length); ctx.fillStyle = skin("line"); ctx.fillRect(0, y, W, 1);
   const icon = getCachedIcon(sim.target_recipe);
   if (icon) ctx.drawImage(icon, 24, y + 26, 56, 56);
   ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
   ctx.fillStyle = skin("text"); ctx.font = '600 24px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(`${rec ? recName(rec) : sim.target_recipe}, ${perSec(sim.target_items_per_sec)}`, 98, y + 46);
+  ctx.fillText(all.length ? fill(t("line_products"), {n: all.length}) : `${rec ? recName(rec) : sim.target_recipe}, ${perSec(sim.target_items_per_sec)}`, 98, y + 46);
   ctx.font = '17px "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = skin("muted");
-  const facts = `${fieldsOf(v.area)}, ${v.tile_width}×${v.tile_height}, `;
+  const facts = `${fieldsOf(v.area)}, ${v.tile_width}×${v.tile_height}${all.length ? "" : ", "}`;
   ctx.fillText(facts, 98, y + 76);
   const x = 98 + ctx.measureText(facts).width;
   const worked = real == null ? v.simulated_items_per_sec : null;
   const short = shortOf(sim, v);
   ctx.fillStyle = short ? skin("warn") : real != null ? skin("ok") : worked != null ? skin("info") : skin("muted");
-  ctx.fillText(short === "none" ? t("seal_none") : short ? `${t(real != null ? "seal_slow" : "seal_sim_slow")} ${perSec(real ?? worked)}` : real != null ? `${t("proven")} ${perSec(real)}` : worked != null ? `${t("seal_sim")} ${perSec(worked)}` : t(bySim() ? "not_checked" : "unmeasured"), x, y + 76);
+  if (!all.length) ctx.fillText(short === "none" ? t("seal_none") : short ? `${t(real != null ? "seal_slow" : "seal_sim_slow")} ${perSec(real ?? worked)}` : real != null ? `${t("proven")} ${perSec(real)}` : worked != null ? `${t("seal_sim")} ${perSec(worked)}` : t(bySim() ? "not_checked" : "unmeasured"), x, y + 76);
+  all.forEach((p, i) => {  // one line a product, under the size of the whole
+    const row = y + 104 + 26 * i, words = `${nameOfRecipe(p.recipe)}: ${t("result_goal")} ${perSec(p.planned)}, `;
+    ctx.fillStyle = skin("text"); ctx.fillText(words, 98, row);
+    ctx.fillStyle = p.short ? skin("warn") : p.game ? skin("ok") : p.rate !== null ? skin("info") : skin("muted");
+    ctx.fillText(p.short === "none" ? t("seal_none") : p.rate === null ? t(bySim() ? "not_checked" : "unmeasured")
+      : `${t(p.game ? p.short ? "seal_slow" : "proven" : p.short ? "seal_sim_slow" : "seal_sim")} ${perSec(p.rate)}`, 98 + ctx.measureText(words).width, row);
+  });
   ctx.textAlign = "right"; ctx.fillStyle = skin("muted"); ctx.font = '14px "Segoe UI", system-ui, sans-serif';
   ctx.fillText(`Blueprint Studio ${catalog.version}`, W - 24, y + 46);
   const blob = await new Promise(ok => c.toBlob(ok, "image/png")), a = document.createElement("a");
@@ -194,18 +204,25 @@ async function loadSaves() {
     el("saveList").textContent = `${t("sv_fail")}: ${err.message}`;
   }
 }
+// The name the server gives by itself ("iron-plate 8/s") is shown with the product's name in the page's language. The
+// file keeps it as it is, and a name of the player's own is left alone
+function saveName(s) {
+  if (s.name !== `${s.recipe} ${Number(Number(s.goal).toPrecision(6))}/s`) return s.name;
+  const one = (recipe, rate) => `${recName(catalog && catalog.recipes.find(r => r.name === recipe)) || recipe} ${fmtNum(Number(rate), 3, 0)}/s`;
+  return s.products?.length ? s.products.map(p => one(p.recipe, p.planned)).join(" + ") : one(s.recipe, s.goal);
+}
 function renderSaves() {
   const q = el("txtSaveSearch").value.trim().toLowerCase(), trash = el("chkSaveTrash").checked;
   const order = {
     new: (a, b) => String(b.created).localeCompare(String(a.created)), area: (a, b) => (a.area || 0) - (b.area || 0),
-    rate: (a, b) => (b.real || b.goal || 0) - (a.real || a.goal || 0), name: (a, b) => a.name.localeCompare(b.name),
+    rate: (a, b) => (b.real || b.goal || 0) - (a.real || a.goal || 0), name: (a, b) => saveName(a).localeCompare(saveName(b)),
   }[el("selSaveSort").value];
   const open = new Set([...el("saveList").querySelectorAll("details[open]")].map(d => d.dataset.id));
   const titleOf = s => recName(catalog && catalog.recipes.find(r => r.name === s.recipe)) || s.recipe;
   // Every word has to be somewhere: in the name, product, note or any tag
   const words = q.split(/\s+/).filter(Boolean), star = el("chkSaveStar").checked;
   const found = savedList.filter(s => {
-    const text = [s.name, s.recipe, titleOf(s), s.note, ...tagsOf(s).map(([g, v]) => tagText(g, v))].join(" ").toLowerCase();
+    const text = [saveName(s), s.name, s.recipe, titleOf(s), ...(s.products || []).flatMap(p => [p.recipe, nameOfRecipe(p.recipe)]), s.note, ...tagsOf(s).map(([g, v]) => tagText(g, v))].join(" ").toLowerCase();
     return (!star || s.star) && words.every(w => text.includes(w));
   });
   renderSaveFilters(found);
@@ -225,20 +242,22 @@ function saveRow(s, trash, open, title) {
     try { Object.assign(s, await savesCall(`/${encodeURIComponent(s.id)}`, "PATCH", what)); savedAgain("nosave_change"); }
     catch (err) { notSaved("nosave_change"); throw err; }
   };
-  const name = make("input", "save-name"); name.type = "text"; name.maxLength = 120; name.value = s.name; name.setAttribute("aria-label", t("sv_label")); name.disabled = trash;
-  name.onchange = () => { if (name.value.trim()) change({name: name.value.trim()}).catch(() => {}); else name.value = s.name; };  // not kept: what was typed stays
+  const name = make("input", "save-name"); name.type = "text"; name.maxLength = 120; name.value = saveName(s); name.setAttribute("aria-label", t("sv_label")); name.disabled = trash;
+  name.onchange = () => { if (name.value.trim()) change({name: name.value.trim()}).catch(() => {}); else name.value = saveName(s); };  // not kept: what was typed stays
   name.onkeydown = ev => { if (ev.key === "Enter") name.blur(); };
   const worked = s.real == null ? s.simulated : null;
-  const got = s.real ?? worked, short = s.book || got == null || !s.goal ? "" : !(got > 0) ? "none" : simPasses(got, s.goal) ? "" : "slow";
+  const all = goods({target_recipe: s.recipe}, s);
+  const got = s.real ?? worked, short = all.length ? "" : s.book || got == null || !s.goal ? "" : !(got > 0) ? "none" : simPasses(got, s.goal) ? "" : "slow";
   const facts = make("div", "facts"), real = make("span", short ? "slow" : s.real != null ? "proven" : worked != null ? "simulated" : "",
     short === "none" ? t("seal_none") : short ? `${t(s.real != null ? "seal_slow" : "seal_sim_slow")} ${perSec(got)}` : s.real != null ? `${t("proven")} ${perSec(s.real)}` : worked != null ? `${t("seal_sim")} ${perSec(worked)}` : t("unmeasured"));
-  facts.append(`${title}, ${fieldsOf(s.area || 0)} (${s.width}×${s.height}), `, real, `, ${String(s.created).slice(0, 16).replace("T", " ")}, ${t("sv_version")} ${s.version}`);
+  if (all.length) facts.append(`${fieldsOf(s.area || 0)} (${s.width}×${s.height}), ${String(s.created).slice(0, 16).replace("T", " ")}, ${t("sv_version")} ${s.version}`, ...all.map(p => goodLine(p, true)));
+  else facts.append(`${title}, ${fieldsOf(s.area || 0)} (${s.width}×${s.height}), `, real, `, ${String(s.created).slice(0, 16).replace("T", " ")}, ${t("sv_version")} ${s.version}`);
   const acts = make("div", "acts");
   if (trash) acts.append(button(t("sv_restore"), async () => { await savesCall(`/${encodeURIComponent(s.id)}/restore`, "POST"); await loadSaves(); }));
   else {
     const star = button(s.star ? "★" : "☆", async b => { await change({star: !s.star}); renderSaves(); }, "btn star");
     star.setAttribute("aria-pressed", !!s.star); star.title = t("sv_star"); star.setAttribute("aria-label", t("sv_star"));
-    acts.append(star, button(t("sv_open"), () => openSave(s), "btn primary"));
+    acts.append(star, button(t("sv_open"), () => openSave(s), "btn soft"));
   }
   const marks = make("div", "marks");
   for (const [g, v] of tagsOf(s)) if (g !== "version" && g !== "supply") {
@@ -285,6 +304,8 @@ function closeSave() {
 async function applySettings(req) {
   const c = req.config, rec = catalog.recipes.find(r => r.name === c.target_recipe), has = (id, v) => [...el(id).options].some(o => o.value === v);
   selectedRecipe = c.target_recipe;
+  moreProducts = cleanMore(moreTaken(c.more_products), selectedRecipe, catalog.recipes, [RATE_LEAST, RATE_MOST]);  // none in older saves
+  renderProducts();
   setTargetBadge(c.target_recipe, rec ? recName(rec) : c.target_recipe);
   const rate = c.target_items_per_sec;
   useGear([c.module_preset, c.machines.electronics, c.machines.metallurgy, c.machines.chemistry, c.machines.assembling, c.belt_tier, c.inserter_tier, c.pole_type, c.quality, c.machines.furnace]);
@@ -295,6 +316,7 @@ async function applySettings(req) {
   if (has("selModules", req.modules)) el("selModules").value = req.modules;
   const ores = c.supply.planet_preset === "nauvis_raw_ores";  // an older choice: the same as the main bus with ores as the source
   el("selPlanetPreset").value = ores ? "nauvis_main_bus" : c.supply.planet_preset;
+  allIntermediatesCache = [];
   await refreshSupplyPreview(true);
   for (const [id, key] of [["selIron", "iron_source"], ["selCopper", "copper_source"], ["selWater", "water_source"], ["selOil", "oil_source"], ["selPlastic", "plastic_source"]]) {
     const from = ores && c.supply[key] === "auto" && has(id, "ores") ? "ores" : c.supply[key];

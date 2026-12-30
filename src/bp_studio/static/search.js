@@ -204,8 +204,11 @@ async function resetWarmStart() {
   el("warmBadge").classList.add("hidden");
 }
 
-async function startSimulation() {
+let stopAsked = null;  // the search whose Stop was pressed: it takes a few seconds, and is not "searching" meanwhile
+async function startSimulation(all = false) {
+  el("btnOn").classList.add("hidden");
   const cfg = buildStudioConfig();
+  searchedMore = JSON.stringify(cfg.more_products || []);
   const autoOracle = el("chkAutoOracle").checked;
 
   el("btnStart").classList.add("hidden");
@@ -239,6 +242,7 @@ async function startSimulation() {
       save_result: el("chkAutoSave").checked,
       book: el("chkBook").checked,
       allow_long_shapes: el("chkLong").checked,
+      search_all: all,
       // A case from the ranking runs with its own seed and without the memory of earlier searches, as the ranking does
       ...(window.rankingSeed != null ? {seed: window.rankingSeed, warm_start: false} : {}),
     }),
@@ -303,10 +307,12 @@ async function pollSimulation() {
     renderSpark(data);
     const nowStep = (data.steps || []).find(x => x.state === "running");
     const parts = /^Parts (\d+\/\d+)/.exec(data.engine_used || "");
-    if (isRun && nowStep && parts) setStatus(`${t("st_parts")} ${parts[1]}`);
-    else if (isRun && nowStep) setStatus(t({parts: "st_parts", join: "st_join", rows: "st_long_rows", plan: "stage_1", block: "one_block", cells: "stage_1", puzzle: "stage_2", tighten: "st_tighten", modules: "st_modules", test: "stage_3"}[nowStep.name]));
+    const stopping = isRun && stopAsked === activeSimId;
+    if (stopping) setStatus(t("st_stopping"));
+    else if (isRun && nowStep && parts) setStatus(`${t("st_parts")} ${parts[1]}`);
+    else if (isRun && nowStep) setStatus(t({parts: "st_parts", join: "st_join", rows: "st_long_rows", plan: "stage_1", block: "one_block", cells: "stage_1", whole: "st_whole", puzzle: "stage_2", tighten: "st_tighten", modules: "st_modules", test: "stage_3"}[nowStep.name]));
     el("etaLbl").textContent = `${fmtNum(data.elapsed_sec)} s`;
-    if (isRun) showLive(data, nowStep); else el("statusTxt").classList.remove("warn");
+    if (isRun && !stopping) showLive(data, nowStep); else el("statusTxt").classList.remove("warn");
 
     if (el("dlgChart").open) drawGeekChart(data);
     // Always follow #1 (highest efficiency) live on the center blueprint canvas while running!
@@ -336,11 +342,14 @@ async function pollSimulation() {
       showNoResult(data);
       return;
     }
-    const short = top ? shortOf(data, top) : "";
-    const result = top ? ` ${t("sim_done_best")} ${fieldsOf(top.area)}, ${short === "none" ? t("seal_none") : `${perSec(rateOf(data, top))}${short ? ` (${fill(t("best_slow"), {g: fmtNum(goalOf(data, top), 2)})})` : ""}`}.` : "";
+    const short = top ? shortOf(data, top) : "", all = top ? goods(data, top) : [];
+    const rates = all.length ? all.map(p => `${itemName(p.item)} ${perSec(p.rate ?? p.planned)}${p.short === "slow" ? ` (${fill(t("best_slow"), {g: fmtNum(p.planned, 2)})})` : ""}`).join(", ")
+      : top && `${perSec(rateOf(data, top))}${short ? ` (${fill(t("best_slow"), {g: fmtNum(goalOf(data, top), 2)})})` : ""}`;
+    const result = top ? ` ${t("sim_done_best")} ${fieldsOf(top.area)}, ${short === "none" ? t("seal_none") : rates}.` : "";
     const blocks = data.book ? ` ${fill(t(heatedBook(data) ? "aq_done" : "bk_done"), {n: data.book.length})}` : "";
     if (data.status === "stopped") tabTitle(); else searchOver(`${t("title_ready")}${blocks ? `:${blocks}` : top ? `: ${fieldsOf(top.area)}` : ""}`);
-    setStatus(`${t(data.status === "stopped" ? "sim_done_stop" : "sim_done_conv")} ${fmtNum(data.elapsed_sec)} s.${blocks || result}`);
+    setStatus(`${t(data.status === "stopped" ? "sim_done_stop" : "sim_done_conv")} ${fmtNum(data.elapsed_sec)} s.${blocks || result}${data.stop_reason === "beaten" ? ` ${t("sim_done_beaten")}` : ""}`);
+    if (data.stop_reason === "beaten") { el("btnOn").classList.remove("hidden"); move(el("btnOn"), [{opacity: 0, transform: "translateX(12px)"}, {opacity: 1, transform: "none"}], 260); }
   } catch (err) {
     console.error(err);
     if (!activeSimId) { setStatus(String(err), true); return; }

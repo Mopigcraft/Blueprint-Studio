@@ -47,6 +47,7 @@ from bp_studio.mall import (
     PRESETS,
     SOUTH,
     WEST,
+    kept,
     MallRequest,
     Placed,
     Unit,
@@ -768,6 +769,17 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
 
     chest_extra = lambda u: {"bar": u.product.slots if u.product else 1}  # noqa: E731
 
+    def keeping(u: Unit, dx: int, dy: int) -> dict[str, Any]:
+        """The inserter that takes a tier from the chest (dx, dy) tiles away: only what is over half of it."""
+        p = by_key.get(u.west) if u.west is not None else None
+        if p is None or kept(p) <= 0:
+            return {}
+        item = RECIPES[p.recipe].results[0][0]
+        return {"wire_to": (dx, dy), "control_behavior": {"circuit_enabled": True, "circuit_condition": {
+            "first_signal": {"name": item}, "constant": kept(p), "comparator": ">"}}}
+
+    by_key = {v.key: v for col in cols for v in col.rows if v is not None}
+
     def requester(u: Unit) -> dict[str, Any]:
         return {"request_filters": {"sections": [{"index": 1, "filters": _requests(u.recipe, u.asks)}]}}
 
@@ -837,7 +849,7 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
                 for prov_row, y_ins, d in ((0, above, NORTH), (2, below, SOUTH)):
                     p = col.rows[prov_row]
                     if p is not None and p.east == u.key:
-                        put(ins, x0 + 1, y_ins, d)
+                        put(ins, x0 + 1, y_ins, d, keeping(u, 0, -1 if d == NORTH else 1))
                         used[y_ins].add(x0 + 1)
             # From the branches: west gap (branch up near, branch down far), east gap (down near, up far)
             for j, xi, near_k, d in ((c, xl, 1, WEST), (c + 1, xr, 0, EAST)):
@@ -885,7 +897,7 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
             if r == 1 and col.long_from_west is u and c > 0:
                 if (xl, y0 + 1) in blk.occ:
                     raise NoLayout("something stands where the chain takes from the chest west of it")
-                put(long_ins if gx[c] is not None and wd[c] == 4 else ins, xl, y0 + 1, WEST)
+                put(long_ins if gx[c] is not None and wd[c] == 4 else ins, xl, y0 + 1, WEST, keeping(u, east_slot(c - 1) - xl, 0))
             blk.machines.append({"key": u.key, "takes": takes, "puts": [head_lane[0], x0 + 1] if head_lane else None, "recipe": u.recipe, "x": x0, "y": y0, "col": c, "row": r, "head": u.kind == "head",
                                  "helper": u.kind == "helper", "item": u.item, "capacity": u.capacity if u.kind == "product" else 0,
                                  "chest": list(chest_at) if chest_at and u.kind == "product" else None,

@@ -20,16 +20,18 @@ from dataclasses import replace
 
 from bp_studio.balance import flows
 from bp_studio.beacons import stage_output, machine_config, reaches, share
-from bp_studio.catalog import BELTS
+from bp_studio.catalog import BELTS, get_recipe, stack_in
 from bp_studio.models import BeaconStrategy, Direction21, PlacedEntity, StudioConfig
 from bp_studio.patterns import _fewer, _No, _Plan, _power
-from bp_studio.pieces import Piece, Port
+from bp_studio.pieces import Piece, Port, tiles_of
 from bp_studio.planner import StagePlan, choose_inserter
+from bp_studio.scoring import OBJECTIVE_WEIGHTS
 from bp_studio.strips import MAX_WIDTH, cropped
 
 NORTH, EAST, SOUTH, WEST = (Direction21(d) for d in (0, 4, 8, 12))
 T, ARM_T, TOP, ARM_U, U = 3, 4, 5, 8, 9  # rows; beacons above (0..2) and below (10..12)
 MOST = 40  # machines in one row
+BELT_TILES = OBJECTIVE_WEIGHTS["optimize_space"]["extra_belt_tiles"]
 
 
 def sandwich_pieces(stages: list[StagePlan], cfg: StudioConfig, joined: bool = False) -> list[Piece]:
@@ -192,7 +194,7 @@ def _build(kind: str, stages: list[StagePlan], cfg: StudioConfig, n_h: int, n_c:
             if i in t_items:
                 need_t[i] = need_t.get(i, 0.0) + r
     alone = len(t_items) == 1 and kind != "head"
-    if any(r > (belt.items_per_sec if alone else lane_cap) * 0.98 for r in need_t.values()):
+    if any(r > (belt.items_per_sec if alone else lane_cap) * (stack_in(cfg, i) if i in outside else 1) * 0.98 for i, r in need_t.items()):
         raise _No
     if kind == "head" and first is not None and h_plan is not None and n_h * h_plan.item_out_per_sec_each > lane_cap * 0.98:
         raise _No  # the helpers' product has one lane of T
@@ -284,11 +286,35 @@ def _build(kind: str, stages: list[StagePlan], cfg: StudioConfig, n_h: int, n_c:
         for x in range(0, end + 1):
             plan.entities.append(PlacedEntity(name=belt.belt_name, x=x, y=U, direction=EAST, role="in_belt"))
         plan.inputs.append(Port(u_raw[0], "item", (0, U), EAST.value, False))
-    for x in range(begin, width):
-        plan.entities.append(PlacedEntity(name=belt.belt_name, x=x, y=U, direction=EAST, role="out_belt"))
+    out = {(x, U): EAST for x in range(begin, width)}
+    if last.required_per_sec > belt.items_per_sec / 2 * OUT_LANE * thick_out(last.item_name, cfg):
+        out |= _other_lane(drops_u, {t for e in plan.entities for t in tiles_of(e)}, begin)
+    for (x, y), way in out.items():
+        plan.entities.append(PlacedEntity(name=belt.belt_name, x=x, y=y, direction=way, role="out_belt"))
     plan.outputs.append(Port(last.item_name, "item", (width - 1, U), EAST.value, False))
     _power(plan, cfg)
     return cropped(plan.entities, plan.inputs, plan.outputs)
+
+
+def thick_out(item: str, cfg: StudioConfig) -> int:
+    """How many pieces of the product lie on each other: more than one only on the way to another part of the factory."""
+    return stack_in(cfg, item) if item in cfg.stacked else 1
+
+
+def _other_lane(drops: list[int], taken: set[tuple[int, int]], begin: int) -> dict[tuple[int, int], Direction21]:
+    """Every arm drops on the far lane of the bottom belt. Half way along, the belt steps up between the arms and comes back
+    from the north onto its own next part: what it brought goes to the near lane, and the arms behind have the far one."""
+    best: tuple[int, int] | None = None
+    for a in range(begin + 1, max(drops)):
+        if any((x, ARM_U) in taken for x in (a, a + 1, a + 2)):
+            continue
+        worst = max(sum(x < a for x in drops), sum(x > a for x in drops))
+        if best is None or worst < best[0]:
+            best = worst, a
+    if best is None or best[0] > len(drops) * 0.62:
+        raise _No
+    a = best[1]
+    return {(a, U): NORTH, (a, ARM_U): EAST, (a + 1, ARM_U): EAST, (a + 2, ARM_U): SOUTH}  # (a + 1, U) stays: with a belt behind it the next one is joined from the side
 
 
 STACK = range(2, 7)  # rows one above another
@@ -302,11 +328,11 @@ def stacked_pieces(cfg: StudioConfig) -> list[Piece]:
     """
     from bp_studio.planner import solve_production_dag
 
-    out: list[Piece] = []
+    out: list[tuple[Piece, int]] = []
     lane = BELTS[cfg.belt_tier].items_per_sec / 2
     for n in STACK:
-        if cfg.target_items_per_sec / n > lane * OUT_LANE:
-            continue  # every arm drops the product on the far lane of the bottom belt
+        if cfg.target_items_per_sec / n > 2 * lane * OUT_LANE * thick_out(get_recipe(cfg.target_recipe).results[0][0], cfg):
+            continue
         sub = cfg.model_copy(update={"target_items_per_sec": cfg.target_items_per_sec / n})
         try:
             pieces = sandwich_pieces(solve_production_dag(sub).stages, sub)
@@ -314,8 +340,10 @@ def stacked_pieces(cfg: StudioConfig) -> list[Piece]:
             continue
         if not pieces:
             continue
-        out.append(stack(pieces[0], n, U + 1, shared_beacons=True))
-    return sorted(out, key=lambda p: p.width * p.height)
+        out.append((pieces[0], n))
+    # Longer rows and fewer of them bring fewer belts: that counts as in the score
+    whole = [(stack(p, n, U + 1, shared_beacons=True), n) for p, n in out]
+    return [p for p, _ in sorted(whole, key=lambda w: w[0].width * w[0].height + BELT_TILES * w[1])]
 
 
 def stack(one: Piece, n: int, step: int, shared_beacons: bool = False) -> Piece:

@@ -1,7 +1,7 @@
 // Own blueprint: paste a blueprint string, see what it makes and what holds it back, then the same on less ground or with
 // faster belts where they help. The drawing is the canvas of the production line, lent as in the mall (MALL_STAGE).
 
-const OWN = {job: null, have: -1, before: null, after: null, show: "before", busy: false, last: null,
+const OWN = {job: null, have: -1, draft: null, before: null, after: null, show: "before", busy: false, last: null,
   asked: [], answers: {}, ways: {}, look: null,
   gear: {goal: "smaller", seconds: "60", top_belt: "turbo-transport-belt", top_arm: "", top_machine: "", modules: "0", beacons: "", swap: ""}};
 // What may be better in "more output": the control on the page and the setting it holds
@@ -17,7 +17,8 @@ const owRate = x => x == null ? "–" : `${fmtNum(x, x >= 10 ? 1 : x >= 1 ? 2 : 
 function ownStage(view, fit) {
   const stage = document.querySelector("main.stage");
   if (!MALL_STAGE.home) MALL_STAGE.home = {parent: stage.parentElement, next: stage.nextElementSibling};
-  if (!view) return;
+  // the search goes on in the background: its pictures wait for the player's return (ownOpen)
+  if (!view || el("ownView").classList.contains("hidden")) return;
   if (!MALL_STAGE.on) {
     MALL_STAGE.saved = {bpState, panX, panY, scale, worldW, worldH};
     MALL_STAGE.on = true;
@@ -30,7 +31,8 @@ function ownStage(view, fit) {
 function ownOpen() {
   ownFace();
   const side = OWN[OWN.show] || OWN.before;
-  if (side && side.view) ownStage(side.view, true);
+  const view = side ? side.view : OWN.draft;
+  if (view) ownStage(view, true);
 }
 
 function ownFace() {
@@ -50,11 +52,11 @@ function ownFace() {
   el("owTime").value = OWN.gear.seconds;
   for (const [id, key] of Object.entries(OW_MORE)) {
     const box = el(id);
-    if (box.type === "checkbox") { box.checked = !!OWN.gear[key]; box.disabled = OWN.gear.modules === "0"; } else box.value = OWN.gear[key];
+    if (box.type === "checkbox") { box.checked = !!OWN.gear[key]; offFor(box, OWN.gear.modules === "0" ? "why_mods" : "", "owMods"); } else box.value = OWN.gear[key];
   }
   const text = el("owText").value.trim();
-  el("owRead").disabled = OWN.busy || !text || OWN.asked.some(a => !OWN.answers[a.id]);
-  el("owGo").disabled = OWN.busy || !OWN.before || !(OWN.before.rate > 0);
+  offFor(el("owRead"), OWN.busy ? "why_busy" : !text ? "why_paste" : OWN.asked.some(a => !OWN.answers[a.id]) ? "why_answer" : "", OWN.busy ? "owStop" : text ? "" : "owText");
+  offFor(el("owGo"), OWN.busy ? "why_busy" : !OWN.before ? "why_no_count" : !(OWN.before.rate > 0) ? "why_no_rate" : "", OWN.busy ? "owStop" : "");
   el("owStop").classList.toggle("hidden", !OWN.busy);
 }
 
@@ -74,7 +76,8 @@ function owLimit(limit) {
 function ownRender() {
   const b = OWN.before, a = OWN.after && !OWN.after.none ? OWN.after : null;
   el("owResult").classList.toggle("hidden", !b);
-  el("owEmpty").classList.toggle("hidden", !!b);
+  el("owEmpty").classList.toggle("hidden", !!b || !!OWN.draft);
+  el("owEmpty").textContent = OWN.busy ? "" : t("ow_empty");  // while it works, the card with the cogs says so
   if (!b) return;
   el("owWhat").replaceChildren(makeIcon(b.product), owName(b.product));
   const now = OWN.show === "after" && a ? a : b;
@@ -156,7 +159,9 @@ function ownWays(all) {
     const picks = [0, 1].map(lane => {
       const s = document.createElement("select");
       s.append(new Option(t("ow_ways_none"), ""), ...w.want.map(n => new Option(owName(n), n)));
-      s.value = lanes[lane] || ""; s.disabled = OWN.busy;
+      s.value = lanes[lane] || "";
+      const label = document.createElement("label"); label.className = "ow-lane"; label.append(s);  // it takes the focus while the list is off
+      offFor(s, OWN.busy ? "why_busy" : "", "owStop");
       s.setAttribute("aria-label", fill(t(lane ? "ow_ways_right" : "ow_ways_left"), {n: i + 1}));
       s.title = s.getAttribute("aria-label");
       return s;
@@ -170,7 +175,7 @@ function ownWays(all) {
       OWN.ways[`${w.x},${w.y}`] = picks.map(p => p.value);
       ownStart("read");
     };
-    li.append(no, ...picks);
+    li.append(no, ...picks.map(s => s.parentElement));
     return li;
   }));
 }
@@ -212,7 +217,7 @@ function owProducts(b, now) {
   if (choices.join() !== [...box.options].map(o => o.value).join()) box.replaceChildren(...choices.map(n => new Option("", n)));
   for (const o of box.options) o.textContent = owName(o.value);
   box.value = b.product;
-  box.disabled = OWN.busy;
+  offFor(box, OWN.busy ? "why_busy" : "", "owStop");
 }
 
 function ownShow(which, fit = false) {
@@ -222,19 +227,25 @@ function ownShow(which, fit = false) {
   if (side && side.view) ownStage(side.view, fit);
 }
 
-function ownSay(text, bad = false) {
-  el("owStatus").textContent = text;
-  el("owStatus").classList.toggle("bad", bad);
+function ownSay(text, bad = false) { sayError(el("owStatus"), el("owError"), text, bad); }
+
+// The same over the drawing, with turning cogs, while the program works
+function ownLive(text) {
+  const card = el("owLive");
+  card.hidden = !text;
+  if (text) card.querySelector("span").textContent = text;
 }
 
 async function ownStart(goal) {
   const text = el("owText").value.trim();
   if (!text || OWN.busy) return;
   OWN.busy = true; OWN.have = -1; OWN.after = null; OWN.last = goal;
-  if (goal === "read") OWN.before = null;
+  if (goal === "read") OWN.before = OWN.draft = null;
   OWN.show = "before";
   ownFace(); ownRender();
   ownSay(t("ow_s_read"));
+  ownLive(t("ow_s_read"));
+  markInvalid(el("owText"), false);
   el("owBar").classList.add("on");
   try {
     const {id} = await mlPost("/api/own/start", {text, number: Number(el("owBook").value) || 0, product: el("owProduct").value, goal, seconds: Number(OWN.gear.seconds) || 60, answers: OWN.answers, entries: OWN.ways,
@@ -251,18 +262,25 @@ async function ownStart(goal) {
         OWN.have = s.pictures;
         if (s.before) OWN.before = s.before;
         if (s.after) OWN.after = s.after;
-        ownShow(OWN.after && !OWN.after.none ? "after" : "before", first);
-        first = false;
+        if (s.draft && !OWN.before) { OWN.draft = s.draft; ownRender(); ownStage(s.draft, true); first = false; }  // drawn at once, counted later
+        if (OWN.before) { ownShow(OWN.after && !OWN.after.none ? "after" : "before", first); first = false; }
       }
       ownBook(s.names);
       const bar = el("owBar").firstElementChild, game = s.step === "game" && s.state === "running";
       if (game && !still) still = gameClock("own", (text, share) => { said = text; bar.style.width = `${share * 100}%`; });
       if (!game) { if (still) still(); still = null; bar.style.width = `${Math.round(s.share * 100)}%`; }
-      if (s.state === "running") ownSay(fill(t("ow_s_" + s.step), {s: Math.round(s.seconds), p: Math.round(s.share * 100)}) + (game ? ` ${said}` : ""));
+      if (s.state === "running") {
+        const what = fill(t("ow_s_" + s.step), {s: Math.round(s.seconds), p: Math.round(s.share * 100)}) + (game ? ` ${said}` : "");
+        ownSay(what);
+        const now = OWN.after && !OWN.after.none ? OWN.after : null;  // the best so far
+        const gain = s.step !== "search" || !now ? "" : now.area < OWN.before.area ? ` ${fieldsOf(OWN.before.area)} → ${fieldsOf(now.area)}`
+          : now.rate > OWN.before.rate ? ` ${owRate(OWN.before.rate)} → ${owRate(now.rate)}` : "";
+        ownLive(game || s.seconds < 2 ? what : gain ? what + gain : `${what} ${fmtNum(Math.round(s.seconds))} s`);
+      }
       else {
-        if (s.error) ownSay(`${t("ow_err")} ${s.error}`, true);
+        if (s.error) { ownSay(`${t("ow_err")} ${s.error}`, true); markInvalid(el("owText"), goal === "read"); }
         else if (s.refused && s.refused.code === "parameters") { ownAsk(s.refused.args.ask); ownSay(t("ow_ask")); }
-        else if (s.refused) ownSay(fill(t("ow_r_" + s.refused.code), {...s.refused.args, names: (s.refused.args.names || []).map(owName).join(", ")}), true);
+        else if (s.refused) { ownSay(fill(t("ow_r_" + s.refused.code), {...s.refused.args, names: (s.refused.args.names || []).map(owName).join(", ")}), true); markInvalid(el("owText"), true); }
         else ownSay(t(goal === "read" ? "ow_s_counted" : "ow_s_done"));
         break;
       }
@@ -270,6 +288,7 @@ async function ownStart(goal) {
     }
   } catch (e) { ownSay(`${t("ow_err")} ${e.message}`, true); }
   OWN.busy = false;
+  ownLive("");
   el("owBar").classList.remove("on");
   ownFace(); ownRender();
 }
@@ -296,9 +315,9 @@ function drawOwn(ctx, v, px) {
   if (OWN.look) {
     const [lx, ly, n] = OWN.look, x = (lx + .5) * px, y = (ly + .5) * px;
     ctx.save();
-    ctx.strokeStyle = "#ffd866"; ctx.lineWidth = 4;
+    ctx.strokeStyle = skin("warn"); ctx.lineWidth = 4;
     ctx.beginPath(); ctx.arc(x, y, px * 1.3, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = "#ffd866"; ctx.font = `700 ${Math.round(px * .9)}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillStyle = skin("warn"); ctx.font = `700 ${Math.round(px * .9)}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
     ctx.fillText(String(n), x, y - px * 1.4);
     ctx.restore();
   }
@@ -313,7 +332,7 @@ function drawOwn(ctx, v, px) {
 }
 
 const ownForget = () => { OWN.ways = {}; OWN.look = null; el("owProduct").replaceChildren(); el("owProductBox").classList.add("folded"); };
-el("owText").addEventListener("input", () => { OWN.before = OWN.after = null; el("owBook").replaceChildren(); ownBook([]); ownForget(); ownAsk([]); ownFace(); ownRender(); });
+el("owText").addEventListener("input", () => { markInvalid(el("owText"), false); ownSay(""); OWN.before = OWN.after = OWN.draft = null; el("owBook").replaceChildren(); ownBook([]); ownForget(); ownAsk([]); ownFace(); ownRender(); });
 el("owText").addEventListener("paste", () => setTimeout(() => ownStart("read"), 0));
 el("owRead").onclick = () => ownStart("read");
 el("owGo").onclick = () => ownStart(OWN.gear.goal);

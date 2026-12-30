@@ -53,7 +53,7 @@ def tower_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
     if q.item_name not in items(r) or len(r_out) != 3 or not q_out <= r_out or r.item_name not in items(t) or len(t_out) != 2:
         return []
     for s, n in ((a, 1), (b, 1)):
-        if _fewer(s, n).item_out_per_sec_each < s.required_per_sec:
+        if s.item_out_per_sec_each * n < s.required_per_sec:
             return []
     try:
         return [_build(a, b, p, q, r, t, sorted(raw)[0], sorted(p_out)[0], sorted(q_out)[0], sorted(r_out - q_out), sorted(t_out), cfg)]

@@ -44,7 +44,8 @@
   "robots": "机器人运送：{items}",
   "cold": "玄冥星上一切都会冻结：请在机器、机械臂和管道旁铺设热管。",
   "fluid_station": "{f}：将管道连接到{p}站点，距西侧 {x} 格，距顶部 {y} 格",
-  "fluid_in_south": "{f}从南侧进入：距西侧 {x} 格下方的地下管道"
+  "fluid_in_south": "{f}从南侧进入：距西侧 {x} 格下方的地下管道",
+  "fluid_joined": "{f}：一条管道从下方接入，距西侧 {x} 格、距顶部 {y} 格；供应给 {p}"
  },
  "mall_blocks": {
   "empty": "列表中没有任何产品。",
@@ -52,5 +53,24 @@
   "unknown": "未知配方",
   "fluid": "需要流体",
   "machine": "需要其他机器"
+ },
+ "scrap": {
+  "book": "{name} {n}/min from scrap",
+  "whole": "1 {name} {n}/min",
+  "ring": "2 Scrap loop alone",
+  "line": "3 Line alone",
+  "book_about": "1: the whole factory. 2 and 3: its two halves, to place them apart.",
+  "scrap_in": "Scrap {n}/s in on the left, on a {belt}.",
+  "out": "{name} leaves on the right.",
+  "oil_in": "{name}: one pipe in at the {edge}.",
+  "edge_top": "top edge",
+  "edge_bottom": "bottom edge",
+  "edge_left": "left edge",
+  "edge_right": "right edge",
+  "robots": "Put {n} logistic robots into the roboports. The requester chests need the research Logistic system.",
+  "power": "Power from your grid: about {avg} MW, up to {peak} MW.",
+  "warm": "Full speed after about {m} minutes.",
+  "ring_about": "The loop with its recyclers and chests, with roboports of its own. The line must be in the same logistic network.",
+  "line_about": "The line with its requester chests, with roboports of its own. It takes from the chests of page 2 in the same logistic network."
  }
 }

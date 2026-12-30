@@ -72,6 +72,9 @@ struct Net {
     /// nets with the same number (not 0) bring in the same thing, so their entries should be neighbours
     #[serde(default)]
     group: usize,
+    /// nets with the same number (not 0) leave side by side on the right wall, one free row between them for panels
+    #[serde(default)]
+    exit_group: usize,
 }
 
 #[derive(Deserialize)]
@@ -539,6 +542,24 @@ impl<'a> Router<'a> {
         at.windows(2).filter(|p| p[0].0 == p[1].0 && p[1].1 - p[0].1 > 3).count()
     }
 
+    /// Price of an exit away from the others of its group. Neighbours have one free row between them, for their panels.
+    fn exit_apart(&self, y: i32, net: usize) -> u32 {
+        let group = self.spec.nets[net].exit_group;
+        if group == 0 {
+            return 0;
+        }
+        let others = self.exits.iter().zip(&self.spec.nets).filter(|(_, n)| n.exit_group == group);
+        let near = others.filter_map(|(e, _)| e.map(|t| (t.1 - y).abs())).min();
+        near.map_or(0, |d| if d <= 2 { 0 } else { 400 + 40 * d as u32 })
+    }
+
+    /// How many times exits of the same group are interrupted along the right wall.
+    fn exit_scattered(&self) -> usize {
+        let mut at: Vec<(usize, i32)> = self.exits.iter().zip(&self.spec.nets).filter(|(_, n)| n.exit_group > 0).filter_map(|(e, n)| e.map(|t| (n.exit_group, t.1))).collect();
+        at.sort_unstable();
+        at.windows(2).filter(|p| p[0].0 == p[1].0 && p[1].1 - p[0].1 > 2).count()
+    }
+
     fn enter_at(&mut self, net: usize, t: P) {
         self.entries[net] = Some(t);
         self.laid[net].entry = Some(t);
@@ -666,6 +687,14 @@ impl<'a> Router<'a> {
                 if !valid(nt) || nt.0 == 0 {
                     continue; // the left wall is only for starting
                 }
+                let mut c = c;
+                if exiting && nt.0 == w && nd == EAST && self.spec.nets[net].exit_group > 0 {
+                    // Panel sits directly above the exit at (w - 1, y - 1); forbid arriving from that tile (SOUTH = 2)
+                    if nt.1 < 1 || d == 2 || self.taken[self.at((w - 1, nt.1 - 1))] {
+                        continue;
+                    }
+                    c += self.exit_apart(nt.1, net);
+                }
                 let ns = self.at(nt) * 4 + nd;
                 if self.forbidden.contains(&(ns as u32)) {
                     continue;
@@ -750,6 +779,13 @@ impl<'a> Router<'a> {
         if sinks.is_empty() {
             match trunk.last() {
                 Some(s) => {
+                    if self.spec.nets[net].exit_group > 0 {
+                        let panel = (s.t.0, s.t.1 - 1);
+                        if panel.1 < 0 || self.taken[self.at(panel)] {
+                            return false;
+                        }
+                        self.take(panel);
+                    }
                     self.exits[net] = Some(s.t);
                     self.laid[net].exit = Some(s.t);
                 }
@@ -875,6 +911,13 @@ impl<'a> Router<'a> {
             self.lay_pipes(&segs, &mut tree, net);
             match segs.last() {
                 Some(s) => {
+                    if self.spec.nets[net].exit_group > 0 {
+                        let panel = (s.t.0, s.t.1 - 1);
+                        if panel.1 < 0 || self.taken[self.at(panel)] {
+                            return false;
+                        }
+                        self.take(panel);
+                    }
                     self.exits[net] = Some(s.t);
                     self.laid[net].exit = Some(s.t);
                 }
@@ -993,7 +1036,7 @@ impl<'a> Solver<'a> {
         let mut pos = vec![(0, 0, 0); n];
         let (mut x, mut y, mut row) = (100, 100, 0);
         for i in order {
-            let r = self.rng.gen_usize(4);
+            let r = self.rng.gen_usize(self.turns(i));
             let q = self.shape(i, r);
             if x > 100 && x + q.w > 100 + side {
                 (x, y, row) = (100, y + row + gap, 0);
@@ -1023,10 +1066,10 @@ impl<'a> Solver<'a> {
                 let reach = 1 + (8.0 * (1.0 - part)) as i32;
                 (old.0 + self.rng.gen_range(-reach, reach + 1), old.1 + self.rng.gen_range(-reach, reach + 1), old.2)
             } else if roll < 0.75 {
-                (old.0, old.1, self.rng.gen_usize(4))
+                (old.0, old.1, self.rng.gen_usize(self.turns(i)))
             } else if roll < 0.9 || n == 1 {
                 let o = pos[self.rng.gen_usize(n)];
-                (o.0 + self.rng.gen_range(-25, 26), o.1 + self.rng.gen_range(-25, 26), self.rng.gen_usize(4))
+                (o.0 + self.rng.gen_range(-25, 26), o.1 + self.rng.gen_range(-25, 26), self.rng.gen_usize(self.turns(i)))
             } else {
                 let j = (i + 1 + self.rng.gen_usize(n - 1)) % n;
                 moves[1] = (j, pos[j], (old.0, old.1, pos[j].2));
@@ -1284,8 +1327,13 @@ impl<'a> Solver<'a> {
         for e in r.entries.iter().flatten() {
             top = top.min(e.1 - 1);
         }
+        for (e, n) in r.exits.iter().zip(&self.spec.nets) {
+            if let (Some(e), true) = (e, n.exit_group > 0) {
+                top = top.min(e.1 - 1);
+            }
+        }
         let size = self.size(s.w, bottom - top);
-        let score = size * (1.0 + SCATTER * r.scattered() as f64) + 0.05 * parts.len() as f64;
+        let score = size * (1.0 + SCATTER * r.scattered() as f64 + 0.10 * r.exit_scattered() as f64) + 0.05 * parts.len() as f64;
         s.kept = Some(Arc::new(Kept { pos: s.pos.clone(), nets: r.laid.clone() }));
         Some(Wired { parts, entries: r.entries.clone(), exits: r.exits.clone(), score, high: bottom - top, state: s })
     }

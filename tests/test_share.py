@@ -86,6 +86,28 @@ console.log(JSON.stringify([decodeLink("#" + text, known), mall, text]));
     assert text.startswith("set=2&mode=mall&p=inserter_pipe_transport-belt*2&s=4&") and "%" not in text
 
 
+def test_a_mall_link_keeps_the_build_style() -> None:
+    said = _modes("""
+known.mall.options.layout = ["blocks", "strip", "wagon"];
+const base = {products: [{recipe: "inserter", slots: 1}], sources: {}, touched: {},
+  gear: {belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole",
+    chest: "iron-chest", fill_minutes: 10, search_sec: 0, target_minutes: 0}};
+const round = layout => {
+  const text = encodeLink(mallLink({...base, gear: {...base.gear, layout}}, false), LINK_NEWEST);
+  return {text, got: decodeLink("#" + text, known)};
+};
+const bad = decodeLink("#set=2&mode=mall&p=inserter&layout=bogus&end=1", known);
+console.log(JSON.stringify({wagon: round("wagon"), strip: round("strip"), blocks: round("blocks"), bad}));
+""")
+    assert "&layout=wagon&" in said["wagon"]["text"]
+    assert said["wagon"]["got"]["skipped"] == 0 and said["wagon"]["got"]["values"]["gear"]["layout"] == "wagon"
+    assert "&layout=strip&" in said["strip"]["text"]
+    assert said["strip"]["got"]["skipped"] == 0 and said["strip"]["got"]["values"]["gear"]["layout"] == "strip"
+    assert "layout=" not in said["blocks"]["text"]
+    assert said["blocks"]["got"]["skipped"] == 0 and "layout" not in said["blocks"]["got"]["values"]["gear"]
+    assert said["bad"]["skipped"] == 1 and "layout" not in said["bad"]["values"]["gear"]
+
+
 def test_a_power_link_brings_back_every_kind() -> None:
     said = _modes("""
 const changes = [
@@ -202,3 +224,16 @@ def test_the_scripts_are_served_and_worded_in_english_and_polish() -> None:
     for lang in ("en", "pl"):
         words = _read(f"lang/{lang}.js")
         assert not [k for k in keys if f"\n  {k}: " not in words], lang
+
+
+def test_a_link_carries_every_product_of_the_line() -> None:
+    said = _link("""
+const d = more => decodeLink("#set=1&product=iron-plate&rate=8" + more + "&end=1", known).values;
+const values = {product: "iron-plate", rate: 8, more: "electronic-circuit*2.5"};
+console.log(JSON.stringify([
+  decodeLink("#" + encodeLink(values), known), d(""), d("&more=iron-plate*2"), d("&more=electronic-circuit*999_x*1_electronic-circuit*3*4"),
+]));
+""")
+    assert said[0] == {"values": {"product": "iron-plate", "rate": 8, "more": [{"recipe": "electronic-circuit", "rate": 2.5}]}, "skipped": 0}
+    # an older link, and a second product that is the first one or nonsense: a line with one product
+    assert said[1] == said[2] == said[3] == {"product": "iron-plate", "rate": 8}

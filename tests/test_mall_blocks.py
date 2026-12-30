@@ -569,3 +569,38 @@ def test_every_tier_of_belts_and_inserters_is_made_in_the_game() -> None:
     req = _req(PRESETS["belts"] + PRESETS["inserters"])
     res = verify(build(req), req.fill_minutes)
     assert res["ok"] and res["all_full_min"] is not None, [m for m in res["machines"] if not m["ok"]]
+
+
+def test_half_of_a_chest_stays_when_the_next_tier_takes_from_it() -> None:
+    """The inserter that carries assembler 2 to the assembler 3 maker counts the chest over a red wire and takes only what
+    is over half of it, in the whole mall and in the pages of the book. Without it the lower tier was full last."""
+    from bp_studio.rivals import decode
+
+    out = build(_req(ASSEMBLERS, search_sec=0))
+    whole = decode(out["whole"])["blueprint"]
+    by = {e["entity_number"]: e for e in whole["entities"]}
+    gates = [e for e in whole["entities"] if "control_behavior" in e]
+    assert {e["control_behavior"]["circuit_condition"]["first_signal"]["name"] for e in gates} == {"assembling-machine-1", "assembling-machine-2"}
+    holds = {m["recipe"]: m["holds"] for piece in out["segments"] for m in piece["machines"]}
+    red = {w[0]: w[2] for w in whole["wires"] if w[1] == 1}
+    for e in gates:
+        c = e["control_behavior"]["circuit_condition"]
+        assert c["comparator"] == ">" and c["constant"] == holds[c["first_signal"]["name"]] // 2 > 0
+        chest = by[red[e["entity_number"]]]
+        assert "chest" in chest["name"] and "wire_to" not in e
+        assert max(abs(chest["position"]["x"] - e["position"]["x"]), abs(chest["position"]["y"] - e["position"]["y"])) <= 2
+    pages = decode(out["book"])["blueprint_book"]["blueprints"][1:]
+    assert sum("control_behavior" in e for p in pages for e in p["blueprint"]["entities"]) == len(gates)
+
+
+@pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
+def test_the_lower_tier_keeps_half_in_the_game() -> None:
+    """The chests of assembler 1 and 2 have their half after 2 and 5 minutes. Without the wire assembler 1 had not even its
+    first one after 12 minutes: everything went into assembler 2. An inserter takes a handful at once, so the chest may dip a
+    little under its half."""
+    req = _req(ASSEMBLERS)
+    res = verify(build(req), req.fill_minutes)
+    got = {m["recipe"]: m for m in res["machines"] if not m["head"] and not m["helper"]}
+    assert res["ok"] and res["all_full_min"] is not None, got
+    assert got["assembling-machine-1"]["half_min"] < 4 and got["assembling-machine-2"]["half_min"] < 8, got
+    assert got["assembling-machine-3"]["first_min"] > got["assembling-machine-1"]["half_min"], got

@@ -13,6 +13,7 @@ from typing import Any
 
 from bp_studio.auditor import audit_variant
 from bp_studio.catalog import (
+    stacks_in,
     BEACON_EFF,
     BELTS,
     INSERTERS,
@@ -112,7 +113,10 @@ def _build_problem_spec(
             return tier_name
 
         in_tier = _smart_ins(sp.inserters_in[0][2] if sp.inserters_in else cfg.inserter_tier, in_rate_each)
-        out_tier = _smart_ins(sp.inserter_out_name, out_rate_each)
+        # Arms often drop on the same lane, and only a stack inserter puts more on it than single things: a yellow lane
+        # held 7.5 circuits a second of 13.3
+        crowded = sp.required_per_sec > BELTS[cfg.belt_tier].items_per_sec / 2 * 0.95
+        out_tier = sp.inserter_out_name if crowded else _smart_ins(sp.inserter_out_name, out_rate_each)
         ids_for_stage: list[int] = []
         for _ in range(sp.machine_count):
             machines_json.append(
@@ -349,6 +353,7 @@ def _solution_to_variant(
         redundant_poles_pruned=0,
         stages=stage_reports,
         raw_inputs_per_sec=dag.raw_inputs_per_sec,
+        stacks=stacks_in(cfg, dag.raw_inputs_per_sec),
         byproducts_per_sec=dag.byproducts_per_sec,
         belt_loads=dag.belt_loads,
         ai_diagnosis=[

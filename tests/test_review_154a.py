@@ -45,12 +45,16 @@ def test_small_losses_of_faster_belts_do_not_add_up(monkeypatch):
 
 
 def test_the_roboport_message_is_about_the_layout_shown(monkeypatch):
-    bare = NS(variant_id="bare", score=1.0, entities=[], tile_width=10, tile_height=10)
-    ported = NS(variant_id="ported", score=2.0, entities=[NS(name="roboport")], tile_width=20, tile_height=12)
+    bare = NS(variant_id="bare", score=1.0, entities=[], tile_width=50, tile_height=10)
+    ported = NS(variant_id="ported", score=2.0, entities=[NS(name="roboport")], tile_width=52, tile_height=12)
     monkeypatch.setattr(sessions, "with_extras", lambda v, cfg: v)
     monkeypatch.setattr(sessions.judge, "alone", lambda: True)
     said = []
     sim = NS(lock=sessions.threading.Lock(), variants=[bare, ported], version=0, log=said.append, req=NS(modules=""))
     sessions.StudioSessionManager._add_extras(sim, NS(add_roboports=True), {})
     assert sim.variants[0] is ported
-    assert said == ["Roboports: 1 in the best layout, 20x12."]
+    assert said == ["Roboports: 1 in the best layout, 52x12."]
+    small = NS(variant_id="small", score=1.0, entities=[], tile_width=35, tile_height=33)  # needs none, so it is not behind for it
+    sim.variants = [ported, small]
+    sessions.StudioSessionManager._add_extras(sim, NS(add_roboports=True), {})
+    assert sim.variants[0] is small and said[-1].startswith("Roboports: none")

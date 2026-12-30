@@ -6,6 +6,7 @@ import random
 import time
 from typing import Any, Literal
 
+from bp_studio.catalog import stacks_in
 from bp_studio.auditor import audit_variant
 from bp_studio.flow import check_flow, check_fluids, in_and_out
 from bp_studio.layout import StageLayout, pack_stages_into_factory, synthesize_direct_insertion_pair, synthesize_stage_row, validate_factory_physical
@@ -264,6 +265,7 @@ def _build_variant_once(
         redundant_poles_pruned=pruned,
         stages=stage_reports,
         raw_inputs_per_sec=dag.raw_inputs_per_sec,
+        stacks=stacks_in(cfg, dag.raw_inputs_per_sec),
         byproducts_per_sec=dag.byproducts_per_sec,
         belt_loads=dag.belt_loads,
         flow_problems=flow_problems,

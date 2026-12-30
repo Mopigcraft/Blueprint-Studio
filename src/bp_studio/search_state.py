@@ -11,16 +11,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from bp_studio import __version__
+from bp_studio import __version__, storms
 from bp_studio.assemble import TOOLS, Gain
 from bp_studio.cpu_limit import limit_cores, release_cores
 from bp_studio.models import Algorithm, BlueprintVariant, StudioConfig
+from bp_studio.scoring import score_variant
 
 PULL_SEC = 6.0
 PROOF_TICKS = 14_400  # machines in a row work in step, so a single minute can be 5% off
 WARMUP_TICKS = 72_000  # belts between the cells have to fill up first
 LONG_WARMUP_TICKS = 240_000  # long chains of slow machines take up to an hour of game time to fill
-STEPS = ("plan", "parts", "join", "block", "whole", "cells", "puzzle", "tighten", "modules", "rows", "test")
+STEPS = ("plan", "parts", "join", "whole", "block", "cells", "puzzle", "tighten", "modules", "rows", "test")
+SEARCHED = ("block", "cells", "puzzle", "tighten", "modules")  # layouts of these steps were looked for, those of "whole" are ready shapes
+GIVE_UP_SEC = 8.0  # so long after its first layout a search may be called hopeless
+GIVE_UP_WORSE = 1.05  # times the score of a ready shape that was tested: 37 searches traced on 2026-12-30, none of them won after that
 
 
 def _diagnose_variant(v: BlueprintVariant) -> list[str]:
@@ -87,12 +91,14 @@ class SimRequest(BaseModel):
         return min(1.0, max(0.15, self.max_time_sec / 300.0))
     share_inputs: bool = True  # modules around common inputs: fewer belts come in, the factory takes more space
     # How the modules of a big factory stand: side by side along a bus, wherever they fit best, or one above the other
-    modules: Literal["row", "puzzle", "tower", "repeat"] = "row"  # repeat: one piece to be placed again and again
+    # repeat: one piece to be placed again and again; long_rows: no modules at all, every product in rows of its own
+    modules: Literal["row", "puzzle", "tower", "repeat", "long_rows"] = "row"
     save_result: bool = True  # keep the best confirmed layout in the `saves` folder
     seed: int | None = None  # the ranking repeats a run with the same seed; the app takes the time
     auto_verify_oracle: bool = True  # the best results that were not measured during the search
     simulator_only: bool = False  # never start Factorio for this search; the simulator checks every layout
     warm_start: bool = True
+    search_all: bool = False  # go on to the end, also when a tested ready shape is clearly smaller than all that was found
     # A very big factory as a book of separate blocks, one for every product, joined by the player
     book: bool = False
     # Where the cells and rows of this search are kept; None: the shared folder. The ranking gives each case its own, empty
@@ -191,6 +197,24 @@ class StepRun:
 
 
 class ContinuousSimJob:
+    @property
+    def variants(self) -> list[BlueprintVariant]:
+        """The layouts the search shows. On Fulgora each one has its lightning rods, whatever step made it."""
+        return self._variants
+
+    @variants.setter
+    def variants(self, value: list[BlueprintVariant]) -> None:
+        cfg = self.req.config
+        if value and not getattr(self, "is_part", False) and storms.on_fulgora(cfg):
+            guarded = []
+            for v in value:
+                new = storms.with_rods(v)
+                if new is not v and new.area != v.area:  # it grew: what it is worth changed
+                    score_variant(new, self.req.objective, cfg.target_items_per_sec)
+                guarded.append(new)
+            value = guarded
+        self._variants = value
+
     def __init__(self, sim_id: str, req: SimRequest) -> None:
         self.sim_id = sim_id
         self.req = req
@@ -203,11 +227,20 @@ class ContinuousSimJob:
         self.phase: str = "Initializing continuous 2D VLSI engine..."
         self.error: str = ""
         self.stop_requested = False
+        self.shape: BlueprintVariant | None = None  # the best ready shape that reached its rate in a test
+        self.found: BlueprintVariant | None = None  # the best layout the search itself found, and when it found the first one
+        self.found_from = 0.0
+        self.given_up = False  # nothing found comes near the ready shape: the rest of the search is left out
+        self.hopeless_at = 0.0  # when that was seen first, also in a search that goes on all the same
+        self.short = ""  # several products: what the closest refused layout made (`sessions._only_passing`)
         self.no_heating = ""  # heating was wanted and there are no heated rows for the order: why (`aquilo.why_not`)
         self.started_at = time.perf_counter()
         self.modules_from = self.started_at  # the time limit of the modules counts from here: parts may have used it up
         self.elapsed_sec = 0.0
         self.active_workers = 0
+        self.found_beside: dict[str, BlueprintVariant] = {}  # ready, but the search at its own step does not know it yet
+        self._beside: dict[str, float] = {}  # steps that go on next to the one the search is at, and since when
+        self.lent_workers = 0  # threads that long rows have while the puzzle is solved beside them
         self.placement_evals = 0
         self.routing_evals = 0
         self.best_eff = 0.0
@@ -217,7 +250,7 @@ class ContinuousSimJob:
         self.stagnation_sec = 0.0
         self.version = 0
         self.history: list[dict[str, Any]] = []
-        self.variants: list[BlueprintVariant] = []
+        self._variants: list[BlueprintVariant] = []
         self.snaps: dict[int, BlueprintVariant] = {}  # what was the best at some moments of `history`
         self.oracle_report: dict[str, Any] | None = None
         self.event_log: list[str] = []
@@ -242,6 +275,29 @@ class ContinuousSimJob:
         self._working_since = 0.0
         self.ways: dict[str, int] = {}  # the smallest layout of every way of building (whole, cells, block, rows, parts) at the moment
         self.tests: list[dict[str, Any]] = []  # every layout measured in Factorio: when, how big, what it made and what it had to make
+
+    def note_found(self, v: BlueprintVariant) -> None:
+        """The search found this layout, scored already."""
+        with self.lock:
+            self.found_from = self.found_from or time.perf_counter()
+            self.found = v if self.found is None or v.score < self.found.score else self.found
+
+    def beaten(self) -> bool:
+        """Is it clear by now that the search will not beat the ready shape? Once it is, it stays so."""
+        req = self.req
+        if self.given_up or self.is_part or req.modules not in ("row", "puzzle") or not req.objective.startswith("optimize_space"):
+            return self.given_up
+        with self.lock:
+            hopeless = (self.shape is not None and self.found is not None and self.found.score >= GIVE_UP_WORSE * self.shape.score
+                        and time.perf_counter() - self.found_from >= GIVE_UP_SEC)
+            if not hopeless:
+                return False
+            self.hopeless_at = self.hopeless_at or time.perf_counter() - self.started_at
+            if req.search_all or req.stagnation_window_sec == 0:  # asked to go on, or told to end only on Stop
+                return False
+            self.given_up = True
+            self.log(f"The best layout found has {self.found.area} tiles, the tested ready shape {self.shape.area}: no use searching on.")
+        return True
 
     def begin(self, name: Algorithm) -> None:
         with self.lock:
@@ -274,7 +330,7 @@ class ContinuousSimJob:
     def note_ways(self, best: dict[str, BlueprintVariant]) -> None:
         """The smallest layout of every way of building, for the race in the Algorithms window. Call it with `lock` held."""
         ways: dict[str, int] = {}
-        for key, v in best.items():
+        for key, v in (self.found_beside | best).items():
             if v.items_per_sec <= 0 or v.flow_problems:
                 continue
             way = (
@@ -313,13 +369,24 @@ class ContinuousSimJob:
                 run.state = "done"
             if name:
                 if name != self._step:
-                    self._step_since = now
+                    self._step_since = self._beside.pop(name, now)  # what went on beside the search is now all of it
                 self.steps[name].state = "running"
                 self.steps[name].detail |= detail
             else:
                 for run in self.steps.values():
                     run.state = "skipped" if run.state == "waiting" else run.state
             self._step = name
+
+    def beside(self, name: str, on: bool) -> None:
+        """A step that goes on next to the one the search is at: it begins, or it is done."""
+        now = time.perf_counter()
+        with self.lock:
+            if on:
+                self._beside[name] = now
+                self.steps[name].state = "running"
+            elif name in self._beside:
+                self.steps[name].seconds += now - self._beside.pop(name)
+                self.steps[name].state = "done"
 
     @property
     def current_step(self) -> str:
@@ -331,7 +398,7 @@ class ContinuousSimJob:
             return [
                 {
                     "name": name, "state": run.state, "detail": dict(run.detail),
-                    "seconds": round(run.seconds + (now - self._step_since if name == self._step else 0.0), 1),
+                    "seconds": round(run.seconds + (now - self._beside[name] if name in self._beside else now - self._step_since if name == self._step else 0.0), 1),
                 }
                 for name, run in self.steps.items()
             ]
@@ -356,6 +423,11 @@ class ContinuousSimJob:
                 live = time.perf_counter() - self._working_since if name == self.working else 0.0
                 out.append({"name": name, "state": run.state, "seconds": round(run.seconds + live, 1), "best_area": run.best_area, "note": run.note})
         return out
+
+    @property
+    def own_workers(self) -> int:
+        """The threads of the puzzle: all of the search but those the long rows beside it have."""
+        return max(1, self.req.config.cpu_workers - self.lent_workers)
 
     def set_live_workers(self, workers: int) -> int:
         max_c = os.cpu_count() or 4

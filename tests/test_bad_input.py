@@ -179,7 +179,7 @@ def _line(**odd: Any) -> list[dict[str, Any]]:
     """A gear machine between a belt and arm in and an arm and chest out: something the program reads and counts."""
     arm, chest = odd.get("arm", {}), odd.get("chest", {})
     return [*(_at("transport-belt", 0.5, y + 0.5, direction=8) for y in range(3)), _at("inserter", 1.5, 1.5, direction=12, **arm),
-            _at("assembling-machine-1", 3.5, 1.5, recipe="iron-gear-wheel"), _at("inserter", 5.5, 1.5, direction=12), _at("iron-chest", 6.5, 1.5, **chest),
+            _at("assembling-machine-1", 3.5, 1.5, recipe="iron-gear-wheel"), _at("inserter", 5.5, 1.5, direction=12), {**_at("iron-chest", 6.5, 1.5), **chest},
             _at("medium-electric-pole", 1.5, 0.5), _at("medium-electric-pole", 5.5, 0.5)]  # fmt: skip
 
 
@@ -392,3 +392,38 @@ def test_the_windows_package_takes_every_data_file_of_the_program() -> None:
     pkg, packed = root / "src" / "bp_studio", (root / "tools" / "build_helper.py").read_text(encoding="utf-8")
     data = [f.name for f in pkg.iterdir() if f.is_file() and f.suffix not in (".py", ".pyc")]
     assert "solar_tiles.json" in data and [n for n in data if f'"{n}"' not in packed] == []
+
+
+def test_the_drawing_comes_before_the_rate_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pasted blueprint is drawn as soon as it is read: a large one is counted for a minute."""
+    from bp_studio import own, own_job
+
+    seen: list[dict[str, Any]] = []
+    count = own.ask
+
+    def slow(o: Any, stop: Any) -> Any:
+        seen.append(job.status(-1))
+        return count(o, stop)
+
+    monkeypatch.setattr(own, "ask", slow)
+    job = own_job.OwnJob(own_job.OwnRequest(text=_bp(*_line())), "t", lambda v, c: {"entities": []})
+    job.run()
+    assert seen[0]["step"] == "count" and seen[0]["draft"] is not None and seen[0]["before"] is None
+    assert job.status(seen[0]["pictures"])["before"] is not None and job.status(-1)["draft"] is None
+
+
+def test_a_blueprint_just_counted_is_not_counted_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page counts it when it is pasted; to improve it the same count will do. Another belt or another text is another count."""
+    from bp_studio import own, own_job
+
+    counts: list[str] = []
+    count = own.ask
+    monkeypatch.setattr(own, "ask", lambda o, stop: counts.append(o.rival.product) or count(o, stop))
+    monkeypatch.setattr(own_job, "_LAST_COUNT", {})
+    text = _bp(*_line())
+    first = _job(text)
+    assert first.before and not first.error
+    again = _job(text, goal="smaller", product=first.before["product"], seconds=5)
+    assert len(counts) == 1 and again.before["rate"] == first.before["rate"] and not again.error
+    _job(_bp(*_line(chest={"name": "steel-chest"})))
+    assert len(counts) == 2

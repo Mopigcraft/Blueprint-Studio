@@ -31,7 +31,7 @@ SIZES = {
     "nuclear": [10, 40, 41, 160, 300, 480, 800, 1120, 1121, 5000, 20_000],
     "fusion": [25, 88, 89, 200, 380, 450, 700, 1000, 1150, 1200, 5000, 20_000],
 }
-ELECTRIC = {"steam-engine", "solar-panel", "accumulator", "steam-turbine", "fusion-generator", "fusion-reactor", "cryogenic-plant", "inserter", "long-handed-inserter", "roboport"}
+ELECTRIC = {"steam-engine", "solar-panel", "accumulator", "steam-turbine", "fusion-generator", "fusion-reactor", "cryogenic-plant", "inserter", "long-handed-inserter", "roboport", "pump"}
 
 
 def _check(p: PowerPlant) -> None:
@@ -340,9 +340,22 @@ def test_a_long_row_has_one_whole_belt_and_pumps_after_every_100_boilers(mw: flo
         assert sorted(xs) == list(range(max(xs) + 1))
     water = [q["per_sec"] for q in p.ports if q["name"] == "water"]
     assert sum(water) == pytest.approx(6 * p.counts["boiler"], abs=0.1)
-    assert len(water) == p.copies and all(q["x"] == 0 for q in p.ports)
+    assert len(water) == 1 and all(q["x"] == 0 for q in p.ports)  # one pipe in for all the blocks
     for y in rows:  # at every gap the pumps of both rows carry what all boilers behind them drink, with room to spare
         things = [e for e in p.variant.entities if y - 14 <= e.y <= y + 14]
         for x in {e.x for e in things if e.name == "pump"}:
             behind = 6 * sum(e.name == "boiler" and e.x > x for e in things)
             assert behind <= 0.61 * 1200 * sum(e.name == "pump" and e.x == x for e in things)
+
+
+@pytest.mark.game
+@pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
+def test_blocks_past_one_stretch_of_pipe_drink_through_pumps_in_factorio() -> None:
+    """600 MW is 12 blocks, one below another: the last two get their water only if the pumps under the tenth work."""
+    from bp_studio.power_test import measure_plants
+
+    plant = build_plant("steam", 600)
+    assert plant.copies > 10 and plant.counts["pump"]
+    report = measure_plants([plant], timeout_sec=3600)
+    assert report["ok"], report["error"]
+    assert report["results"][0]["passed"] and report["results"][0]["share"] >= 0.995, report["results"][0]

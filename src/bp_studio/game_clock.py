@@ -86,4 +86,36 @@ def run_game(cmd: list[str], sandbox: Path, ticks: int, timeout: float, done: Ca
     """The game with one of our scenarios, which ends with `LUA`. None = `done` said so and the game was closed."""
     if mine := _now.get():
         mine.begin(sandbox, ticks)
-    return run_stoppable(cmd, timeout, done, limit=GAMES)
+    try:
+        return run_stoppable(cmd, timeout, done, limit=GAMES)
+    finally:
+        _remember(sandbox / "script-output" / TICK_FILE)
+
+
+def _tests_file() -> Path:
+    from bp_studio import settings
+
+    return settings.path().with_name("game-tests.log")
+
+
+def _remember(tick_file: Path) -> None:
+    """One line for a game that ran: when it ended and its last known tick. Only on this computer, and never in the way of a test."""
+    try:
+        tick = int(tick_file.read_text(encoding="utf-8"))
+        if tick > 0:
+            place = _tests_file()
+            place.parent.mkdir(parents=True, exist_ok=True)
+            with open(place, "a", encoding="utf-8") as f:  # a line at a time: several programs may test at once
+                f.write(f"{time.time():.0f} {tick}\n")
+    except (OSError, ValueError):
+        pass  # closed before it wrote a tick, or the folder cannot be written
+
+
+def tests_so_far() -> dict[str, int]:
+    """All games of the tests on this computer: how many, and the seconds of game time that passed in them."""
+    try:
+        lines = _tests_file().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {"games": 0, "seconds": 0}
+    ticks = [int(p[1]) for p in map(str.split, lines) if len(p) == 2 and p[1].isdigit()]
+    return {"games": len(ticks), "seconds": round(sum(ticks) / 60)}

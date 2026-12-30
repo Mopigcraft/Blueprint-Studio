@@ -57,6 +57,33 @@ function labelCopy(heated) {
   one.querySelector("small").textContent = t(heated ? "aq_copy_page_d" : "cp_string_d");
   el("copyMenu").querySelector('[data-copy="book"]').classList.toggle("hidden", heated);
 }
+// One product of a line with several: what was planned and what was measured. `full` also says the goal
+function goodLine(p, full) {
+  const row = document.createElement("span"), name = document.createElement("b"), words = document.createElement("small"), goal = document.createElement("span"), got = document.createElement("span");
+  row.className = `good g-${p.short || (p.game ? "proven" : p.rate !== null ? "simulated" : "none-yet")}`;
+  name.textContent = nameOfRecipe(p.recipe);
+  goal.className = "goal"; goal.textContent = `${t("result_goal")} ${perSec(p.planned)}`;
+  got.className = "got";
+  got.textContent = p.short === "none" ? t("seal_none") : p.rate === null ? t(bySim() ? "not_checked" : "unmeasured")
+    : `${t(p.game ? p.short ? "seal_slow" : "proven" : p.short ? "seal_sim_slow" : "seal_sim")} ${perSec(p.rate)}`;
+  words.append(...(full ? [goal] : []), got);
+  row.append(makeIcon(p.recipe, "ico-sm"), name, words);
+  return row;
+}
+// On a card there is room for the picture and the amount only; the head above says the rest
+function goodChips(all) {
+  const box = document.createElement("span"); box.className = "good-chips";
+  box.append(...all.map(p => {
+    const chip = document.createElement("span"), words = `${nameOfRecipe(p.recipe)}: ${p.short === "none" ? t("seal_none") : p.rate === null ? t(bySim() ? "not_checked" : "unmeasured") : `${perSec(p.rate)}, ${t("result_goal")} ${perSec(p.planned)}`}`;
+    chip.className = `good-chip g-${p.short || (p.game ? "proven" : p.rate !== null ? "simulated" : "none-yet")}`;
+    chip.title = words; chip.setAttribute("aria-label", words);
+    chip.append(makeIcon(p.recipe, "ico-sm"), p.rate === null ? "?" : perSec(p.rate));
+    return chip;
+  }));
+  return box;
+}
+// `searchedMore`: what the products of the last search were asked for, to say when the fields above say something else now
+let searchedMore = "[]";
 function renderResultHead() {
   const box = el("resultHead"), sim = shownSim();
   const shown = !!(sim && sim.target_recipe && sim.variants && sim.variants.length);
@@ -64,16 +91,23 @@ function renderResultHead() {
   labelCopy(shown && heatedBook(sim));
   if (!shown) return;
   const rec = catalog && catalog.recipes.find(r => r.name === sim.target_recipe);
-  const name = document.createElement("b"); name.textContent = rec ? recName(rec) : sim.target_recipe;
-  const goal = document.createElement("small"); goal.textContent = `${t("result_goal")} ${perSec(sim.target_items_per_sec)}`;
+  const all = goods(sim, activeLayout() || sim.variants[0]);
+  const name = document.createElement("b"); name.textContent = all.length ? fill(t("line_products"), {n: all.length}) : rec ? recName(rec) : sim.target_recipe;
+  const goal = document.createElement("small"); goal.textContent = all.length ? "" : `${t("result_goal")} ${perSec(sim.target_items_per_sec)}`;
   const why = document.createElement("button");  // why a layout may make less than planned
-  why.type = "button"; why.className = "btn icon why"; why.title = t("tip_less_than_planned_t"); why.setAttribute("aria-label", why.title);
+  why.type = "button"; why.className = "btn icon why"; why.title = t(whyTitle(sim, activeLayout() || sim.variants[0])); why.setAttribute("aria-label", why.title);
   why.innerHTML = el("modTip").innerHTML;
   why.onclick = () => openTips("less_than_planned");
   box.replaceChildren(makeIcon(sim.target_recipe, "ico-md"), name, goal, why);
+  if (all.length) {
+    const list = document.createElement("div"); list.className = "goods";
+    list.append(...all.map(p => goodLine(p, true)));
+    box.append(list);
+  }
   if (openedSave) {
     const what = document.createElement("small"), back = document.createElement("button");
-    name.textContent = openedSave.save.name;
+    const own = saveName(openedSave.save);  // a name of the player's own; the program's own would repeat the list below
+    if (!all.length || own === openedSave.save.name) name.textContent = own;
     goal.textContent = `${t("sv_opened")}, ${t("sv_version")} ${openedSave.save.version}`;
     back.type = "button"; back.className = "btn"; back.textContent = t("sv_back");
     back.onclick = closeSave;
@@ -84,7 +118,7 @@ function renderResultHead() {
   if (sim.variants[0].repeat) box.append(repeatNote(sim.variants[0].repeat));
   box.append(...bookNote(sim));
   const now = rateNow;
-  if (sim.target_recipe !== selectedRecipe || Math.abs(now - sim.target_items_per_sec) > 1e-6) {
+  if (sim.target_recipe !== selectedRecipe || Math.abs(now - sim.target_items_per_sec) > 1e-6 || searchedMore !== JSON.stringify(moreAsked(moreProducts))) {
     const old = document.createElement("p"); old.textContent = t("result_old");
     box.append(old);
   }
@@ -104,7 +138,7 @@ function showWorking(on) {
   el("noResult").classList.add("hidden");
   document.body.classList.remove("bare");  // results will come here
   const rec = catalog && catalog.recipes.find(r => r.name === selectedRecipe);
-  el("workingWhat").textContent = `${rec ? recName(rec) : selectedRecipe}, ${perSec(rateNow)}`;
+  el("workingWhat").textContent = [`${rec ? recName(rec) : selectedRecipe}, ${perSec(rateNow)}`, ...moreProducts.map(p => `${nameOfRecipe(p.recipe)}, ${perSec(p.rate)}`)].join(" + ");
   bpState = null; lastDrawn = null;  // the old blueprint must not look like the new one
   el("tooltip").style.display = "none";
   el("railActions").classList.add("hidden");
@@ -229,8 +263,8 @@ function renderActiveSim(autoFit = true) {
     c.dataset.key = v.variant_id;
     c.className = "path-card" + (idx === activeVariantIdx && !activeStep && (!activeSnap || openedSave) ? " active" : "");
     const head = document.createElement("strong"); head.textContent = fieldsOf(v.area);
-    const short = shortOf(rd, v), m = measured(rd, v);
-    const sub = document.createElement("small"); sub.textContent = `${v.tile_width}×${v.tile_height}, ${short ? ofGoal(rd, v) : `${perSec(rateOf(rd, v))}`}`;
+    const short = shortOf(rd, v), m = measured(rd, v), all = goods(rd, v);
+    const sub = document.createElement("small"); sub.textContent = all.length ? `${v.tile_width}×${v.tile_height}` : `${v.tile_width}×${v.tile_height}, ${short ? ofGoal(rd, v) : `${perSec(rateOf(rd, v))}`}`;
     const block = (rd.book || []).find(b => b.variant_id === v.variant_id);
     if (block) {  // a block of a book: its number, product and copies come first
       head.replaceChildren(`${block.number}. `, makeIcon(block.item), ` ${itemName(block.item)}`);
@@ -239,24 +273,28 @@ function renderActiveSim(autoFit = true) {
     c.append(head, sub);
     if (block) c.append(blockLines(block, heatedBook(rd)));
     if (v.algorithm && !v.heat_inputs?.length) c.append(algoLabel(v.algorithm));  // heated rows are made by rule, by no search
-    const real = oById[v.variant_id] ? oById[v.variant_id].real_items_per_sec : v.real_items_per_sec;
+    // With several products the seal speaks for all of them: the game's only when it has seen every one
+    const real = all.length ? (all.every(p => p.game) ? all[0].rate : null) : oById[v.variant_id] ? oById[v.variant_id].real_items_per_sec : v.real_items_per_sec;
     // What the real game measured stands out; a rate the program only worked out does not look the same
-    const seal = document.createElement("span"), worked = real == null ? v.simulated_items_per_sec : null;
+    // a shortfall seen in the game is the game's word, even while another product waits for its test
+    const slowInGame = all.some(p => p.short && p.game);
+    const seal = document.createElement("span"), worked = real != null ? null : all.length ? (all.every(p => p.rate !== null) ? all[0].rate : null) : v.simulated_items_per_sec;
+    const sealWords = (key, rate) => all.length ? t(key).replace(/\s*[:：]$/, "") : `${t(key)} ${perSec(rate)}`;  // each product says its rate below
     const each = block && block.copies > 1 ? ` ${t("bk_each")}` : "";
     if (!works(v)) { seal.className = "seal bad"; seal.textContent = t(short === "none" ? "seal_none" : "broken"); }
-    else if (real != null) {
+    else if (real != null || slowInGame) {
       seal.className = short ? "seal slow" : "seal ok";
-      seal.textContent = `${t(short ? "seal_slow" : "seal_ok")} ${perSec(real)}${each}`; seal.title = t("seal_ok_d");
+      seal.textContent = `${sealWords(short ? "seal_slow" : "seal_ok", real)}${each}`; seal.title = t("seal_ok_d");
     }
     else if (worked != null) {
       seal.className = short ? "seal slow" : "seal sim";
-      seal.textContent = `${t(short ? "seal_sim_slow" : "seal_sim")} ${perSec(worked)}${each}`; seal.title = t("seal_sim_d");
+      seal.textContent = `${sealWords(short ? "seal_sim_slow" : "seal_sim", worked)}${each}`; seal.title = t("seal_sim_d");
     }
     else if (rd.checker === "simulator" && rd.status !== "running" && rd.status !== "verifying") {
       seal.className = "seal guess"; seal.textContent = `${t("seal_unchecked")} ${perSec(v.items_per_sec)}`; seal.title = t("seal_unchecked_d");
     }
     else { seal.className = "seal guess"; seal.textContent = `${t("seal_guess")} ${perSec(v.items_per_sec)}`; seal.title = t("unmeasured"); }
-    c.append(seal);
+    c.append(seal, ...(all.length ? [goodChips(all)] : []));
     const gear = gearOf(v);
     if (gear.length) {
       const line = document.createElement("small"); line.className = "gear";
@@ -306,7 +344,8 @@ function renderActiveSim(autoFit = true) {
   const made = measured(rd, av), short = shortOf(rd, av);
   // the OUT badges of the drawing say what was measured, not what was planned
   const product = (rd.book || []).find(b => b.variant_id === av.variant_id)?.item || catalog?.recipes.find(r => r.name === rd.target_recipe)?.product;
-  av.made = made ? {rate: made.rate, item: product, short} : null;
+  const all = goods(rd, av), seen = all.filter(p => p.rate !== null).map(p => ({rate: p.rate, item: p.item, short: p.short}));
+  av.made = all.length ? (seen.length ? {...seen[0], more: seen.slice(1)} : null) : made ? {rate: made.rate, item: product, short} : null;
   if (notedFor !== `${av.variant_id} ${short}` && !(rd.book && rd.variants.some(x => `${x.variant_id} ${shortOf(rd, x)}` === notedFor))) showNote("copyNote", []);
   const page = heatedBook(rd) && rd.book.find(b => b.variant_id === av.variant_id);
   const heatWords = {mw: fmtNum(av.heat_mw, 1), towers: Math.ceil(av.heat_mw / 40), rows: (av.heat_inputs || []).map(h => h[1] + 1).join(", ")};
@@ -319,8 +358,10 @@ function renderActiveSim(autoFit = true) {
   renderMadeBy(av);
   renderGraph(av);
   el("kpiDim").textContent = `${av.tile_width}×${av.tile_height}`;
-  el("kpiRate").textContent = short === "none" ? t("seal_none") : short ? ofGoal(rd, av) : `${perSec(rateOf(rd, av))}`;
-  el("kpiRate").className = {slow: "warn", none: "bad"}[short] || "";
+  el("kpiRate").parentElement.classList.toggle("kpi-wide", all.length > 0);
+  if (all.length) el("kpiRate").replaceChildren(...all.map(p => goodLine(p, true)));
+  else el("kpiRate").textContent = short === "none" ? t("seal_none") : short ? ofGoal(rd, av) : `${perSec(rateOf(rd, av))}`;
+  el("kpiRate").className = all.length ? "" : {slow: "warn", none: "bad"}[short] || "";
   el("kpiPower").textContent = `${fmtNum(av.power_mw, 2)} MW`;
   el("kpiBelt").textContent = `${fmtNum(av.max_belt_load_pct)}%`;
   el("kpiDens").textContent = `${fmtNum(av.packing_density * 100, 1)}%`;
@@ -336,9 +377,10 @@ function renderActiveSim(autoFit = true) {
   // AI Diagnosis + Real Factorio 2.1 Oracle + Audit Tab
   renderScoreBreakdown(av.score_breakdown);
   const diag = el("aiDiagList"); diag.textContent = "";
-  if (short) {
+  const slow = all.length ? all.filter(p => p.short) : short ? [{rate: made.rate, planned: goalOf(rd, av)}] : [];
+  for (const p of slow) {
     const box = document.createElement("div"); box.className = "diag-box short";
-    box.textContent = fill(t("short_note"), {r: fmtNum(made.rate, 2), g: fmtNum(goalOf(rd, av), 2)});
+    box.textContent = (p.item ? `${itemName(p.item)}. ` : "") + fill(t("short_note"), {r: fmtNum(p.rate, 2), g: fmtNum(p.planned, 2)});
     diag.appendChild(box);
   }
   if (avOracle) {
@@ -396,7 +438,9 @@ function renderActiveSim(autoFit = true) {
   const tb = el("stagesTbody"); tb.textContent = "";
   // Only the product itself is measured: its row says so, the others stay the plan
   const lastItem = (rd.book || []).find(b => b.variant_id === av.variant_id)?.item || rd.target_recipe;
-  el("stagesNote").classList.toggle("hidden", !made || !av.stages.some(s => s.recipe_name === lastItem));
+  // ... or each of the products, when there are several
+  const seenAs = name => all.length ? all.find(p => p.recipe === name && p.rate !== null) : made && name === lastItem ? {rate: made.rate, short} : null;
+  el("stagesNote").classList.toggle("hidden", !av.stages.some(s => seenAs(s.recipe_name)));
   for (const s of av.stages) {
     const tr = document.createElement("tr");
     const cells = [
@@ -404,7 +448,7 @@ function renderActiveSim(autoFit = true) {
       {t: itemName(s.recipe_name), icon: s.recipe_name},
       {t: entName(s.machine_name), icon: s.machine_name},
       {t: fmtNum(s.required_per_sec, 2)},
-      made && s.recipe_name === lastItem ? {t: fmtNum(made.rate, 2), cls: {slow: "warn", none: "bad"}[short] || "measured"} : {t: fmtNum(s.actual_per_sec, 2)},
+      seenAs(s.recipe_name) ? {t: fmtNum(seenAs(s.recipe_name).rate, 2), cls: {slow: "warn", none: "bad"}[seenAs(s.recipe_name).short] || "measured"} : {t: fmtNum(s.actual_per_sec, 2)},
       {t: `${s.machine_count} (${s.parallel_rows}×)`},
       {t: `${fmtNum(s.max_belt_load_pct)}%${s.dual_lane_output ? " ⇄" : ""}`},
       {t: `${s.inserter_out_count}× ${s.inserter_status}`},
@@ -455,10 +499,12 @@ function renderScoreBreakdown(b) {
   box.appendChild(tbl); box.appendChild(note);
 }
 
+let lineMeasuring = false;
 async function verifyInFactorioOracle() {
   if (!currentSim || !currentSim.sim_id) return;
   const btn = el("btnVerifyOracle");
   btn.disabled = true;
+  lineMeasuring = true;
   btn.textContent = t("verifying_oracle");
   const still = gameClock("line", text => { btn.textContent = `${t("verifying_oracle")} ${text}`; }, true);
   try {
@@ -476,6 +522,7 @@ async function verifyInFactorioOracle() {
     setStatus(`${t("oracle_fail")}: ${err}`, true);
   } finally {
     still();
+    lineMeasuring = false;
     btn.disabled = false;
     btn.textContent = t("btn_verify_oracle");
   }
@@ -506,8 +553,28 @@ const sideRoom = width => width < NARROW_PX ? 86 : 150;
 function fitViewport(w, h, glide = false) {
   const b = el("bpCanvas").getBoundingClientRect();
   const high = b.height - (el("dlgChart").open ? el("dlgChart").offsetHeight + 8 : 0);  // the chart covers the lower part
-  const side = sideRoom(b.width), s = Math.min(1.6, Math.max(0.01, Math.min((b.width - side * 2) / Math.max(1, w), (high - 48) / Math.max(1, h))));  // the badges with amounts stand beside the layout
-  const x = (b.width - w * s) / 2, y = (high - h * s) / 2;
+  // The badges with amounts stand beside the layout; a longer word than "OUT" needs that much more (a phone keeps them on screen itself)
+  const side = sideRoom(b.width) + (b.width < NARROW_PX ? 0 : Math.max(0, outSignWidth(el("bpCanvas").getContext("2d")) - 34));
+  // In a room of this width, with these margins above and below: the scale and where the layout lies
+  const ctx = el("bpCanvas").getContext("2d"), amounts = el("lkAmounts").checked && bpState && w === bpState.cols * BP_CELL;
+  const place = (width, top, bottom) => {
+    const s = Math.min(1.6, Math.max(0.01, Math.min((width - side * 2) / Math.max(1, w), (high - top - bottom) / Math.max(1, h))));
+    const x = (width - w * s) / 2, middle = top + (high - top - bottom - h * s) / 2;
+    // Badges of a low, long layout (a mall) reach far above and below it: they have to fit in the room as well
+    const badges = amounts ? portBadges(ctx, bpState.v, bpState.cols, s * BP_CELL).filter(k => k.side !== "top") : [];
+    const up = Math.min(0, ...badges.map(k => k.p - BADGE_H / 2)), down = Math.max(h * s, ...badges.map(k => k.p + BADGE_H / 2));
+    return {s, x, y: Math.min(Math.max(middle, top - up), high - bottom - down), badges};
+  };
+  // The view buttons must not lie on the layout or its badges: it goes above them or left of them, whichever leaves it bigger
+  const seen = document.querySelector(".stage .view").getBoundingClientRect();
+  const from = seen.left - b.left - 6, below = seen.top - b.top - 6;
+  const covered = p => seen.width > 0 && (p.x + w * p.s > from && p.y + h * p.s > below || p.badges.some(k => {
+    const at = p.x + (k.x + (k.side === "left" ? 0 : 1)) * p.s * BP_CELL + (k.side === "left" ? -k.wide - 4 : 4);
+    const shown = b.width < NARROW_PX ? Math.max(1, Math.min(b.width - k.wide - 1, at)) : at;  // as `drawPorts` puts it
+    return shown + k.wide > from && p.y + k.p + BADGE_H / 2 > below;
+  }));
+  const above = place(b.width, 24, Math.max(24, high - below));
+  const {s, x, y} = [place(b.width, 24, 24), above, place(Math.max(120, from), 24, 24)].filter(p => !covered(p)).sort((p, q) => q.s - p.s)[0] || above;
   if (glide) { glideTo(x, y, s); return; }
   stopGlide();
   panX = x; panY = y; scale = s;

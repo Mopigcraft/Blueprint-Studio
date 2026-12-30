@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import math
 import os
 from pathlib import Path
 import subprocess
 import threading
 import time
+import types
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -27,6 +29,7 @@ from bp_studio.book import block_text, book_text, bundle, test_copy
 from bp_studio.exporter import export_blueprint_string, export_book_string, panel_texts
 from bp_studio.game_clock import watch
 from bp_studio.icons import get_icon_png, icons_available
+from bp_studio.sprites import BIG_PICTURES, get_big_png
 from bp_studio import saves
 from bp_studio import judge, smelting
 from bp_studio.oracle import game_check, oracle_available, ticks_for_rate, verify_variants_in_factorio
@@ -35,11 +38,13 @@ from bp_studio.models import (
     BeaconStrategy,
     BlueprintVariant,
     MachinePreferences,
+    MoreProduct,
     QualityTier,
     StudioConfig,
     SupplyChoices,
     TileMode,
 )
+from bp_studio.multi import is_multi, note_products, orders_of
 from bp_studio.planner import inspect_recipe_supply
 from bp_studio.graph import drawing_extras, production_graph
 from bp_studio.cells import MAX_CELL_MACHINES, MAX_PATTERN_MACHINES
@@ -142,6 +147,7 @@ def _serialize_variant(v: BlueprintVariant, cfg: StudioConfig) -> dict[str, Any]
         "items_per_sec": v.items_per_sec,
         "real_items_per_sec": v.real_items_per_sec,
         "simulated_items_per_sec": v.simulated_items_per_sec,
+        "products": [p.model_dump() for p in v.products],
         "power_mw": v.power_mw,
         "beacons_avg": v.beacons_avg,
         "heat_inputs": v.heat_inputs,  # made to be heated on Aquilo
@@ -206,7 +212,7 @@ def api_read_game_save(req: GameSaveRequest) -> dict[str, Any]:
         raise HTTPException(status_code=409, detail={"code": exc.code, "text": str(exc)}) from exc
 
 
-PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "platforms.js": "text/javascript", "start.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript"}
+PAGE_FILES = {"app.css": "text/css", "i18n.js": "text/javascript", "canvas.js": "text/javascript", "reading.js": "text/javascript", "page.js": "text/javascript", "gear.js": "text/javascript", "supplies.js": "text/javascript", "products.js": "text/javascript", "search.js": "text/javascript", "results.js": "text/javascript", "settings.js": "text/javascript", "saves.js": "text/javascript", "app.js": "text/javascript", "mall.js": "text/javascript", "own.js": "text/javascript", "power.js": "text/javascript", "platforms.js": "text/javascript", "ships.js": "text/javascript", "scrap.js": "text/javascript", "upgrades.js": "text/javascript", "balancers.js": "text/javascript", "start.js": "text/javascript", "find.js": "text/javascript", "tips.js": "text/javascript", "flow.js": "text/javascript", "share.js": "text/javascript", "report.js": "text/javascript", "factoriolab.js": "text/javascript", "running.js": "text/javascript"}
 
 
 @app.get("/static/{name}")
@@ -231,7 +237,7 @@ def lang_file(name: str) -> FileResponse:
 
 @app.get("/api/icon/{name}")
 def api_icon(name: str) -> Response:
-    png = get_icon_png(name)
+    png = get_big_png(name) if name.startswith("big--") else get_icon_png(name)
     if png is None:
         raise HTTPException(status_code=404, detail="Icon not found")
     return Response(
@@ -244,6 +250,29 @@ def api_icon(name: str) -> Response:
 @app.get("/api/telemetry")
 def api_telemetry() -> dict[str, Any]:
     return read_telemetry(active_workers=SESSION_MANAGER.active_workers())
+
+
+@app.get("/api/game-tests")
+def api_game_tests() -> dict[str, int]:
+    """How many games the tests have run on this computer, and how long they went on in the game's own time."""
+    from bp_studio.game_clock import tests_so_far
+
+    return tests_so_far()
+
+
+@app.get("/api/jobs")
+def api_jobs() -> list[dict[str, Any]]:
+    """Everything this program works on now: searches, a mall, an own blueprint, tests asked for by hand."""
+    import time
+
+    jobs = SESSION_MANAGER.running()
+    for kind, held in (("mall", _MALL_JOB), ("own", _OWN_JOB)):
+        job = held.get("job")
+        if job is not None and job.state == "running":
+            jobs.append({"kind": kind, "for": round(time.monotonic() - job.started, 1)})
+    busy = {j["kind"] for j in jobs}
+    return jobs + [{"kind": f"test-{name}", "for": s["elapsed"], "left": s["left"]} for name in ("line", "mall", "power", "platform")
+                   if (s := game_clock.status(name))["running"] and name not in busy]
 
 
 @app.get("/api/names")
@@ -343,6 +372,7 @@ def api_catalog() -> dict[str, Any]:
         "cpu_count": os.cpu_count() or 4,
         "gpu_name": tel["gpu"]["name"],
         "icons_available": icons_available(),
+        "big_pictures": BIG_PICTURES,
         "vlsi_available": vlsi_engine_available(),
         "oracle_available": oracle_available(),
         "game_check": game_check(),
@@ -356,12 +386,28 @@ def api_catalog() -> dict[str, Any]:
 
 @app.post("/api/supply-preview")
 def api_supply_preview(payload: dict[str, Any]) -> dict[str, Any]:
-    recipe = str(payload.get("recipe", ""))
-    supply_raw = payload.get("supply") or {}
+    cfg_raw = payload.get("config") if isinstance(payload.get("config"), dict) else {}
+    recipe = str(payload.get("recipe") or cfg_raw.get("target_recipe") or "")
+    supply_raw = payload.get("supply") or cfg_raw.get("supply") or {}
+    machines_raw = payload.get("machines") or cfg_raw.get("machines") or {}
+    more_raw = payload.get("more_products") if "more_products" in payload else cfg_raw.get("more_products") or []
     try:
         supply = SupplyChoices.model_validate(supply_raw)
-        machines = MachinePreferences.model_validate(payload.get("machines") or {})
-        return inspect_recipe_supply(recipe, supply, machines) | smelting.preview(recipe, machines)
+        machines = MachinePreferences.model_validate(machines_raw)
+        more = [
+            MoreProduct.model_validate({"recipe": m, "items_per_sec": 1.0} if isinstance(m, str) else {"items_per_sec": 1.0, **m})
+            for m in more_raw
+        ]
+        if len(more) > 2:
+            raise ValueError("At most 3 products can be made in one production line.")
+        seen = {recipe}
+        for m in more:
+            if m.recipe in seen:
+                raise ValueError(f"Recipe '{m.recipe}' is listed more than once.")
+            seen.add(m.recipe)
+        base = inspect_recipe_supply(recipe, supply, machines, more_products=more)
+        extra = {"furnaces": []} if more else smelting.preview(recipe, machines)
+        return base | extra
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -727,6 +773,223 @@ def api_platform_verify_stop() -> dict[str, Any]:
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- cargo ships
+
+
+@app.post("/api/ship/build")
+def api_ship_build(payload: dict[str, Any]) -> dict[str, Any]:
+    from bp_studio.ships import ROUTE, blueprint_of, build_ship
+
+    try:
+        ship = build_ship(int(payload.get("cargo_bays", 0)), tuple(str(p) for p in payload.get("route") or ROUTE))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {**ship.summary(), "blueprint": blueprint_of(ship), "view": _serialize_variant(ship.variant, ship.config), "tiles": ship.tiles}
+
+
+# ---------------------------------------------------------------- an order from Fulgora scrap
+
+
+SCRAP_SEARCH_SEC = 150.0
+
+
+def _scrap(payload: dict[str, Any]) -> Any:
+    from bp_studio.scrap_order import OrderRequest
+
+    try:
+        return OrderRequest.model_validate(payload).order()
+    except ValueError as exc:  # ScrapError too
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _scrap_view(factory: Any, config: Any) -> dict[str, Any]:
+    variant, ports = factory.variant, factory.ports
+    holds = {tuple(t): kind for places in (factory.chests, factory.requesters) for kind, at in places.items() for t in at}
+    view = _plant_view(types.SimpleNamespace(variant=variant, config=config, ports=ports))
+    ways = {q["name"]: q["way"] for q in ports}  # a sign of the block stands beside its belt end, not on it: the item says which way
+    for e in view["entities"]:
+        if e["icon_name"]:
+            e["port"] = ways.get(e["icon_name"])
+        if kind := holds.get((e["x"], e["y"])):
+            e["holds"] = kind  # its picture stands on the chest
+    if ports:  # the drawing tells what comes in from what leaves by these two (leavesHere in canvas.js)
+        for way, key in (("in", "raw_inputs_per_sec"), ("out", "byproducts_per_sec")):
+            view[key] = {q["name"]: sum(p["per_sec"] for p in ports if (p["way"], p["name"]) == (way, q["name"])) for q in ports if q["way"] == way}
+    return view
+
+
+def _scrap_plan(order: Any) -> Any:
+    from bp_studio import scrap_order
+
+    try:
+        return scrap_order.plan(order)
+    except scrap_order.TooMuch:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _scrap_answer(result: Any, lines: list[Any] | None = None) -> dict[str, Any]:
+    """The numbers and the drawings: the loop alone at once; with the lines of the search also the whole and the line."""
+    from bp_studio import scrap_order
+
+    config = result.order.config()
+    made = scrap_order.make(result, lines) if lines else None
+    factories = {"whole": made.whole, "ring": made.ring, "line": made.line} if made else {"ring": scrap_order.loop_of(result)}
+    views = {key: _scrap_view(f, config) for key, f in factories.items() if f is not None}
+    return {"ok": True, **scrap_order.summary(result, lines), "views": views}
+
+
+@app.get("/api/scrap/products")
+def api_scrap_products() -> dict[str, list[str]]:
+    """`here`: what belongs to Fulgora, shown first; `rest`: everything else that scrap gives."""
+    from bp_studio.scrap_order import of_fulgora, products
+
+    return {"here": list(of_fulgora()), "rest": [n for n in products() if n not in of_fulgora()]}
+
+
+@app.get("/api/upgrades/options")
+def api_upgrades_options() -> dict[str, Any]:
+    from bp_studio import upgrades
+
+    return upgrades.options()
+
+
+@app.post("/api/upgrades/build")
+def api_upgrades_build(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate mappings and build a Factorio 2.1 upgrade planner string."""
+    from bp_studio import upgrades
+
+    raw_rules = payload.get("rules")
+    if raw_rules is None:
+        raw_rules = payload.get("mappers")
+    if not isinstance(raw_rules, list):
+        raise HTTPException(status_code=400, detail="Upgrade rules must be a list.")
+    icons = payload.get("icons")
+    if icons is not None and not isinstance(icons, list):
+        raise HTTPException(status_code=400, detail="Icons must be a list.")
+    try:
+        return upgrades.build_upgrade_planner(
+            raw_rules,
+            label=str(payload.get("label") or ""),
+            description=str(payload.get("description") or ""),
+            icons=[str(x) for x in icons] if icons is not None else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/balancers/options")
+def api_balancers_options() -> dict[str, Any]:
+    from bp_studio.balancers import page
+
+    return page.options()
+
+
+@app.post("/api/balancers/build")
+def api_balancers_build(payload: dict[str, Any]) -> dict[str, Any]:
+    from bp_studio.balancers import page
+
+    try:
+        variant, facts = page.build(int(payload.get("n", 0)), int(payload.get("m", 0)), str(payload.get("tier") or "transport-belt"),
+                                    str(payload.get("goal") or "area"), bool(payload.get("unlimited")))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    view = _serialize_variant(variant, StudioConfig(belt_tier=facts["tier"]))
+    return {**facts, "blueprint": page.blueprint_string(variant), "view": view}
+
+
+@app.post("/api/scrap/plan")
+def api_scrap_plan(payload: dict[str, Any]) -> dict[str, Any]:
+    """The loop and the numbers, at once. An order too large is an answer, with the most that can be had."""
+    from bp_studio import scrap_order
+
+    order = _scrap(payload)
+    try:
+        result = _scrap_plan(order)
+    except scrap_order.TooMuch as exc:
+        return {"ok": False, "worst": exc.worst, "most_per_min": scrap_order.most_per_min(order), "most_loops": scrap_order.MOST_LOOPS,
+                "loop_scrap": exc.most, "loops_needed": math.ceil(1 / exc.share) if exc.share > 0 else None}
+    return _scrap_answer(result)
+
+
+@app.post("/api/scrap/start")
+def api_scrap_start(payload: dict[str, Any]) -> dict[str, Any]:
+    """Starts the search for the line; follow it with /api/sim/{sim_id}, stop it with /api/sim/{sim_id}/stop."""
+    from bp_studio import scrap_order
+
+    try:
+        part = _scrap_plan(_scrap(payload)).order  # what one loop is to make
+    except scrap_order.TooMuch as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    req = SimRequest(config=part.config(cpu_workers=3, add_lamps=False), max_time_sec=SCRAP_SEARCH_SEC, simulator_only=True,
+                     auto_verify_oracle=False, save_result=False)
+    try:
+        return {"sim_id": SESSION_MANAGER.start_simulation(req)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/scrap/book")
+def api_scrap_book(payload: dict[str, Any]) -> dict[str, Any]:
+    """The book of the order with the line that the search `sim_id` found."""
+    from bp_studio import scrap_order
+
+    order = _scrap(payload.get("order") or {})
+    sim_id = str(payload.get("sim_id", ""))
+    sim = SESSION_MANAGER.get_sim(sim_id)
+    if sim is None:
+        raise HTTPException(status_code=404, detail="Simulation not found.")
+    with sim.lock:
+        lines = list(sim.variants)
+    if not lines or sim.req.config.target_recipe != order.product:
+        raise HTTPException(status_code=400, detail=sim.error or f"No line found for {order.product}")
+    lang = str((payload.get("order") or {}).get("lang", "en"))
+    try:
+        result = _scrap_plan(order)
+        check = bool(payload.get("check")) and scrap_order.can_check()  # minutes in the game: the page asks again until it is done
+        job = _scrap_check(sim_id, result, lines, start=check and not payload.get("follow"))
+        if job and check and job.thread.is_alive():
+            return {"ok": True, "checking": True}
+        if job and job.made:
+            result._made[:] = [(lines[0], job.made)]
+        return {**_scrap_answer(result, lines), "blueprint": scrap_order.book(result, lines, lang)}
+    except ValueError as exc:  # TooMuch and a line that cannot be given its stations
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class _ScrapCheck:
+    """The layouts of one search run in the game, in the background."""
+
+    def __init__(self, result: Any, lines: list[Any]) -> None:
+        from bp_studio import scrap_order
+
+        self.stop, self.made = threading.Event(), None
+
+        def work() -> None:
+            try:
+                self.made = scrap_order.make(result, lines, scrap_order.game_check(result, self.stop.is_set))
+            except ValueError:
+                pass  # `book` says what is wrong
+
+        self.thread = threading.Thread(target=work, daemon=True)
+        self.thread.start()
+
+
+_SCRAP_CHECKS: dict[tuple[str, str, float, str | None], _ScrapCheck] = {}
+_SCRAP_CHECKS_LOCK = threading.Lock()
+
+
+def _scrap_check(sim_id: str, result: Any, lines: list[Any], start: bool) -> _ScrapCheck | None:
+    """The test of these layouts, if there was one; with `start` it begins, also again after it was stopped."""
+    key = (sim_id, result.order.product, result.asked.per_min, result.order.belt)
+    with _SCRAP_CHECKS_LOCK:
+        old = _SCRAP_CHECKS.get(key)
+        if start and (old is None or old.stop.is_set() and not old.thread.is_alive()):
+            _SCRAP_CHECKS[key] = _ScrapCheck(result, lines)
+        return _SCRAP_CHECKS.get(key)
+
+
 @app.post("/api/sim/start")
 def api_sim_start(req: SimRequest) -> dict[str, Any]:
     try:
@@ -740,6 +1003,9 @@ def api_sim_start(req: SimRequest) -> dict[str, Any]:
 
 @app.post("/api/sim/{sim_id}/stop")
 def api_sim_stop(sim_id: str) -> dict[str, Any]:
+    for key, job in list(_SCRAP_CHECKS.items()):  # the test in the game of a scrap order stops too
+        if key[0] == sim_id:
+            job.stop.set()
     if not SESSION_MANAGER.stop_sim(sim_id):
         raise HTTPException(status_code=404, detail="Simulation not found.")
     return {"sim_id": sim_id, "stopping": True}
@@ -827,6 +1093,7 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         "target_recipe": sim.req.config.target_recipe,
         "no_heating": sim.no_heating,  # heating was wanted and no heated layout can be made: why
         "target_items_per_sec": sim.req.config.target_items_per_sec,
+        "more_products": [p.model_dump() for p in sim.req.config.more_products],
         "cpu_workers": sim.req.config.cpu_workers,
         "placement_evals": pl_evals,
         "routing_evals": rt_evals,
@@ -903,11 +1170,16 @@ def api_sim_milestone_verify(sim_id: str, name: str) -> dict[str, Any]:
     if not oracle_available():
         raise HTTPException(status_code=503, detail="Local Factorio 2.1 executable not found on this machine.")
     cfg = sim.req.config
-    report = _measured([v], cfg, measure_ticks=ticks_for_rate(cfg.target_items_per_sec))
+    ticks = max(ticks_for_rate(o.items_per_sec) for o in orders_of(cfg)) if is_multi(cfg) else ticks_for_rate(cfg.target_items_per_sec)
+    report = _measured([v], cfg, measure_ticks=ticks)
     if report["ok"] and report["results"]:
         with sim.lock:
-            v.real_items_per_sec = report["results"][0]["real_items_per_sec"]
-            score_variant(v, sim.req.objective, cfg.target_items_per_sec)
+            if is_multi(cfg) and "real_products" in report["results"][0]:
+                note_products(v, report["results"][0]["real_products"], alone=False)
+                score_variant(v, sim.req.objective, sum(o.items_per_sec for o in orders_of(cfg)))
+            else:
+                v.real_items_per_sec = report["results"][0]["real_items_per_sec"]
+                score_variant(v, sim.req.objective, cfg.target_items_per_sec)
             sim.version += 1
     return report
 
@@ -1081,10 +1353,22 @@ def api_sim_verify_oracle(sim_id: str) -> dict[str, Any]:
     if not oracle_available():
         raise HTTPException(status_code=503, detail="Local Factorio 2.1 executable not found on this machine.")
 
-    ticks = max(ticks_for_rate(own.get(v.variant_id, cfg).target_items_per_sec) for v in variants)
+    if is_multi(cfg) and not own:
+        ticks = max(ticks_for_rate(o.items_per_sec) for o in orders_of(cfg))
+    else:
+        ticks = max(ticks_for_rate(own.get(v.variant_id, cfg).target_items_per_sec) for v in variants)
     report = _measured(  # a book is tested whole, its many blocks need more time
         variants if own else variants[:4], cfg, measure_ticks=ticks, timeout_sec=900.0 if own else 300.0, own=own or None
     )
+    if is_multi(cfg) and report["ok"]:
+        real_prod = {r["variant_id"]: r["real_products"] for r in report["results"] if "real_products" in r}
+        with sim.lock:
+            for v in variants:
+                if v.variant_id in real_prod:
+                    note_products(v, real_prod[v.variant_id], alone=False)
+            sim.oracle_report = report
+            sim.version += 1
+        return report
     with sim.lock:
         sim.oracle_report = report
     return report

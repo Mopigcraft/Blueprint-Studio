@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/app.css?v=__V__"/>
 </head>
 <body class="bare">
+  <div class="topbar">
   <header class="top">
     <div class="brand"><span>Blueprint Studio</span> <small id="appVersion"></small></div>
     <button id="btnMode" class="btn mode-btn" type="button" data-i18n-title="md_change"><span id="btnModeName"></span></button>
@@ -17,8 +18,12 @@
       <button class="tab-btn" type="button" role="tab" data-step="4" data-i18n="ml_s4"></button>
     </nav>
     <div class="ask" role="group" data-i18n-label="ask_lbl">
+    <div class="line">
     <button class="btn product" type="button" data-i18n-title="find_hint" onclick="openDlg('dlgProduct')"><span id="selectedTargetBadge">Electronic Circuit</span></button>
-    <div class="rate"><input id="numRate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="8" data-i18n-label="target_rate" data-i18n-title="rate_hint"/><button id="btnUnit" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n-title="unit_hint"></button><div id="unitMenu" class="menu down" role="menu"></div><span id="rateNote" class="rate-note" role="status"></span></div>
+    <div class="rate"><input id="numRate" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="8" data-i18n-label="target_rate" data-i18n-title="rate_hint"/><button id="btnUnit" class="btn unit" type="button" aria-haspopup="menu" aria-expanded="false" data-i18n-title="unit_hint"></button><div id="unitMenu" class="menu down" role="menu"></div><span id="rateNote" class="rate-note" role="status"></span></div>
+    <button id="btnAddProduct" class="btn icon add-product" type="button" data-i18n-title="add_product" data-i18n-label="add_product">+</button>
+    </div>
+    <div id="moreList"></div>
     </div>
     <b id="lblRateMin" class="count rate-min"></b>
     <div class="seg" role="group" data-i18n-label="seg_lbl">
@@ -30,8 +35,11 @@
     <button id="btnShare" class="btn icon" type="button" data-i18n-title="sh_copy" data-i18n-label="sh_copy"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></button>
     <button id="btnOptions" class="btn icon" type="button" onclick="openDlg('dlgOptions')" data-i18n-title="b_options" data-i18n-label="b_options"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-2.88 1.2V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-2.9-1.2l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0-1.2-2.88H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.2-2.9l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 2.88-1.2V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 2.9 1.2l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0 1.2 2.88H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg></button>
     <button id="btnStop" class="btn stop hidden" type="button" data-i18n="btn_stop">Stop</button>
+    <button id="btnOn" class="btn hidden" type="button" data-i18n="btn_on" data-i18n-title="btn_on_tip">Search on</button>
     <button id="btnStart" class="btn primary" type="button" data-i18n="btn_start">Start</button>
   </header>
+  <div id="running" role="group" data-i18n-label="run_lbl"></div>
+  </div>
 
   <main class="stage">
     <canvas id="bpCanvas"></canvas>
@@ -44,7 +52,7 @@
       <b id="workingWhat"></b><span data-i18n="working_1"></span><span id="workingLive" class="live"></span>
     </div>
     <div id="gameWarn" class="game-warn" role="status" hidden><span id="gameWarnText"></span><button class="btn" type="button" onclick="el('gameWarn').hidden = true" data-i18n="b_close">Close</button></div>
-    <div id="emptyHint"><b data-i18n="empty_title"></b><span data-i18n="empty_1"></span><div id="loopFirst" class="planet-note quiet" role="status"><div><p id="loopFirstText"></p></div></div></div>
+    <div id="emptyHint"><b data-i18n="empty_title"></b><span data-i18n="empty_1"></span><div id="ownTabNote" class="planet-note quiet" role="status"><div><p><span data-i18n="ot_title"></span><button id="btnOwnTabNote" class="btn" type="button" data-i18n="ot_go"></button></p></div></div><div id="loopFirst" class="planet-note quiet" role="status"><div><p id="loopFirstText"></p></div></div></div>
     <div id="noResult" class="hidden" role="alert"><b data-i18n="none_title"></b><span id="noResultWhy"></span>
       <ul><li data-i18n="none_try1"></li><li data-i18n="none_try2"></li><li data-i18n="none_try3"></li></ul>
       <details><summary data-i18n="none_log"></summary><pre id="noResultLog"></pre></details>
@@ -60,6 +68,10 @@
       <button id="findSaved" class="find-saved" type="button" hidden></button>
     </div>
     <div class="view">
+      <div id="legend" class="legend">
+        <button id="btnLegend" class="btn" type="button" aria-expanded="false" aria-controls="legendList" data-i18n="b_legend">Legend</button>
+        <div id="legendList" role="group" data-i18n-label="b_legend"></div>
+      </div>
       <details class="layers"><summary class="btn" data-i18n="look">Look</summary>
         <div>
           <label class="tick"><input id="ovBeacon" type="checkbox"/> <span data-i18n="ov_beacon">Beacon range</span></label>
@@ -69,6 +81,10 @@
           <label class="tick"><input id="lkFluids" type="checkbox" checked/> <span data-i18n="lk_fluids"></span></label>
           <label class="tick"><input id="lkAmounts" type="checkbox" checked/> <span data-i18n="lk_amounts"></span></label>
           <label class="tick"><input id="lkModules" type="checkbox" checked/> <span data-i18n="lk_modules"></span></label>
+          <label class="tick"><input id="lkItems" type="checkbox" checked/> <span data-i18n="lk_items"></span></label>
+          <label class="tick"><input id="lkMove" type="checkbox"/> <span data-i18n="lk_move"></span></label>
+          <label class="tick"><input id="lkDots" type="checkbox"/> <span data-i18n="lk_dots_bg"></span></label>
+          <label class="tick"><input id="lkSimple" type="checkbox"/> <span data-i18n="lk_simple"></span></label>
           <label class="tick ml-only"><input id="lkRequesters" type="checkbox" checked/> <span data-i18n="lk_requesters"></span></label>
           <label class="tick"><span data-i18n="lk_modstyle"></span> <select id="lkStyle"><option value="dots" data-i18n="lk_dots"></option><option value="icons" data-i18n="lk_icons"></option></select></label>
           <label class="field"><span data-i18n="lk_size"></span><input id="lkSize" type="range" min="0.7" max="1.8" step="0.1" value="1.4"/></label>
@@ -121,6 +137,7 @@
       <div id="catPills" class="chips"></div>
       <label id="wrapUnlocked" class="tick hidden"><input id="chkUnlocked" type="checkbox"/> <span data-i18n="gs_only"></span></label>
       <div id="recipeGrid" class="recipe-grid"></div>
+      <div id="waysMenu" class="ways-menu" popover="auto" role="menu" data-i18n-label="rp_ways"></div>
       <label class="field"><span><span data-i18n="target_rate"></span>: <output id="outRate" class="rate-now"></output></span><input id="rngRate" type="range" min="0" max="1000" step="1" value="442"/></label>
     </div></dialog>
 
@@ -137,6 +154,7 @@
           <label class="tick"><input type="radio" name="labUnit" value="h"/> <span data-i18n="lab_per_h"></span></label>
         </fieldset>
         <div id="labList" class="flab-list" role="radiogroup" data-i18n-label="lab_products"></div>
+        <fieldset id="labAlso" class="flab-ask flab-also" hidden><legend data-i18n="lab_also"></legend><div id="labAlsoList"></div></fieldset>
         <p id="labNone" class="score-note warn" data-i18n="lab_nothing"></p>
         <details id="labOthersBox" open><summary id="labOthersHead"></summary><ul id="labOthers" class="flab-others"></ul></details>
         <div id="labPlan" aria-live="polite"></div>
@@ -181,6 +199,7 @@
             <div id="furnaceFuel" class="planet-note quiet"><div><p><span data-i18n="furnace_coal"></span> <span data-i18n="furnace_full"></span></p></div></div></div>
         </div></div>
         <div class="field"><span class="pw-label"><label for="selModulePreset" data-i18n="mod_preset"></label><button id="modTip" class="btn icon" type="button" data-i18n-title="tip_prod_or_speed_t" data-i18n-label="tip_prod_or_speed_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button><button id="beaconTip" class="btn icon" type="button" data-i18n-title="tip_next_beacon_t" data-i18n-label="tip_next_beacon_t"><img class="ico-sm" alt="" data-tip-icon="beacon"/></button></span><select id="selModulePreset"></select></div>
+        <div id="noProdNote" class="planet-note quiet" role="status"><div><p></p></div></div>
         <div id="qualityNote" class="planet-note quiet" role="status"><div><p data-i18n="quality_last"></p></div></div>
         <div class="cols">
           <label class="field"><span data-i18n="mach_elec"></span><select id="selMachElec"></select></label>
@@ -198,15 +217,18 @@
       <!-- How the factory is laid out: under the supplies on a wide window, after the technology on a narrow one -->
       <section class="shape">
         <div class="field" id="wrapSpeed"><span data-i18n="speed_lbl"></span><div id="speedPicks" class="chips"></div><span class="hint" data-i18n="speed_note"></span></div>
-        <div class="cols">
+        <details id="copiesBox" class="filter-box copies"><summary><span data-i18n="copies_t"></span> <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l5 5 5-5"/></svg></summary>
+        <div class="copies-in">
           <label class="field"><span data-i18n="tile_axis"></span><select id="selTile"></select><span class="hint" data-i18n="tile_note"></span></label>
           <label class="field"><span data-i18n="mod_lbl"></span><select id="selModules">
             <option value="row" data-i18n="mod_row"></option>
             <option value="puzzle" data-i18n="mod_puzzle"></option>
             <option value="tower" data-i18n="mod_tower"></option>
+            <option value="long_rows" data-i18n="mod_long_rows"></option>
             <option value="repeat" data-i18n="mod_repeat"></option>
           </select><span class="hint" data-i18n="mod_note"></span></label>
-        </div>
+          <ul class="copies-how"><li data-of="row" data-i18n="mod_d_row"></li><li data-of="puzzle" data-i18n="mod_d_puzzle"></li><li data-of="tower" data-i18n="mod_d_tower"></li><li data-of="long_rows" data-i18n="mod_d_long_rows"></li><li data-of="repeat" data-i18n="mod_d_repeat"></li></ul>
+        </div></details>
         <label class="field"><span data-i18n="heating_lbl"></span><select id="selHeating">
           <option value="auto" data-i18n="heating_auto"></option>
           <option value="yes" data-i18n="heating_yes"></option>
@@ -216,6 +238,7 @@
         <label class="tick" data-i18n-title="add_lamps_tip"><input id="chkLamps" type="checkbox" checked/> <span data-i18n="add_lamps"></span></label>
         <label class="tick" data-i18n-title="add_roboports_tip"><input id="chkRoboports" type="checkbox"/> <span data-i18n="add_roboports"></span></label>
         <label class="tick"><input id="chkWeaving" type="checkbox" checked/> <span data-i18n="belt_weaving"></span></label>
+        <label class="tick" data-i18n-title="stacked_in_tip"><input id="chkStacked" type="checkbox"/> <span data-i18n="stacked_in"></span></label>
         <label class="tick" data-i18n-title="long_shapes_tip"><input id="chkLong" type="checkbox"/> <span data-i18n="long_shapes"></span></label>
       </section>
       <section class="wide">
@@ -255,10 +278,34 @@
       </div>
       <p data-i18n="wl_made"></p>
       <p data-i18n="wl_open"></p>
+      <p class="game-tests" hidden></p>
       <p class="welcome-fan" data-i18n="wl_fan"></p>
       <div class="welcome-act">
         <a class="btn" href="https://github.com/Mopigcraft/Blueprint-Studio" target="_blank" rel="noopener" data-i18n="wl_github"></a>
         <button id="btnWelcomeGo" class="btn primary" type="button" data-i18n="wl_go"></button>
+      </div>
+    </div></dialog>
+
+  <dialog id="dlgOwnTab" class="welcome" style="--w:480px" aria-labelledby="ownTabTitle">
+    <div class="welcome-art" aria-hidden="true"><i data-icon="solid-fuel"></i></div>
+    <div class="dlg-body welcome-body">
+      <h2 id="ownTabTitle" data-i18n="ot_title"></h2>
+      <p data-i18n="ot_what"></p>
+      <p data-i18n="ot_oil"></p>
+      <div class="welcome-act">
+        <button class="btn" type="button" data-close data-i18n="ot_stay"></button>
+        <button id="btnOwnTab" class="btn primary" type="button" data-i18n="ot_go"></button>
+      </div>
+    </div></dialog>
+
+  <dialog id="dlgScrapDemo" class="welcome" style="--w:480px" aria-labelledby="scDemoTitle">
+    <div class="welcome-art" aria-hidden="true"><i data-icon="scrap"></i></div>
+    <div class="dlg-body welcome-body">
+      <h2 id="scDemoTitle" data-i18n="sc_demo_title"></h2>
+      <p data-i18n="sc_demo_what"></p>
+      <p data-i18n="sc_demo_try"></p>
+      <div class="welcome-act">
+        <button class="btn primary" type="button" data-close data-i18n="sc_demo_ok"></button>
       </div>
     </div></dialog>
 
@@ -277,6 +324,7 @@
     <div class="dlg-body">
       <h3 data-i18n="op_proof"></h3>
       <label class="tick"><input id="chkAutoOracle" type="checkbox" checked/> <span data-i18n="auto_oracle"></span></label>
+      <p class="hint game-tests" hidden></p>
       <label class="tick"><input id="chkAutoSave" type="checkbox" checked/> <span data-i18n="sv_auto"></span></label>
       <h3 data-i18n="op_end"></h3>
       <label class="tick"><input id="chkSound" type="checkbox"/> <span data-i18n="op_sound"></span></label>
@@ -337,7 +385,7 @@
         <div class="scroll-x"><table><thead><tr><th>#</th><th data-i18n="th_rec"></th><th data-i18n="th_bld"></th><th data-i18n="th_req"></th><th data-i18n="th_act"></th><th data-i18n="th_mach"></th><th data-i18n="th_belt"></th><th data-i18n="th_ins"></th><th data-i18n="th_pwr"></th></tr></thead><tbody id="stagesTbody"></tbody></table></div></div>
       <div id="tabAi" class="tab-page hidden"><div id="scoreBox"></div><div id="aiDiagList"></div><div id="auditList"></div></div>
       <div id="tabBp" class="tab-page hidden"><textarea id="txtBlueprint" readonly data-i18n-placeholder="bp_ph"></textarea>
-        <button id="btnCopyBook" class="btn" type="button" data-i18n="btn_copy_book"></button></div>
+        <button id="btnCopyBook" class="btn soft" type="button" data-i18n="btn_copy_book"></button></div>
     </div></dialog>
 
   <dialog id="dlgSaves" style="--w:900px"><div class="dlg-head"><h2 data-i18n="b_saves"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
@@ -413,20 +461,29 @@
       </div>
       <div class="mall-page hidden" data-page="2">
         <p class="score-note" data-i18n="ml_s2_d"></p>
+        <div class="ml-hand"><button id="mlHandTip" class="btn icon" type="button" data-i18n-title="tip_mall_by_hand_t" data-i18n-label="tip_mall_by_hand_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button><p class="score-note" data-i18n="ml_by_hand"></p></div>
         <p id="mlProblems" class="score-note warn hidden" role="status"></p>
         <div id="mlTable" class="ml-table"></div>
       </div>
       <div class="mall-page hidden" data-page="3">
         <p class="score-note" data-i18n="ml_s3_d"></p>
         <div class="ml-gear">
+          <div class="field ml-layout-box">
+            <span data-i18n="ml_g_layout"></span>
+            <div id="mlLayout" class="chips ml-layout" role="radiogroup" data-i18n-label="ml_g_layout">
+              <button type="button" class="om-btn" role="radio" data-layout="blocks" aria-checked="true" data-i18n="ml_lay_blocks"></button>
+              <button type="button" class="om-btn" role="radio" data-layout="strip" aria-checked="false" data-i18n="ml_lay_strip"></button>
+              <button type="button" class="om-btn" role="radio" data-layout="wagon" aria-checked="false" data-i18n="ml_lay_wagon"></button>
+            </div>
+            <p id="mlLayoutHint" class="ml-muted ml-layout-hint"></p>
+          </div>
           <div class="field"><span data-i18n="ml_g_belt"></span><div id="mlBelt" class="ml-pick"></div></div>
           <div class="field"><span data-i18n="ml_g_inserter"></span><div id="mlInserter" class="ml-pick"></div></div>
           <div class="field"><span data-i18n="ml_g_machine"></span><div id="mlMachine" class="ml-pick"></div></div>
           <div class="field"><span data-i18n="ml_g_pole"></span><div id="mlPole" class="ml-pick"></div></div>
           <div class="field"><span data-i18n="ml_g_chest"></span><div id="mlChest" class="ml-pick"></div></div>
-          <div class="field"><span data-i18n="ml_g_fill"></span><input id="mlFill" type="text"/></div>
-          <div class="field" id="mlSearchField"><span data-i18n="ml_g_search"></span><input id="mlSearchSec" type="text"/></div>
-          <p class="ml-muted ml-feed-hint" data-i18n="ml_blocks_hint"></p>
+          <label class="field"><span data-i18n="ml_g_fill"></span><input id="mlFill" type="text"/></label>
+          <label class="field" id="mlSearchField"><span data-i18n="ml_g_search"></span><input id="mlSearchSec" type="text"/></label>
         </div>
       </div>
       <!-- Next to steps 1-3 on wide screens: what the mall holds so far -->
@@ -451,9 +508,9 @@
           <aside class="ml-side">
             <div id="mlKpis" class="ml-kpis"></div>
             <div class="ml-actions">
-              <button id="mlCopyBook" class="btn primary" type="button" data-i18n="ml_copy_book"></button>
-              <button id="mlCopyWhole" class="btn" type="button" data-i18n="ml_copy_whole"></button>
-              <button id="mlVerify" class="btn soft" type="button" data-i18n="ml_verify"></button>
+              <button id="mlCopyBook" class="btn soft" type="button" data-i18n="ml_copy_book"></button>
+              <button id="mlCopyWhole" class="btn soft" type="button" data-i18n="ml_copy_whole"></button>
+              <button id="mlVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button>
               <button id="mlRebuild" class="btn" type="button" data-i18n="ml_rebuild"></button>
             </div>
             <div id="mlSegments" class="ml-segs"></div>
@@ -482,6 +539,7 @@
     <div class="own-body">
       <aside class="ml-side">
         <label class="ow-field"><span data-i18n="ow_text"></span><textarea id="owText" rows="4" spellcheck="false" autocomplete="off" data-i18n-placeholder="ow_text_ph"></textarea></label>
+        <p id="owError" class="say-error" role="alert"></p>
         <label id="owBookBox" class="ow-field ow-fold folded"><span data-i18n="ow_book"></span><select id="owBook"></select></label>
         <div id="owAskBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="ow_ask"></span><div id="owAsk" class="ow-ask"></div></div>
         <button id="owRead" class="btn" type="button" data-i18n="ow_read"></button>
@@ -517,7 +575,12 @@
       <div class="ow-right">
         <div id="owSwitch" class="chips ow-switch folded" role="group"><button class="om-btn" type="button" data-show="before" data-i18n="ow_before"></button><button class="om-btn" type="button" data-show="after" data-i18n="ow_after"></button></div>
         <p id="owEmpty" class="ow-empty" data-i18n="ow_empty"></p>
-        <div id="owStageSlot" class="ml-stage" role="img" data-i18n-label="ow_drawing"></div>
+        <div id="owStageSlot" class="ml-stage" role="img" data-i18n-label="ow_drawing">
+          <div id="owLive" class="ml-live" hidden aria-hidden="true">
+            <svg class="cogs" viewBox="27 -2 106 78" width="34" height="25"><g class="cog big"><path/><circle r="10"/></g><g class="cog small"><path/><circle r="6"/></g></svg>
+            <span></span>
+          </div>
+        </div>
       </div>
     </div>
     <footer class="mall-foot">
@@ -531,6 +594,7 @@
   <section id="powerView" class="mall own hidden" data-i18n-label="md_power">
     <div class="own-body">
       <aside class="ml-side">
+        <p id="pwError" class="say-error" role="alert"></p>
         <div class="ow-field"><span class="pw-label"><span data-i18n="pw_kind"></span><button id="pwKindTip" class="btn icon tip-off" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span>
           <div id="pwKind" class="pw-kinds" role="group" data-i18n-label="pw_kind">
             <button class="pw-kind" type="button" data-kind="steam"><i data-icon="steam-engine"></i><span data-i18n="pw_steam"></span></button>
@@ -543,7 +607,7 @@
           </div></div>
         <p id="pwKindWhat" class="ml-muted"></p>
         <div id="pwPlanetBox" class="ow-field ow-fold ow-tall folded"><span class="pw-label"><label for="pwPlanet" data-i18n="pw_planet"></label><button id="pwSunTip" class="btn icon" type="button" data-i18n-title="pw_tip" data-i18n-label="pw_tip"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><select id="pwPlanet"><option value="nauvis"></option><option value="vulcanus"></option><option value="gleba"></option><option value="fulgora"></option><option value="aquilo" disabled></option></select></div>
-        <div id="pwBlockBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_shape"></span><div id="pwBlock" class="pw-kinds" role="group" data-i18n-label="pw_shape"></div><small id="pwBlockWhat"></small></div>
+        <div id="pwBlockBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_shape"></span><div id="pwBlock" class="pw-kinds" role="group" data-i18n-label="pw_shape"></div><small id="pwBlockWhat"></small><label class="ow-check"><input id="pwByPower" type="checkbox"/><span data-i18n="pw_by_power"></span></label></div>
         <div id="pwBurnBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_burn"></span><div id="pwBurn" class="pw-kinds" role="group" data-i18n-label="pw_burn"><button class="pw-kind" type="button" data-burn="0"><i data-icon="medium-electric-pole"></i><span data-i18n="pw_by_power"></span></button><button class="pw-kind" type="button" data-burn="1"><i data-icon="spoilage"></i><span data-i18n="pw_burn_on"></span></button></div></div>
         <div id="pwBurnItemsBox" class="ow-field ow-fold ow-tall folded"><span data-i18n="pw_burn_items"></span><div id="pwBurnItems"></div><small id="pwBurnSum"></small></div>
         <label id="pwBurnTopBox" class="ow-check ow-fold folded"><input id="pwBurnTop" type="checkbox"/><span data-i18n="pw_burn_top"></span></label>
@@ -569,7 +633,7 @@
         <label id="pwRoboBox" class="ow-check ow-fold folded"><input id="pwRobo" type="checkbox"/><span data-i18n="pw_robo"></span></label>
         <div id="pwResult" class="ow-result hidden">
           <div id="pwKpis" class="ml-kpis"></div>
-          <div class="pw-actions"><button id="pwCopy" class="btn primary" type="button" data-i18n="btn_copy_bp"></button><button id="pwVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button></div>
+          <div class="pw-actions"><button id="pwCopy" class="btn soft" type="button" data-i18n="btn_copy_bp"></button><button id="pwVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button></div>
           <p id="pwSaid" class="ow-said" role="status"></p>
           <p id="pwNote" class="ow-limit"></p>
           <div id="pwNeedsBox" class="ow-fold ow-tall pw-part"><h4 data-i18n="ow_needs"></h4><ul id="pwNeeds" class="ow-list ow-also"></ul></div>
@@ -595,14 +659,36 @@
   <section id="platformView" class="mall own hidden" data-i18n-label="md_platform">
     <div class="own-body">
       <aside class="ml-side">
+        <p id="pfError" class="say-error" role="alert"></p>
+        <div id="pfKind" class="pw-kinds" role="group" data-i18n-label="sh_kind">
+          <button class="pw-kind" type="button" data-kind="science"><i data-icon="space-science-pack"></i><span data-i18n="sh_science"></span></button>
+          <button class="pw-kind" type="button" data-kind="ship"><i data-icon="thruster"></i><span data-i18n="sh_ship"></span></button>
+        </div>
+        <div id="pfScience" class="pf-part">
         <div class="ow-field"><span class="pw-label"><span data-i18n="pf_size"></span><button id="pfTip" class="btn icon" type="button" data-i18n-label="tip_space_science_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button></span><div id="pfSizes" class="chips" role="group" data-i18n-label="pf_size"></div><small data-i18n="pf_what"></small></div>
         <div id="pfResult" class="ow-result hidden">
           <div id="pfKpis" class="ml-kpis"></div>
-          <div class="pw-actions"><button id="pfCopy" class="btn primary" type="button" data-i18n="btn_copy_bp"></button><button id="pfVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button></div>
+          <div class="pw-actions"><button id="pfCopy" class="btn soft" type="button" data-i18n="btn_copy_bp"></button><button id="pfVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button></div>
           <p id="pfSaid" class="ow-said" role="status"></p>
           <p class="ow-limit" data-i18n="pf_down"></p>
           <p class="ml-muted" data-i18n="pf_needs"></p>
           <h4 data-i18n="pf_send"></h4><ul id="pfSend" class="ow-list ow-also"></ul>
+        </div>
+        </div>
+        <div id="shipPanel" class="pf-part hidden">
+          <p class="ml-muted" data-i18n="sh_what"></p>
+          <div class="ow-field"><span data-i18n="sh_route"></span><div id="shRoutes" class="sh-routes" role="group" data-i18n-label="sh_route"></div></div>
+          <div class="ow-field"><span data-i18n="sh_bays"></span><div id="shBays" class="chips" role="group" data-i18n-label="sh_bays"></div><small data-i18n="sh_bays_d"></small></div>
+          <div id="shResult" class="ow-result hidden">
+            <div id="shKpis" class="ml-kpis"></div>
+            <div class="pw-actions sh-actions"><button id="shCopy" class="btn soft" type="button" data-i18n="btn_copy_bp"></button></div>
+            <p class="ow-limit" data-i18n="sh_over_nauvis"></p>
+            <p id="shSlots" class="ow-limit"></p>
+            <p class="ml-muted" data-i18n="sh_times"></p>
+            <h4 data-i18n="sh_research"></h4><ul id="shResearch" class="ow-list ow-also"></ul>
+            <h4 data-i18n="pf_send"></h4><ul id="shSend" class="ow-list ow-also"></ul>
+            <p id="shMeasured" class="ml-muted"></p>
+          </div>
         </div>
       </aside>
       <div class="ow-right">
@@ -618,6 +704,163 @@
       <button id="pfStop" class="btn stop hidden" type="button" data-i18n="ow_stop"></button>
     </footer>
   </section>
+
+  <section id="scrapView" class="mall own hidden" data-i18n-label="md_scrap">
+    <div class="own-body">
+      <aside class="ml-side">
+        <div id="scError" class="say-error" role="alert"></div>
+        <p class="ow-limit" data-i18n="sc_demo_note"></p>
+        <p class="ml-muted" data-i18n="sc_what"></p>
+        <div class="ow-field"><span data-i18n="sc_product"></span><button id="scProduct" class="btn sc-product" type="button" aria-haspopup="dialog"></button></div>
+        <div class="ow-field"><span data-i18n="target_rate"></span><div id="scRateBox"></div></div>
+        <button id="scMost" class="btn ow-fold folded" type="button"></button>
+        <button id="scMoreBtn" class="btn sc-more" type="button" aria-expanded="false" aria-controls="scMore" data-i18n="sc_more"></button>
+        <div id="scMore" class="ow-fold ow-tall sc-adv folded">
+          <label class="ow-field"><span data-i18n="sc_belt"></span><select id="scBelt"></select></label>
+        </div>
+        <div id="scResult" class="ow-result hidden">
+          <p id="scLoops" class="ow-limit hidden"></p>
+          <div id="scKpis" class="ml-kpis"></div>
+          <h4 data-i18n="sc_flow"></h4>
+          <ul id="scFlow" class="ow-list ow-also"></ul>
+          <p class="ml-muted" data-i18n="sc_flow_d"></p>
+          <div id="scMachinesBox" class="pf-part hidden"><h4 data-i18n="sc_machines"></h4><ul id="scMachines" class="ow-list ow-also"></ul></div>
+          <h4 data-i18n="sc_bring"></h4>
+          <ul id="scBring" class="ow-list ow-also"></ul>
+          <button id="scStart" class="btn primary" type="button" data-i18n="btn_start"></button>
+          <button id="scStop" class="btn stop hidden" type="button" data-i18n="btn_stop"></button>
+          <div id="scBookBox" class="pf-part hidden">
+            <div id="scPages" class="sc-pages" role="group" data-i18n-label="sc_pages">
+              <button class="pw-kind" type="button" data-page="whole" data-i18n="sc_page_whole"></button>
+              <button class="pw-kind" type="button" data-page="ring" data-i18n="sc_page_ring"></button>
+              <button class="pw-kind" type="button" data-page="line" data-i18n="sc_page_line"></button>
+            </div>
+            <div class="pw-actions sh-actions"><button id="scCopy" class="btn soft" type="button" data-i18n="sc_copy"></button><button id="scCheck" class="btn hidden" type="button" data-i18n="sc_check"></button></div>
+          </div>
+          <p id="scJoin" class="ml-muted"></p>
+          <p id="scHow" class="ow-limit" data-i18n="sc_how"></p>
+          <p id="scSizes" class="ml-muted"></p>
+          <p id="scMeasured" class="ml-muted"></p>
+        </div>
+      </aside>
+      <div class="ow-right">
+        <p id="scEmpty" class="ow-empty" data-i18n="sc_empty"></p>
+        <div id="scStageSlot" class="ml-stage" role="img" data-i18n-label="sc_drawing">
+          <div id="scWorking" class="working hidden" aria-hidden="true">
+            <svg class="cogs" viewBox="0 0 150 96" width="225" height="144">
+              <g class="cog big"><path/><circle r="10"/></g>
+              <g class="cog small"><path/><circle r="6"/></g>
+              <path class="lane" d="M6 84H144"/><path class="flow" d="M6 84H144"/>
+            </svg>
+            <b id="scWorkingWhat"></b><span data-i18n="working_1"></span><span id="scWorkingLive" class="live"></span>
+          </div>
+          <div id="scLive" class="ml-live" hidden role="status">
+            <svg class="cogs" viewBox="27 -2 106 78" width="34" height="25" aria-hidden="true"><g class="cog big"><path/><circle r="10"/></g><g class="cog small"><path/><circle r="6"/></g></svg>
+            <span id="scLiveText"></span>
+            <button id="scLiveStop" class="btn" type="button" data-i18n="ow_stop"></button>
+          </div>
+        </div>
+        <div id="scWait" class="pw-wait" role="status"><i aria-hidden="true"></i><span data-i18n="sc_counting"></span></div>
+      </div>
+    </div>
+    <footer class="foot sc-foot">
+      <ol id="scSteps" class="steps"></ol>
+      <span id="scStatus" class="ml-muted" role="status"></span>
+      <span id="scTime" class="nums"></span>
+      <div class="gauges" aria-hidden="true"><div class="gauge"><span data-mini="CPU">CPU</span><div class="meter"><div data-bar="cpu"></div></div></div><div class="gauge"><span data-mini="RAM">RAM</span><div class="meter"><div data-bar="ram"></div></div></div></div>
+      <button id="scAlgo" class="btn" type="button" data-i18n="algorithms"></button>
+      <button id="scChart" class="btn" type="button" data-i18n="b_chart"></button>
+    </footer>
+  </section>
+
+  <section id="upgradesView" class="mall own hidden" data-i18n-label="md_upgrades">
+    <div class="own-body up-body">
+      <aside class="ml-side">
+        <p id="upError" class="say-error" role="alert"></p>
+        <div class="up-intro">
+          <p class="ml-muted" data-i18n="up_what"></p>
+          <div class="up-tips-row">
+            <button id="upQualityTip" class="btn icon" type="button" data-i18n-title="tip_upgrade_quality_t" data-i18n-label="tip_upgrade_quality_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg></button>
+            <button id="upBpTip" class="btn icon" type="button" data-i18n-title="tip_upgrade_blueprint_t" data-i18n-label="tip_upgrade_blueprint_t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2V16h5v-.1c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg></button>
+          </div>
+        </div>
+        <div class="ow-field">
+          <span data-i18n="up_presets"></span>
+          <div id="upPresets" class="pw-kinds up-presets" role="group" data-i18n-label="up_presets"></div>
+        </div>
+        <p id="upEmptySide" class="ow-limit" data-i18n="up_empty_side"></p>
+        <div id="upResult" class="ow-result hidden">
+          <div class="pw-actions">
+            <button id="upCopy" class="btn soft" type="button" data-i18n="up_copy"></button>
+            <button id="upClear" class="btn" type="button" data-i18n="up_clear"></button>
+          </div>
+          <div id="upKpis" class="ml-kpis up-kpis"></div>
+          <div class="up-icons-row"><span class="ml-muted" data-i18n="up_icons"></span><div id="upIcons" class="up-icons"></div></div>
+          <label class="ow-field"><span data-i18n="up_string"></span><textarea id="upString" rows="2" readonly spellcheck="false" data-i18n-label="up_string"></textarea></label>
+          <p class="ml-muted" data-i18n="paste_how"></p>
+        </div>
+        <label class="ow-field"><span data-i18n="up_label"></span><input id="upLabel" type="text" maxlength="64" autocomplete="off" data-i18n-placeholder="up_label_ph"/></label>
+        <label class="ow-field"><span data-i18n="up_desc"></span><input id="upDesc" type="text" maxlength="200" autocomplete="off" data-i18n-placeholder="up_desc_ph"/></label>
+      </aside>
+      <div class="up-right">
+        <div class="up-toolbar">
+          <div id="upFamilies" class="chips up-families" role="group" data-i18n-label="up_families"></div>
+          <button id="upAddBtn" class="btn primary up-add" type="button" data-i18n="up_add"></button>
+        </div>
+        <div id="upQualityWarn" class="planet-note up-qwarn" role="status">
+          <div>
+            <p><span data-i18n="up_q_warn"></span> <button id="upFixQuality" class="btn" type="button" data-i18n="up_q_fix"></button></p>
+          </div>
+        </div>
+        <div id="upEmpty" class="up-empty">
+          <b data-i18n="up_empty_t"></b>
+          <span data-i18n="up_empty_d"></span>
+        </div>
+        <div id="upFilterEmpty" class="up-empty hidden">
+          <span data-i18n="up_filter_empty"></span>
+          <button id="upShowAll" class="btn" type="button" data-i18n="up_fam_all"></button>
+        </div>
+        <div id="upRows" class="up-rows hidden" role="list" data-i18n-label="up_rules_lbl"></div>
+      </div>
+    </div>
+    <footer class="mall-foot">
+      <span id="upStatus" class="ml-muted" role="status"></span>
+      <div class="grow"></div>
+      <span id="upCount" class="ml-muted nums"></span>
+    </footer>
+  </section>
+
+  <section id="balancersView" class="mall own hidden" data-i18n-label="md_balancers">
+    <div class="own-body">
+      <aside class="ml-side">
+        <p id="blError" class="say-error" role="alert"></p>
+        <p class="ml-muted" data-i18n="bl_what"></p>
+        <div class="ow-field"><span data-i18n="bl_in"></span><div id="blIn" class="bl-count" role="group" data-i18n-label="bl_in"></div></div>
+        <div class="ow-field"><span data-i18n="bl_out"></span><div id="blOut" class="bl-count" role="group" data-i18n-label="bl_out"></div></div>
+        <label class="ow-field"><span data-i18n="bl_belt"></span><select id="blBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option><option value="turbo-transport-belt"></option></select></label>
+        <div class="ow-field"><span data-i18n="bl_goal"></span><div id="blGoal" class="bl-goal" role="group" data-i18n-label="bl_goal"></div></div>
+        <label class="ow-check"><input id="blFull" type="checkbox"/><span data-i18n="bl_full"></span></label>
+        <div id="blResult" class="ow-result hidden">
+          <div id="blKpis" class="ml-kpis"></div>
+          <div class="pw-actions"><button id="blCopy" class="btn soft" type="button" data-i18n="btn_copy_bp"></button></div>
+          <p id="blNote" class="ow-limit"></p>
+          <p class="ml-muted" data-i18n="paste_how"></p>
+        </div>
+      </aside>
+      <div class="ow-right">
+        <p id="blEmpty" class="ow-empty" data-i18n="bl_empty"></p>
+        <div id="blStageSlot" class="ml-stage" role="img" data-i18n-label="bl_drawing"></div>
+      </div>
+    </div>
+    <footer class="mall-foot"><span id="blStatus" class="ml-muted" role="status"></span></footer>
+  </section>
+
+  <dialog id="dlgScrap" style="--w:760px" aria-labelledby="scTitle"><div class="dlg-head"><h2 id="scTitle" data-i18n="sc_product"></h2><button class="btn" type="button" data-close data-i18n="b_close">Close</button></div>
+    <div class="dlg-body">
+      <input id="scSearch" type="text" data-i18n-placeholder="search_ph" data-i18n-label="search_ph"/>
+      <p id="scNone" class="ml-muted hidden" data-i18n="sc_none"></p>
+      <div id="scGrid" class="recipe-grid"></div>
+    </div></dialog>
 
   <div id="modePick" class="mode-pick hidden" role="dialog" aria-modal="true" data-i18n-label="md_title">
     <div class="mode-box">
@@ -638,6 +881,16 @@
         <button class="mode-card" type="button" data-mode="platform">
           <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="18" width="20" height="14" rx="2"/><path d="M14 22H4M14 28H4M34 22h10M34 28h10M24 18v-8M20 10h8M19 32l-3 8M29 32l3 8"/></svg>
           <b data-i18n="md_platform"></b><span data-i18n="md_platform_d"></span></button>
+        <button class="mode-card" type="button" data-mode="scrap">
+          <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 12h12l5 8M35 20l1-7M35 20l-7-1M40 28l-6 11h-9M25 39l5-5M25 39l5 5M15 39l-7-11 5-9M13 19l-7 2M13 19l2 7"/></svg>
+          <b data-i18n="md_scrap"></b><span data-i18n="md_scrap_d"></span></button>
+        <button class="mode-card" type="button" data-mode="upgrades">
+          <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="36" height="36" rx="4"/><path d="M24 34V14M15 23l9-9 9 9"/><path d="M16 34h16"/></svg>
+          <b data-i18n="md_upgrades"></b><span data-i18n="md_upgrades_d"></span></button>
+        <!-- Balancers are not ready to be shown (31.12.2026): without "hidden", and with "balancers" back in start.js, the tab is here again -->
+        <button class="mode-card hidden" type="button" data-mode="balancers">
+          <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h12l16 20h12M4 34h12l16-20h12"/><rect x="20" y="9" width="8" height="30" rx="2"/></svg>
+          <b data-i18n="md_balancers"></b><span data-i18n="md_balancers_d"></span></button>
       </div>
     </div>
   </div>
@@ -727,6 +980,7 @@ if (API) {
   check();
 })();
 </script>
+<div id="whyNot" class="why-not" role="status"></div>
 <script type="application/json" id="prefs">__PREFS__</script>
 <!-- scripts: tools/build_site.py loads these through BP_SCRIPTS on GitHub Pages -->
 <script src="/static/i18n.js?v=__V__"></script>
@@ -740,8 +994,10 @@ if (API) {
 <script src="/static/lang/zh-CN.js?v=__V__"></script>
 <script src="/static/canvas.js?v=__V__"></script>
 <script src="/static/page.js?v=__V__"></script>
+<script src="/static/reading.js?v=__V__"></script>
 <script src="/static/gear.js?v=__V__"></script>
 <script src="/static/supplies.js?v=__V__"></script>
+<script src="/static/products.js?v=__V__"></script>
 <script src="/static/search.js?v=__V__"></script>
 <script src="/static/results.js?v=__V__"></script>
 <script src="/static/settings.js?v=__V__"></script>
@@ -751,6 +1007,10 @@ if (API) {
 <script src="/static/own.js?v=__V__"></script>
 <script src="/static/power.js?v=__V__"></script>
 <script src="/static/platforms.js?v=__V__"></script>
+<script src="/static/ships.js?v=__V__"></script>
+<script src="/static/scrap.js?v=__V__"></script>
+<script src="/static/upgrades.js?v=__V__"></script>
+<script src="/static/balancers.js?v=__V__"></script>
 <script src="/static/start.js?v=__V__"></script>
 <script src="/static/find.js?v=__V__"></script>
 <script src="/static/tips.js?v=__V__"></script>
@@ -758,6 +1018,7 @@ if (API) {
 <script src="/static/share.js?v=__V__"></script>
 <script src="/static/report.js?v=__V__"></script>
 <script src="/static/factoriolab.js?v=__V__"></script>
+<script src="/static/running.js?v=__V__"></script>
 <!-- /scripts -->
 </body>
 </html>

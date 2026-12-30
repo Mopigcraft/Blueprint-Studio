@@ -132,3 +132,17 @@ def test_a_station_of_every_fluid_fills_its_chest_in_the_game() -> None:
     for m in res["machines"]:
         planned = mall_stations.minutes(next(p for p in req.products if p.recipe == m["recipe"]), req)
         assert m["full_min"] is not None and m["full_min"] <= planned * 1.5 + 0.5, (m, planned)
+
+
+@pytest.mark.skipif(not oracle_available(), reason="Factorio is not installed")
+def test_stations_that_share_a_pipe_fill_their_chests_from_one_inlet_in_the_game() -> None:
+    """One infinity pipe for each fluid, at the single inlet: a station the joined pipes miss would stay empty."""
+    req = _req(["concrete", "refined-concrete", "teslagun", "tesla-turret", "railgun", "railgun-turret", "ice-platform",
+                "turbo-transport-belt", "turbo-splitter", "transport-belt", "inserter"])
+    built = build(req)
+    assert sum(f["edge"] == "joined" for f in built["fluids"]) == 4
+    res = verify(built, req.fill_minutes)
+    assert res["ok"] and res["failed"] == 0, res
+    for m in res["machines"]:
+        if not m["head"] and not m["helper"]:
+            assert m["full_min"] is not None, m

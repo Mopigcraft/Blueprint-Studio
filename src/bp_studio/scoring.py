@@ -105,13 +105,33 @@ def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
 
     A layout that was measured and misses its rate counts with the measured rate. One that reaches it counts with the plan:
     what is left is the chance of the measurement.
+    For multi-product layouts (`v.products`), the useful rate follows the worst share of plan among all products.
     """
     from bp_studio.feeds import extra_belts  # feeds needs the oracle, which needs this module
+    from bp_studio.multi import variant_worst_share
     from bp_studio.oracle import reaches_rate
 
-    rate, got = v.items_per_sec, measured_rate(v)
-    if got is not None and not reaches_rate(got, min(target, rate), v.stages[-1].recipe_name if v.stages else ""):
-        rate = got
+    if v.products:
+        planned_total = sum(p.planned for p in v.products)
+        eff_target = max(target, planned_total)
+        share = variant_worst_share(v)
+        if share is not None:
+            all_ok = all(
+                reaches_rate(
+                    (p.measured if p.measured is not None else p.simulated) or 0.0,
+                    p.planned,
+                    p.recipe,
+                )
+                for p in v.products
+            )
+            rate = planned_total if all_ok else planned_total * share
+        else:
+            rate = planned_total
+    else:
+        rate, got = v.items_per_sec, measured_rate(v)
+        if got is not None and not reaches_rate(got, min(target, rate), v.stages[-1].recipe_name if v.stages else ""):
+            rate = got
+        eff_target = target
 
     b = compute_score(
         objective=objective,
@@ -121,7 +141,7 @@ def score_variant(v: BlueprintVariant, objective: str, target: float) -> None:
         transport_tiles=sum(e.width * e.height for e in v.entities if e.role in ("in_belt", "out_belt", "pipe")),
         power_mw=v.power_mw,
         items_per_sec=rate,
-        target=target,
+        target=eff_target,
         extra_belts=extra_belts(v),
     )
     v.score = b.score

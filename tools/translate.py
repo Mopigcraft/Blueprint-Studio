@@ -252,12 +252,13 @@ def run(lang: str, missing_only: bool) -> None:
     from bp_studio.book import TEXT as BOOK
     from bp_studio.mall import TEXT as MALL
     from bp_studio.mall_blocks import TEXT as BLOCKS
+    from bp_studio.scrap_order import TEXT as SCRAP
 
     # with --missing, the words it already has stay as they are: a new pass would only say them differently
     path = WORDS / f"{lang}.json"
     old = json.loads(path.read_text(encoding="utf-8")) if missing_only and path.exists() else {}
     server: dict = dict(old)
-    for name, table in (("book", BOOK["en"]), ("mall", MALL["en"]), ("mall_blocks", BLOCKS["en"])):
+    for name, table in (("book", BOOK["en"]), ("mall", MALL["en"]), ("mall_blocks", BLOCKS["en"]), ("scrap", SCRAP["en"])):
         have = old.get(name, {})
         todo_s = {f"{name}.{k}": v for k, v in table.items() if k not in have}
         got, _bad = _translate_strings(lang, todo_s, {}, gloss) if todo_s else ({}, [])

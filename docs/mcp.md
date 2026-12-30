@@ -18,6 +18,9 @@ Serwer MCP pozwala agentowi (Claude Code, Claude Desktop i inne) zaplanować, za
 | `design_blueprint` | zaczyna szukanie, oddaje `job_id` |
 | `design_mall` | zaczyna projekt malla: wiele przedmiotów, po jednej maszynie na każdy, oddaje `job_id` |
 | `design_power_plant` | elektrownia na podane MW: parowa, słoneczna, jądrowa, fuzyjna, z wież grzewczych albo z piorunów; od razu, bez szukania |
+| `design_platform` | platforma kosmiczna nad Nauvis, która robi naukę kosmiczną (45 albo 75 na minutę); od razu |
+| `design_ship` | statek towarowy między dwiema planetami, 0–8 ładowni; od razu |
+| `design_scrap_order` | tyle a tyle produktu na minutę ze złomu z Fulgory: pętla i liczby od razu, cała fabryka po ok. 150 s przez `design_status` |
 | `design_status` | postęp, najlepszy wynik, na końcu blueprint, lista materiałów i miejsca wejść |
 | `stop_design` | przerywa zadanie |
 | `check_blueprint` | co robi cudzy blueprint, ile na sekundę, co go ogranicza |
@@ -121,7 +124,7 @@ Download `blueprint-studio-mcp-<version>-windows.mcpb` from [Releases](https://g
 - Factorio 2.1 + Space Age is optional. Without it (or with `--no-game`) every rate comes from the simulator.
 
 ### Tools
-`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_power_plant` (a steam, solar, nuclear, fusion, heating tower or lightning plant for the megawatts you ask; instant), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
+`plan_factory` (stages, machines, inputs; instant), `design_blueprint` (starts a search, returns `job_id`), `design_mall` (many building items, one machine each; returns `job_id`), `design_power_plant` (a steam, solar, nuclear, fusion, heating tower or lightning plant for the megawatts you ask; instant), `design_platform` (a platform over Nauvis that makes space science; instant), `design_ship` (a cargo ship between two planets, 0 to 8 cargo bays; instant), `design_scrap_order` (so much of a product a minute from Fulgora scrap: the loop and the numbers at once, the whole factory after about 150 s through `design_status`), `design_status` (progress, best result, at the end the blueprint, materials and where inputs come in), `stop_design`, `check_blueprint` (what an existing blueprint does and what limits it), `improve_blueprint` (smaller or faster), `find_recipes` (names, and what is unsupported and why). Every result says in `rate_source` whether a rate is from the `game` or the `simulator`.
 
 ### Only what you have (`plan_factory`, `design_blueprint`)
 | Field | What it does |

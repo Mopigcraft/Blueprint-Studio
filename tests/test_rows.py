@@ -380,3 +380,86 @@ def test_a_cell_says_the_size_it_has_in_a_puzzle() -> None:
     cells = _strip_layouts(cfg, cfg.beacon_strategy)
     assert cells
     assert all(v.occupied_tiles == _space(make_piece(v, cfg)) for v in cells)
+
+
+def _row_gaps(piece) -> set[int]:
+    ms = [e for e in piece.entities if e.role == "primary"]
+    gaps: set[int] = set()
+    for y in {e.y for e in ms}:
+        line = sorted((e for e in ms if e.y == y), key=lambda e: e.x)
+        gaps.update(b.x - a.x2 for a, b in zip(line, line[1:]))
+    return gaps
+
+
+def test_solid_fuel_rows_need_no_gaps_between_machines() -> None:
+    """Shifted beacons and underground pipes in pipe rows eliminate the 1-tile gaps that inflated 15x23=345."""
+    cfg = StudioConfig(
+        target_recipe="solid-fuel-from-petroleum-gas", target_items_per_sec=30.0,
+        belt_tier="fast-transport-belt", inserter_tier="bulk-inserter",
+        module_preset=ModulePreset.MIDGAME_TIER2, beacon_strategy=BeaconStrategy.AUTO,
+    )
+    dag = solve_production_dag(cfg)
+    pieces = row_pieces(dag.stages, cfg)
+    assert pieces
+    compact_two_belt = [p for p in pieces if p.width * p.height <= 300 and _row_gaps(p) == {0} and len(p.outputs) <= 2]
+    assert compact_two_belt
+    for p in compact_two_belt:
+        _well_placed(p)
+        assert share(p.entities, dag.stages, cfg) >= 1.0
+        _fed_everywhere(p)
+
+
+@pytest.mark.parametrize(
+    ("recipe", "rate", "belt", "preset", "max_area"),
+    [
+        ("battery", 15.0, "fast-transport-belt", ModulePreset.MIDGAME_TIER2, 600),
+        ("explosives", 15.0, "fast-transport-belt", ModulePreset.MIDGAME_TIER2, 330),
+        ("plastic-bar", 45.0, "express-transport-belt", ModulePreset.MAX_PROD_SPEED_BEACONS, 210),
+    ],
+)
+def test_fluid_rows_with_beacons_pack_without_machine_gaps(recipe: str, rate: float, belt: str, preset: ModulePreset, max_area: int) -> None:
+    """Underground pipes in fluid rows leave pole gaps so beacons behind pipes do not force gaps between plants."""
+    cfg = StudioConfig(
+        target_recipe=recipe, target_items_per_sec=rate, belt_tier=belt,
+        inserter_tier="bulk-inserter", module_preset=preset, beacon_strategy=BeaconStrategy.AUTO,
+    )
+    dag = solve_production_dag(cfg)
+    pieces = row_pieces(dag.stages, cfg)
+    assert pieces
+    best = pieces[0]
+    assert best.width * best.height <= max_area
+    assert _row_gaps(best) == {0}
+    assert check_fluids(best.entities) == []
+    assert share(best.entities, dag.stages, cfg) >= 1.0
+    _fed_everywhere(best)
+    assert works_with_one_lane(_whole(best, dag, cfg), cfg)
+
+
+def test_strip_pieces_skips_overloaded_output_lane() -> None:
+    """A single row drops onto one belt lane only: 45/s plastic on a blue belt (22.5/s per lane) must not be offered."""
+    cfg = StudioConfig(
+        target_recipe="plastic-bar", target_items_per_sec=45.0,
+        belt_tier="express-transport-belt", inserter_tier="bulk-inserter",
+        module_preset=ModulePreset.MAX_PROD_SPEED_BEACONS, beacon_strategy=BeaconStrategy.AUTO,
+    )
+    dag = solve_production_dag(cfg)
+    assert strip_pieces(dag.stages[0], cfg, cfg.beacon_strategy) == []
+
+
+def test_solid_fuel_without_gaps_in_factorio() -> None:
+    """Real Factorio verification for the gap-free 13x23 solid fuel layout."""
+    from bp_studio.oracle import oracle_available, reaches_rate, verify_variants_in_factorio
+
+    if not oracle_available():
+        pytest.skip("Factorio not installed")
+    cfg = StudioConfig(
+        target_recipe="solid-fuel-from-petroleum-gas", target_items_per_sec=30.0,
+        belt_tier="fast-transport-belt", inserter_tier="bulk-inserter",
+        module_preset=ModulePreset.MIDGAME_TIER2, beacon_strategy=BeaconStrategy.AUTO,
+    )
+    dag = solve_production_dag(cfg)
+    piece = next(p for p in row_pieces(dag.stages, cfg) if _row_gaps(p) == {0} and len(p.outputs) <= 2 and p.width * p.height <= 300)
+    v = _whole(piece, dag, cfg)
+    rep = verify_variants_in_factorio([v], cfg, measure_ticks=14_400, warmup=72_000)
+    assert rep["ok"] and rep["results"]
+    assert reaches_rate(rep["results"][0]["real_items_per_sec"], 30.0, cfg.target_recipe)

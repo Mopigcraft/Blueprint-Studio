@@ -3,8 +3,9 @@
 const TIPS = [
   ["tips_g_prod", ["less_than_planned", "prod_or_speed", "next_beacon", "one_lane", "scrap_jam"]],
   ["tips_g_power", ["steam_row", "power_spiral", "fuel_choice", "solid_fuel_from", "solar_where", "nuclear_size", "reactor_shape", "fulgora_stock", "gleba_burn"]],
-  ["tips_g_mall", ["mall_slots", "priority_stock"]],
+  ["tips_g_mall", ["mall_slots", "mall_by_hand", "priority_stock"]],
   ["tips_g_space", ["space_science"]],
+  ["tips_g_upgrades", ["upgrade_quality", "upgrade_blueprint"]],
 ];
 let tipShown = "less_than_planned";
 
@@ -63,6 +64,7 @@ function openTips(id) {
 el("modTip").onclick = () => openTips("prod_or_speed");
 el("beaconTip").onclick = () => openTips("next_beacon");
 el("mlSlotsTip").onclick = () => openTips("mall_slots");
+el("mlHandTip").onclick = () => openTips("mall_by_hand");
 el("pfTip").onclick = () => openTips("space_science");
 for (const i of document.querySelectorAll("img[data-tip-icon]")) i.replaceWith(makeIcon(i.dataset.tipIcon));
 

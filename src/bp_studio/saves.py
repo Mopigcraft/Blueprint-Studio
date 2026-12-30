@@ -7,6 +7,7 @@ Deleted ones go to `saves/trash`.
 
 from __future__ import annotations
 
+import base64
 from datetime import datetime
 import hashlib
 import json
@@ -16,10 +17,11 @@ from pathlib import Path
 import re
 import threading
 from typing import Any
+import zlib
 
-from bp_studio import __version__
+from bp_studio import __version__, storms
 from bp_studio.catalog import RECIPES
-from bp_studio.exporter import export_blueprint_string
+from bp_studio.exporter import export_blueprint_string, to_draftsman_blueprint
 from bp_studio.models import BlueprintVariant, StudioConfig
 from bp_studio.paths import HOME
 
@@ -100,6 +102,26 @@ def all_saves(trash: bool = False) -> list[dict[str, Any]]:
     return sorted(found, key=lambda f: str(f["created"]), reverse=True)
 
 
+def _page(text: str) -> dict[str, Any]:
+    return json.loads(zlib.decompress(base64.b64decode(text[1:])))
+
+
+def _text(data: dict[str, Any]) -> str:
+    return "0" + base64.b64encode(zlib.compress(json.dumps(data, separators=(",", ":")).encode(), 9)).decode()
+
+
+def _guarded(layout: BlueprintVariant, cfg: StudioConfig, text: str) -> tuple[BlueprintVariant, str]:
+    """A layout for Fulgora saved without lightning rods (before 1.6.0) gets them, in its blueprint too: the same
+    name and description as before."""
+    new = storms.with_rods(layout) if storms.on_fulgora(cfg) else layout
+    if new is layout:
+        return layout, text
+    old = _page(text)["blueprint"]
+    bp = to_draftsman_blueprint(new, cfg, old.get("description"))
+    bp.label = old.get("label")
+    return new, bp.to_string()
+
+
 def load(save_id: str) -> tuple[dict[str, Any], BlueprintVariant, StudioConfig]:
     """KeyError also for a file that is no save (any more)."""
     with _lock:
@@ -107,10 +129,26 @@ def load(save_id: str) -> tuple[dict[str, Any], BlueprintVariant, StudioConfig]:
         try:
             data = json.loads(p.read_text(encoding="utf-8-sig"))
             layout = BlueprintVariant.model_validate(data.pop("layout"))
+            changed: dict[str, str] = {}  # the old blueprint of a block -> the one with rods
             for b in data.get("book_layouts") or []:
-                BlueprintVariant.model_validate(b["layout"]), StudioConfig.model_validate(b["config"]), b["blueprint"]
+                one, cfg = BlueprintVariant.model_validate(b["layout"]), StudioConfig.model_validate(b["config"])
+                new, text = _guarded(one, cfg, b["blueprint"])
+                if new is not one:
+                    changed[b["blueprint"]] = text
+                    b["layout"], b["blueprint"] = new.model_dump(mode="json"), text
+            cfg = StudioConfig.model_validate(data["settings"]["config"])
             data["blueprint"]
-            return {**data, "id": save_id}, layout, StudioConfig.model_validate(data["settings"]["config"])
+            if not data.get("book_layouts"):
+                layout, data["blueprint"] = _guarded(layout, cfg, data["blueprint"])
+            elif changed:
+                book = _page(data["blueprint"])
+                pages = {json.dumps(_page(old)["blueprint"]["entities"], sort_keys=True): _page(new)["blueprint"] for old, new in changed.items()}
+                for page in book["blueprint_book"]["blueprints"]:
+                    if fresh := pages.get(json.dumps(page["blueprint"].get("entities"), sort_keys=True)):
+                        page["blueprint"].update({k: fresh[k] for k in ("entities", "wires") if k in fresh})
+                data["blueprint"] = _text(book)
+                layout = BlueprintVariant.model_validate(data["book_layouts"][0]["layout"])
+            return {**data, "id": save_id}, layout, cfg
         except BROKEN as exc:
             raise KeyError(save_id) from exc
 
@@ -133,20 +171,36 @@ def save(
     `book`: a book of blocks (`book.bundle`): `v` is its first block, and the file keeps all of them with their instructions."""
     cfg = StudioConfig.model_validate(settings["config"])
     fingerprint = _print_of(v) if book is None else hashlib.sha256("".join(_print_of(b["layout"]) for b in book["layouts"]).encode()).hexdigest()[:16]
+    more_key = [(p.recipe, p.items_per_sec) for p in cfg.more_products]
     with _lock:
-        old = next((f for f in all_saves() if f.get("fingerprint") == fingerprint and f["recipe"] == cfg.target_recipe), None)
+        old = next(
+            (
+                f for f in all_saves()
+                if f.get("fingerprint") == fingerprint
+                and f["recipe"] == cfg.target_recipe
+                and [(p["recipe"], p["items_per_sec"]) for p in ((f.get("settings") or {}).get("config") or {}).get("more_products") or []] == more_key
+            ),
+            None,
+        )
         if old:
             return {**old, "existed": True}
         now = datetime.now()
-        stem = f"{now:%Y-%m-%d_%H%M%S}_{cfg.target_recipe}_{cfg.target_items_per_sec:g}s"
+        if cfg.more_products:
+            tag = "_".join([cfg.target_recipe, *(p.recipe for p in cfg.more_products)])[:60]  # only what `_ID` takes, else it cannot be opened
+            stem = f"{now:%Y-%m-%d_%H%M%S}_{tag}"
+            default_name = " + ".join([f"{cfg.target_recipe} {cfg.target_items_per_sec:g}/s", *(f"{p.recipe} {p.items_per_sec:g}/s" for p in cfg.more_products)])
+        else:
+            stem = f"{now:%Y-%m-%d_%H%M%S}_{cfg.target_recipe}_{cfg.target_items_per_sec:g}s"
+            default_name = f"{cfg.target_recipe} {cfg.target_items_per_sec:g}/s"
         p, n = folder() / f"{stem}.json", 1
         while p.exists():
             n += 1
             p = folder() / f"{stem}_{n}.json"
         data = {
-            "name": name.strip()[:120] or f"{cfg.target_recipe} {cfg.target_items_per_sec:g}/s", "note": "", "tags": [], "star": False,
+            "name": name.strip()[:120] or default_name, "note": "", "tags": [], "star": False,
             "version": __version__, "created": now.isoformat(timespec="seconds"), "auto": auto,
             "recipe": cfg.target_recipe, "goal": cfg.target_items_per_sec, "real": v.real_items_per_sec, "simulated": v.simulated_items_per_sec,
+            **({"products": [pr.model_dump() for pr in v.products]} if v.products else {}),
             "width": v.tile_width, "height": v.tile_height, "area": v.area, "copies": v.copies, "power_mw": v.power_mw,
             "inputs": v.raw_inputs_per_sec, "byproducts": v.byproducts_per_sec, "fingerprint": fingerprint,
             "settings": settings, "log": log, "blueprint": export_blueprint_string(v, cfg), "layout": v.model_dump(mode="json"),

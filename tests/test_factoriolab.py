@@ -11,7 +11,7 @@ import zlib
 from pathlib import Path
 
 from bp_studio.catalog import BELTS, RECIPES
-from test_page import _node, _part, _read
+from test_page import LANGS, _has, _node, _part, _read
 
 SAMPLE_FOLDER = Path(__file__).parent / "data"
 SAMPLE = (SAMPLE_FOLDER / "factoriolab_sample.csv").read_text(encoding="utf-8")
@@ -29,6 +29,14 @@ const cat = {json.dumps(_catalog())};
 (async () => console.log(JSON.stringify(await Promise.all({json.dumps(texts)}.map(x => labRead(x, cat))))))();
 """
     return _node(code)
+
+
+def test_a_pasted_address_is_told_apart_from_the_list() -> None:
+    texts = ["https://factoriolab.github.io/2x1?o=iron-plate*60&v=11", "  http://factoriolab.github.io/list\n",
+             '"https://factoriolab.github.io/?z=abc"', "http is not an address", "https://x.y/z\nItem,Items\nfoo,1"]
+    assert [got.get("error") == "address" for got in _read_lists(*texts)] == [True, True, True, False, False]
+    for lang in LANGS:
+        _has(lang, "lab_err_address")
 
 
 def test_the_sample_list() -> None:

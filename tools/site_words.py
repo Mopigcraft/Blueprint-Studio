@@ -44,9 +44,9 @@ CSS = ("body{margin:0;background:#242220;color:#e8e2d8;font:17px/1.6 system-ui,s
 
 
 def words(code: str) -> dict[str, str]:
-    """The plain texts of a language file (the few written as functions are not needed here)."""
+    """The plain texts of a language file (the few written as functions are not needed here), English for what it lacks."""
     text = (LANG / f"{code}.js").read_text(encoding="utf-8")
-    return {k: json.loads(v) for k, v in re.findall(r'^  (\w+): ("(?:[^"\\]|\\.)*"),$', text, re.M)}
+    return ({} if code == "en" else words("en")) | {k: json.loads(v) for k, v in re.findall(r'^  (\w+): ("(?:[^"\\]|\\.)*"),$', text, re.M)}
 
 
 def _table(rows: list[list[str]]) -> str:

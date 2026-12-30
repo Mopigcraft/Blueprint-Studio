@@ -13,7 +13,7 @@ below; one belt per plant, with both things on it, saves the row.
 
 from __future__ import annotations
 
-from bp_studio.catalog import BELTS, get_fluidbox_ports
+from bp_studio.catalog import BELTS, get_fluidbox_ports, stack_in
 from bp_studio.layout import gap_pole
 from bp_studio.models import Direction21, PlacedEntity, StudioConfig
 from bp_studio.pieces import Piece, Port
@@ -36,7 +36,7 @@ def fluid_pieces(stages: list[StagePlan], cfg: StudioConfig) -> list[Piece]:
     belt = BELTS[cfg.belt_tier]
     share = min(1.0, 1.03 * s.exact_machines / s.machine_count)
     items = [(i, r * share) for i, r in s.item_inputs_each]
-    if any(r > belt.items_per_sec / 2 * 0.98 for _, r in items):
+    if any(r > belt.items_per_sec / 2 * stack_in(cfg, i) * 0.98 for i, r in items):
         return []  # each thing keeps to one lane of its plant's belt
     name, count, capacity = choose_inserter(sum(r for _, r in items), cfg, 3)
     if count != 1 or capacity < sum(r for _, r in items) * 0.95:

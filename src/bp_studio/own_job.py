@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
+import json
 import threading
 import time
 from collections.abc import Callable
@@ -102,6 +104,9 @@ def in_game(o: own.Own, layouts: list[tuple[str, str, list[own.OwnEntity]]],
     return {r["id"]: r["rate"] for r in out["results"] if not r.get("error")}, out["error"]
 
 
+_LAST_COUNT: dict[str, tuple[str, set[str], tuple[own.Own, own.Answer]]] = {}  # one blueprint: the last one counted
+
+
 class OwnJob:
     PICTURE_EVERY = 1.5
 
@@ -113,6 +118,7 @@ class OwnJob:
         self.error: str | None = None
         self.names: list[str] = []
         self.before: dict[str, Any] | None = None
+        self.draft: dict[str, Any] | None = None  # the drawing of what was pasted, while its rate is being counted
         self.after: dict[str, Any] | None = None
         self.own_obj: own.Own | None = None
         self.pictures = 0
@@ -173,11 +179,25 @@ class OwnJob:
         except Exception as exc:  # noqa: BLE001 - the page says what went wrong
             self.state, self.error = "error", str(exc)
 
+    def _counted(self, o: own.Own) -> tuple[own.Own, own.Answer]:
+        """What the blueprint makes. Counted a moment ago (the page counts it when it is pasted, and again to improve it): not again."""
+        r = self.req
+        asked = json.dumps([r.text, r.number, r.answers, r.entries], sort_keys=True)
+        known = _LAST_COUNT.get("own")
+        if known and known[0] == asked and r.product in known[1]:
+            return copy.deepcopy(known[2])
+        a = own.ask(o, self.stop)
+        if not self._stop:
+            _LAST_COUNT["own"] = (asked, {r.product, o.rival.product}, copy.deepcopy((o, a)))
+        return o, a
+
     def _run(self) -> None:
         self.names = [name for name, _ in own.choices(self.req.text)]
         o = own.read(self.req.text, self.req.number, self.req.product, self.req.answers, self.req.entries)
+        with self._lock:
+            self.draft, self.pictures = self._view(o, o.entities, o.exits, 0.0), self.pictures + 1
         self.step = "count"
-        a = own.ask(o, self.stop)
+        o, a = self._counted(o)
         self.own_obj = o
         side = self._side(o, o.entities, o.exits, a)
         side |= {"product": o.rival.product, "choices": sorted(o.products), "name": o.rival.label, "notes": o.notes, "ways_in": own.ways_in(o), "outline": [o.width, o.height]}
@@ -266,5 +286,6 @@ class OwnJob:
             return {
                 "id": self.id, "state": self.state, "step": self.step, "goal": self.req.goal, "names": self.names, "refused": self.refused, "error": self.error,
                 "share": round(share, 3), "seconds": round(now - self.started, 1), "pictures": self.pictures, "game": oracle_available(),
+                "draft": self.draft if new and self.before is None else None,
                 "before": self.before if new else None, "after": self.after if new else None,
             }

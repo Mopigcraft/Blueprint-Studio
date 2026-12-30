@@ -43,6 +43,25 @@ def test_other_shapes_are_left_to_the_other_engines() -> None:
     assert not feeder_shape(solve_production_dag(cfg).stages)  # two recipes: patterns.py
 
 
+def test_helper_arms_sized_for_actual_side_demand() -> None:
+    """When two sides share a helper stage unevenly (gears for belt vs two inserters), each helper gets arms for its real load."""
+    from bp_studio import judge
+    from bp_studio.module_search import whole_patterns
+
+    cfg = StudioConfig.model_validate({
+        "target_recipe": "logistic-science-pack", "target_items_per_sec": 1.0,
+        "supply": {"planet_preset": "exact", "external_items": ["electronic-circuit", "iron-plate"]},
+        "machines": {"assembling": "assembling-machine-2", "electronics": "assembling-machine-2", "metallurgy": "assembling-machine-2"}, "module_preset": "none", "beacon_strategy": "none",
+        "belt_tier": "transport-belt", "inserter_tier": "inserter",
+    })
+    pieces = whole_patterns(cfg)
+    assert pieces and pieces[0].area <= 260
+    if judge.available():
+        with judge.simulator_only(True):
+            rep = judge.checker(lambda *a, **k: {})([pieces[0]], cfg, measure_ticks=10800, warmup=7200)
+        assert rep["results"] and rep["results"][0]["real_items_per_sec"] >= 0.98
+
+
 def test_a_fluid_product_gets_a_cell() -> None:
     """100 sulfuric acid a second is more than a belt carries, but it leaves through a pipe."""
     from bp_studio.cells import CellSearch, CellSpec

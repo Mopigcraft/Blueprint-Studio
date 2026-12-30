@@ -132,14 +132,16 @@ def check_flow(
     if made is not None:
         for m, drops in takes_output.items():
             name = get_recipe(machines[m].recipe or "").results[0][0]
-            flowing = [(d, 1.0 / len(drops)) for d in drops if d[:2] in carrier]
+            flowing = [(d, 1.0 / len(drops), 0) for d in drops if d[:2] in carrier]
             while flowing:
-                spot, rate = flowing.pop()
+                spot, rate, steps = flowing.pop()
                 amounts = made.setdefault(spot, {})
                 amounts[name] = amounts.get(name, 0.0) + rate
                 after = follow(spot[:2], spot[2])
-                if rate > 0.002:  # what goes round in circles gets less and less
-                    flowing += [(n, rate / len(after)) for n in after]
+                # What goes round in circles gets less at every splitter. A ring without one never ends: it is known by a way
+                # longer than all lanes there are
+                if rate > 0.002 and steps < 2 * len(carrier):
+                    flowing += [(n, rate / len(after), steps + 1 if len(after) == 1 else 0) for n in after]
 
     def lets(t: Tile, n: Tile, item: str) -> bool:
         """A splitter with a filter sends that item out on one side only, and everything else on the other."""

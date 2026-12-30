@@ -11,7 +11,7 @@ from typing import Any
 import psutil
 
 POLL_SEC = 0.2  # how often `stop` is asked
-# Games of Factorio at the same time, for the whole program: five cells measured at once plus a click on "Check in Factorio"
+# Games of Factorio at the same time, for the whole program: five cells measured at once plus a click on "Measure in Factorio"
 # fit; ten clicks would start ten games and fill the memory (review 2026-12-19, point 9)
 GAMES = threading.BoundedSemaphore(6)
 

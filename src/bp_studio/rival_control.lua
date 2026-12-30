@@ -217,7 +217,15 @@ local function setup_one(idx, r, force)
   local ghosts = stack.build_blueprint({surface = surf, force = force, position = {0, 0},
     build_mode = defines.build_mode.forced, skip_fog_of_war = false}) or {}
   inv.destroy()
+  -- Revive rails before rolling stock (cargo wagons cannot revive before the rails beneath them exist)
+  local ordered = {}
   for _, g in ipairs(ghosts) do
+    if g.valid and g.type == "entity-ghost" and g.ghost_type == "straight-rail" then ordered[#ordered + 1] = g end
+  end
+  for _, g in ipairs(ghosts) do
+    if g.valid and not (g.type == "entity-ghost" and g.ghost_type == "straight-rail") then ordered[#ordered + 1] = g end
+  end
+  for _, g in ipairs(ordered) do
     if g.valid then
       if g.type == "tile-ghost" then
         g.destroy()

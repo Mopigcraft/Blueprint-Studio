@@ -16,6 +16,7 @@ import math
 import numpy as np
 
 from bp_studio.catalog import ALL_POLES, POLES, pole_reach
+from bp_studio import storms
 from bp_studio.lamps import LAMP_NAME, LAMP_POWER_KW, _protected_io_tiles, add_lamps
 from bp_studio.layout import poles_for
 from bp_studio.models import BlueprintVariant, PlacedEntity, StudioConfig
@@ -27,6 +28,7 @@ LOGISTIC = 25  # half the side of the square served by logistic robots
 BUILDS = 55  # and by construction robots
 POWER_KW = 50.0  # standing by; charging robots takes up to 5 MW for a moment
 ENOUGH = 0.75  # of the factory inside the logistic area: for less than that the factory grows by a strip
+WORTH_FROM = 40  # tiles: a factory with no side this long (80% of the logistic area) fits next to a roboport that is there already
 WORTH = 0.08  # one more roboport has to serve at least this part of its area anew,
 EXTRA = 0.25  # and more than that once most of the factory is served
 
@@ -35,6 +37,10 @@ Tile = tuple[int, int]
 
 def has_roboports(v: BlueprintVariant) -> bool:
     return any(e.name == ROBOPORT for e in v.entities)
+
+
+def big_enough(v: BlueprintVariant) -> bool:
+    return max(v.tile_width, v.tile_height) >= WORTH_FROM
 
 
 def joined(a: PlacedEntity | Tile, b: PlacedEntity | Tile) -> bool:
@@ -221,7 +227,7 @@ def add_roboports(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant:
     poles = best.poles[sum(e.name in ALL_POLES for e in v.entities) :]
     return v.model_copy(update={
         "entities": [*v.entities, *ports, *poles],
-        "tile_width": best.width, "tile_height": best.height,
+        "tile_width": best.width, "tile_height": best.height, "roboport_strip": best.width * best.height - v.tile_width * v.tile_height,
         "occupied_tiles": v.occupied_tiles + sum(e.width * e.height for e in (*ports, *poles)),
         "power_mw": round(v.power_mw + len(ports) * POWER_KW / 1000.0, 3),
         "real_items_per_sec": None, "simulated_items_per_sec": None,
@@ -230,8 +236,10 @@ def add_roboports(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant:
 
 def with_extras(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant:
     """What the player asked to be added to a finished layout: roboports first, because they need the most room, then lamps."""
-    if cfg.add_roboports:
+    if cfg.add_roboports and big_enough(v):
         v = add_roboports(v, cfg)
     if cfg.add_lamps and not any(e.name == LAMP_NAME for e in v.entities):
         v = add_lamps(v)
+    if storms.on_fulgora(cfg):  # last: the rods guard what was just added too
+        v = storms.with_rods(v)
     return v

@@ -8,7 +8,7 @@ makes exactly as much as before.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 import math
@@ -17,6 +17,11 @@ import time
 from typing import Any
 
 from ortools.sat.python import cp_model
+
+try:
+    from ortools.graph.python.min_cost_flow import SimpleMinCostFlow
+except ImportError:
+    SimpleMinCostFlow = None  # browser (Pyodide) falls back to `cp_model` (HiGHS)
 
 from bp_studio.catalog import ALL_POLES as POLES, BELTS, MACHINES, PIPE_TUNNEL_REACH, get_fluidbox_ports, pipe_openings, pole_reach
 from bp_studio.flow import BELT_NAMES, SPLITTER_NAMES, UNDERGROUND_SPAN, check_fluids
@@ -427,36 +432,122 @@ class _Axis:
                     if j is not None and j not in self.plain and (self._is_belt(j) or self.nodes[j].e.role == "pipe"):
                         self.rigid(i, j)
 
+    def _solve_flow(self, seed: int, shake: bool) -> dict[int, int] | None:
+        """Exact difference-constraint solver via dual min-cost flow and longest paths (SPFA).
+
+        Every constraint here has the form `x[j] - x[i] >= gap`, so the LP is totally unimodular and its dual is an
+        uncapacitated min-cost flow problem. Much faster than CP-SAT with the same optimal integer value.
+        """
+        if SimpleMinCostFlow is None:
+            return None
+        kept = [i for i in range(len(self.nodes)) if i not in self.plain]
+        if not kept:
+            return {}
+        idx = {i: k + 1 for k, i in enumerate(kept)}
+        w_node = len(kept) + 1
+        n_nodes = w_node + 1
+
+        cost = [0] * n_nodes
+        cost[w_node] = 10_000
+        if shake:
+            rng = random.Random(seed)
+            for i in kept:
+                cost[idx[i]] += rng.randint(-20, 20)
+        else:
+            for a, b, *_ in self.runs:
+                cost[idx[b]] += 1
+                cost[idx[a]] -= 1
+        cost[0] = -sum(cost[1:])
+
+        edges: list[tuple[int, int, int]] = [(0, w_node, 1), (w_node, 0, -self.width)]
+        for i in kept:
+            u = idx[i]
+            n = self.nodes[i]
+            edges.append((0, u, 0))
+            edges.append((u, 0, -self.width))
+            edges.append((u, w_node, n.w))
+            if self.walls and (self._is_belt(i) or n.e.name in ("pipe", "pipe-to-ground")):
+                if n.x == 0:
+                    edges.append((u, 0, 0))
+                if n.x + n.w == self.width:
+                    edges.append((w_node, u, -n.w))
+        for (i, j), gap in self.low.items():
+            if i in idx and j in idx:
+                edges.append((idx[i], idx[j], gap))
+
+        smcf = SimpleMinCostFlow()
+        cap = max(1_000_000, sum(abs(v) for v in cost))
+        for u, v, gap in edges:
+            smcf.add_arc_with_capacity_and_unit_cost(u, v, cap, -gap)
+        for u, c in enumerate(cost):
+            smcf.set_node_supply(u, -c)
+        if smcf.solve() != smcf.OPTIMAL:
+            return None
+
+        # Complementary slackness: arcs with positive flow are tight (`p[v] - p[u] == gap`)
+        adj: list[list[tuple[int, int]]] = [[] for _ in range(n_nodes)]
+        for e_idx, (u, v, gap) in enumerate(edges):
+            adj[u].append((v, gap))
+            if smcf.flow(e_idx) > 0:
+                adj[v].append((u, -gap))
+
+        dist = [-10**9] * n_nodes
+        dist[0] = 0
+        in_q = [False] * n_nodes
+        in_q[0] = True
+        visits = [0] * n_nodes
+        queue = deque([0])
+        while queue:
+            u = queue.popleft()
+            in_q[u] = False
+            du = dist[u]
+            for v, w in adj[u]:
+                if du + w > dist[v]:
+                    dist[v] = du + w
+                    if not in_q[v]:
+                        visits[v] += 1
+                        if visits[v] > n_nodes:
+                            return None
+                        in_q[v] = True
+                        queue.append(v)
+
+        if any(dist[v] - dist[u] < gap for u, v, gap in edges):
+            return None
+        return {i: dist[idx[i]] for i in kept}
+
     def solve(self, seconds: float, workers: int, seed: int, shake: bool = False) -> list[_Node] | None:
         """The narrowest layout. `shake`: no wider than now, with the slack at random places: the other axis may gain from it."""
-        m = cp_model.CpModel()
-        x = {i: m.new_int_var(0, self.width, "") for i in range(len(self.nodes)) if i not in self.plain}
-        width = m.new_int_var(1, self.width, "")
-        for i, v in x.items():
-            n = self.nodes[i]
-            m.add(v + n.w <= width)
-            m.add_hint(v, n.x)
-            if self.walls and (self._is_belt(i) or n.e.name in ("pipe", "pipe-to-ground")) and n.x == 0:
-                m.add(v == 0)
-            if self.walls and (self._is_belt(i) or n.e.name in ("pipe", "pipe-to-ground")) and n.x + n.w == self.width:
-                m.add(v + n.w == width)
-        for (i, j), gap in self.low.items():
-            if i in x and j in x:
-                m.add(x[j] - x[i] >= gap)
-        length = sum(x[b] - x[a] for a, b, *_ in self.runs)
-        rng = random.Random(seed)
-        m.minimize(10_000 * width + (sum(rng.randint(-20, 20) * v for v in x.values()) if shake else length))
-        s = cp_model.CpSolver()
-        s.parameters.max_time_in_seconds = seconds
-        s.parameters.num_workers = workers
-        s.parameters.random_seed = seed
-        if s.solve(m) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            return None
-        out = [_Node(n.e, s.value(x[i]), n.y, n.w, n.h, n.d, n.ports) for i, n in enumerate(self.nodes) if i in x]
+        vals = self._solve_flow(seed, shake)
+        if vals is None:
+            m = cp_model.CpModel()
+            x = {i: m.new_int_var(0, self.width, "") for i in range(len(self.nodes)) if i not in self.plain}
+            width = m.new_int_var(1, self.width, "")
+            for i, v in x.items():
+                n = self.nodes[i]
+                m.add(v + n.w <= width)
+                m.add_hint(v, n.x)
+                if self.walls and (self._is_belt(i) or n.e.name in ("pipe", "pipe-to-ground")) and n.x == 0:
+                    m.add(v == 0)
+                if self.walls and (self._is_belt(i) or n.e.name in ("pipe", "pipe-to-ground")) and n.x + n.w == self.width:
+                    m.add(v + n.w == width)
+            for (i, j), gap in self.low.items():
+                if i in x and j in x:
+                    m.add(x[j] - x[i] >= gap)
+            length = sum(x[b] - x[a] for a, b, *_ in self.runs)
+            rng = random.Random(seed)
+            m.minimize(10_000 * width + (sum(rng.randint(-20, 20) * v for v in x.values()) if shake else length))
+            s = cp_model.CpSolver()
+            s.parameters.max_time_in_seconds = seconds
+            s.parameters.num_workers = workers
+            s.parameters.random_seed = seed
+            if s.solve(m) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                return None
+            vals = {i: s.value(v) for i, v in x.items()}
+        out = [_Node(n.e, vals[i], n.y, n.w, n.h, n.d, n.ports) for i, n in enumerate(self.nodes) if i in vals]
         for a, b, row, like, d, pipe in self.runs:
             name = "pipe" if pipe else BELT_OF[like.name]
             plain = like.model_copy(update={"name": name, "width": 1, "height": 1, "io_type": None})
-            for t in range(s.value(x[a]) + self.nodes[a].w, s.value(x[b])):
+            for t in range(vals[a] + self.nodes[a].w, vals[b]):
                 out.append(_Node(plain, t, row, 1, 1, d))
         return out
 

@@ -10,6 +10,7 @@ import pytest
 from test_modules import _module
 
 from bp_studio import __version__, saves
+from bp_studio.models import MoreProduct, ProductResult
 from bp_studio.server import app
 from bp_studio.sessions import ContinuousSimJob, SimRequest, StudioSessionManager
 
@@ -91,3 +92,17 @@ def test_tags_are_made_for_every_save(own_saves: Path) -> None:
     assert saves.auto_tags(data)["way"] == "rows" and saves.auto_tags(data)["size"] == "big"
     del data["settings"]
     assert "belt" not in saves.auto_tags(data)
+
+
+def test_a_line_with_several_products_keeps_each_of_them() -> None:
+    cfg, module = _module()
+    two = cfg.model_copy(update={"more_products": [MoreProduct(recipe="iron-gear-wheel", items_per_sec=2.0)]})
+    made = module.model_copy(update={"products": [
+        ProductResult(recipe=cfg.target_recipe, item=cfg.target_recipe, planned=cfg.target_items_per_sec),
+        ProductResult(recipe="iron-gear-wheel", item="iron-gear-wheel", planned=2.0, simulated=1.5)]})
+    kept = saves.save(made, SimRequest(config=two).model_dump(mode="json"), [])
+    got = client.get(f"/api/saves/{kept['id']}").json()
+    assert got["save"]["settings"]["config"]["more_products"] == [{"recipe": "iron-gear-wheel", "items_per_sec": 2.0}]
+    assert [p["recipe"] for p in got["layout"]["products"]] == [cfg.target_recipe, "iron-gear-wheel"]
+    (listed,) = client.get("/api/saves").json()["saves"]
+    assert [p["planned"] for p in listed["products"]] == [cfg.target_items_per_sec, 2.0]  # the list shows both without opening

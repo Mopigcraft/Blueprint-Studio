@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from bp_studio.cells import MAX_CELL_MACHINES, MAX_PATTERN_MACHINES, CellSearch
+from bp_studio.cells import MAX_CELL_MACHINES, MAX_PATTERN_MACHINES, CellSearch, _worth_waiting
 from bp_studio.models import BeaconStrategy, BlueprintVariant, StudioConfig
 from bp_studio.planner import solve_production_dag
 
@@ -13,6 +13,11 @@ CFG = StudioConfig(target_recipe="flying-robot-frame", target_items_per_sec=0.5,
 
 def _layout(width: int, rate: float) -> BlueprintVariant:
     return BlueprintVariant.model_construct(variant_id=f"w{width}", tile_width=width, tile_height=10, occupied_tiles=width * 10, items_per_sec=rate)
+
+
+def test_a_much_cheaper_split_is_worth_waiting_for() -> None:
+    assert _worth_waiting(700.0, 1000.0) > 1.0
+    assert _worth_waiting(950.0, 1000.0) == 1.0
 
 
 def _fake_layouts(cfg: StudioConfig, beacons: BeaconStrategy) -> list[BlueprintVariant]:

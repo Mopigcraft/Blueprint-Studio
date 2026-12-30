@@ -2,7 +2,7 @@
 
     python tools/build_web_data.py [out_dir]     # default web/data
 
-Writes icons/<name>.png (64x64, as the desktop app draws them) and names/<lang>.json (names in the 8 languages of the
+Writes icons/<name>.png (64x64, as the desktop app draws them; big--<name>.png: the machine from above, 64 pixels a tile) and names/<lang>.json (names in the 8 languages of the
 page). The browser cannot read the player's game, so these come with the page. The icons and names are Wube Software's;
 Blueprint Studio is an unofficial fan project.
 """
@@ -32,6 +32,7 @@ def all_names() -> list[str]:
 def build(out: Path) -> None:
     from bp_studio.icons import get_icon_png, icons_available
     from bp_studio.locale_names import names
+    from bp_studio.sprites import BIG_PICTURES, get_big_png
 
     if not icons_available():
         sys.exit("Factorio is not found: set FACTORIO_EXE or install the game")
@@ -43,6 +44,12 @@ def build(out: Path) -> None:
         if png:
             (out / "icons" / f"{name}.png").write_bytes(png)
             made += 1
+    for name, turned in BIG_PICTURES.items():  # the large pictures of machines, one for each way where they differ
+        for way in ("--0", "--4", "--8", "--12") if turned else ("",):
+            png = get_big_png(f"big--{name}{way}")
+            if png:
+                (out / "icons" / f"big--{name}{way}.png").write_bytes(png)
+                made += 1
     for lang in LANGS:
         table = names(lang)
         (out / "names" / f"{lang}.json").write_text(json.dumps(table, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

@@ -14,8 +14,10 @@ from dataclasses import dataclass
 import math
 import time
 
-from bp_studio.assemble import Assembler, CellLayout, Factory, factory_variant, narrow_inputs
+from bp_studio.catalog import with_loose
+from bp_studio.assemble import Assembler, CellLayout, Factory, Unbuildable, factory_variant, narrow_inputs
 from bp_studio.flow import check_flow
+from bp_studio.lane_entries import ready
 from bp_studio.models import BeaconStrategy, BlueprintVariant, CellInfo, StudioConfig
 from bp_studio.modules import module_config
 from bp_studio.oracle import _detect_io_ports
@@ -70,20 +72,27 @@ def plan_sections(cfg: StudioConfig) -> list[Section]:
         outside = sorted({*cfg.supply.external_items, *(names - {s.item_name})})
         rate = s.required_per_sec * SPARE
         c = cfg.model_copy(
-            update={"target_recipe": s.recipe.name, "target_items_per_sec": rate, "supply": cfg.supply.model_copy(update={"external_items": outside})}
+            update={"target_recipe": s.recipe.name, "target_items_per_sec": rate, "supply": cfg.supply.model_copy(update={"external_items": outside}),
+                    **with_loose(cfg, names - {s.item_name} - set(cfg.supply.external_items))}
         )
         sections.append(Section(s.item_name, c, solve_production_dag(c)))
     return sections
 
 
-def _piece(v: BlueprintVariant, cfg: StudioConfig) -> Piece:
-    """The whole part with its entries on the left and its exits on the right, without the panels."""
+def _piece(v: BlueprintVariant, cfg: StudioConfig, unlabel: bool = False) -> Piece:
+    """The whole part with its entries on the left and its exits on the right, without the panels.
+
+    `unlabel`: also without what is written on belts and pipes where there was no room for a panel: inside a bigger
+    factory it would read as one more entry or exit.
+    """
     into, out = _detect_io_ports(v, cfg)
 
     def port(p: dict, way: int) -> Port:  # type: ignore[type-arg]
         return Port(p["name"], p["kind"], (p["x"], p["y"]), way if p["kind"] == "fluid" else 4, True)
 
     body = [e for e in v.entities if e.role != "signpost"]
+    if unlabel:
+        body = [e.model_copy(update={"icon_name": None, "flow_per_sec": None}) if e.icon_name and e.name != "display-panel" else e for e in body]
     return Piece(body, v.tile_width, v.tile_height, [port(p, 12) for p in into], [port(p, 4) for p in out])
 
 
@@ -102,7 +111,7 @@ def _uneven(v: BlueprintVariant, p: Piece) -> set[int]:
 class Joiner:
     """Places finished parts and wires them."""
 
-    def __init__(self, sections: list[Section], cfg: StudioConfig, workers: int, full: float) -> None:
+    def __init__(self, sections: list[Section], cfg: StudioConfig, workers: int, full: float, unlabel: bool = False, own_inputs: bool = False) -> None:
         """Raises `Unbuildable` when the parts cannot feed each other."""
         self.cfg = cfg
         self.workers = workers
@@ -111,21 +120,23 @@ class Joiner:
         self.cells = []
         for s in sections:
             assert s.layout is not None
-            v = s.layout
+            v = ready(s.layout, s.config)
+            if v is None:
+                raise Unbuildable(f"{s.item}: its entries need lanes of their own and there is no room for that")
             rate = min(s.config.target_items_per_sec / s.copies, v.items_per_sec)
-            needs, piece = dict(v.raw_inputs_per_sec), _piece(v, s.config)
-            self.cells.append(CellLayout(s.item, s.copies, piece, rate, needs, max(rate, s.real / s.copies), dict(v.byproducts_per_sec), _uneven(v, piece), narrow_inputs(piece)))
-        self.solver = Assembler(self.cells, cfg, mixers=True, lanes=LANES, full=full)
+            needs, piece = dict(v.raw_inputs_per_sec), _piece(v, s.config, unlabel)
+            self.cells.append(CellLayout(s.item, s.copies, piece, rate, needs, max(rate, s.real / s.copies), dict(v.byproducts_per_sec), uneven=_uneven(v, piece), narrow=narrow_inputs(piece)))
+        self.solver = Assembler(self.cells, cfg, mixers=True, lanes=LANES, full=full, own_inputs=own_inputs)
 
-    def solve(self, seconds: float, on_better: Callable[[BlueprintVariant], None] = lambda v: None, stop: Callable[[], bool] = lambda: False) -> list[BlueprintVariant]:
+    def solve(self, seconds: float, on_better: Callable[[BlueprintVariant], None] = lambda v: None, stop: Callable[[], bool] = lambda: False, round_sec: float = ROUND_SEC) -> list[BlueprintVariant]:
         """Factories found in this time, the smallest one first. It ends early when nothing gets better."""
         best: Factory | None = None
         found: list[BlueprintVariant] = []
         end = time.perf_counter() + seconds
         turn = idle = 0
-        while not stop() and (time.perf_counter() < end or (best is None and turn < 2 * math.ceil(seconds / ROUND_SEC))) and idle < 3:
+        while not stop() and (time.perf_counter() < end or (best is None and turn < 2 * math.ceil(seconds / round_sec))) and idle < 3:
             turn += 1
-            got = self.solver.solve(ROUND_SEC if best is None else ROUND_SEC / 2, self.workers, turn, best, tighten=best is not None and turn % 3 == 0, stop=stop)
+            got = self.solver.solve(round_sec if best is None else round_sec / 2, self.workers, turn, best, tighten=best is not None and turn % 3 == 0, stop=stop)
             if not got or (best is not None and got[0].cost >= best.cost):
                 idle += best is not None
                 continue

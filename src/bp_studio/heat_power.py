@@ -17,7 +17,7 @@ from typing import Any
 from bp_studio.catalog import BELTS
 from bp_studio.models import BlueprintVariant, StudioConfig
 from bp_studio.power_plants import (
-    E, EXCHANGER_MW, EXCHANGER_WATER, FUEL_MJ, N, S, TURBINE_MW, TURBINE_ROWS, W, PlantError, PowerPlant, _from_middle, _Ground, turbine_places,
+    E, EXCHANGER_MW, EXCHANGER_WATER, FUEL_MJ, N, S, TURBINE_MW, TURBINE_ROWS, W, PlantError, PowerPlant, _from_middle, _Ground, one_water, turbine_places,
 )
 
 TOWER_MW = 40.0  # heat
@@ -163,6 +163,7 @@ def build(mw: float, fuel: str = "solid-fuel", belt: str = "transport-belt") -> 
             if e.name == "heating-tower":
                 e.direction = N  # a tower has no direction, the mirroring gives it one
         g.add(other)
+        one_water(g)
     g.join_poles()
     return _finished(g, mw, round(rows * min(turbines * TURBINE_MW, exchangers * EXCHANGER_MW, towers * TOWER_MW), 3))
 

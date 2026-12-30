@@ -54,14 +54,29 @@ def _ends(v: BlueprintVariant) -> list[tuple[str, bool, float, bool]]:
 
 
 def extra_belts(v: BlueprintVariant) -> int:
-    """Belts in and out beyond what the amounts need: four iron belts at 16% count three."""
+    """Belts in and out beyond what the amounts need: four iron belts at 16% count three.
+
+    Also for stacks as if things lay singly: gathering two belts into one that could carry both made 196 tiles of 78."""
     belt = _belt_of(v)
     if belt is None:
         return 0
     sides: dict[tuple[str, bool], list[float]] = defaultdict(list)
     for item, entry, flow, one_lane in _ends(v):
         sides[item, entry].append(flow * (2 if one_lane else 1))  # one lane is half a belt
-    return sum(max(0, len(f) - math.ceil(sum(f) / (belt.items_per_sec * FULL) - 1e-9)) for f in sides.values())
+    return _extra_pairs(v, belt) + sum(max(0, len(f) - math.ceil(sum(f) / (belt.items_per_sec * FULL) - 1e-9)) for f in sides.values())
+
+
+def _extra_pairs(v: BlueprintVariant, belt: BeltSpec) -> int:
+    """The same for belts that bring two things, one on each lane: the fuller lane says how many are needed."""
+    pairs: dict[frozenset[str], int] = defaultdict(int)
+    for e in v.entities:
+        names = [n for n in (e.icon_name or "").split(LANES) if n] if e.role == "in_belt" and e.flow_per_sec else []
+        if len(set(names)) == 2:
+            pairs[frozenset(names)] += 1
+    seen = [n for p in pairs for n in p] + [i for i, entry, _, _ in _ends(v) if entry]
+    lane = belt.items_per_sec / 2
+    return sum(max(0, have - math.ceil(max(v.raw_inputs_per_sec.get(n, 0.0) for n in p) / lane - 1e-9))
+               for p, have in pairs.items() if all(seen.count(n) == 1 and n in v.raw_inputs_per_sec for n in p))
 
 
 @dataclass
@@ -73,7 +88,7 @@ class _Feed:
     label: str | None  # how the entries were labelled on the belt itself ("|iron-plate"), None: by a panel
 
 
-def _feeds(entries: list[dict], belt: BeltSpec, labels: dict[tuple[int, int], str]) -> list[_Feed] | None:
+def _feeds(entries: list[dict], belt: BeltSpec, labels: dict[tuple[int, int], str], stacks: dict[str, int] = {}) -> list[_Feed] | None:
     """Entries of one item (and lane) on as few trunks as the amounts need, neighbours together."""
     by_item: dict[tuple[str, int | None], list[dict]] = defaultdict(list)
     for p in entries:
@@ -82,7 +97,7 @@ def _feeds(entries: list[dict], belt: BeltSpec, labels: dict[tuple[int, int], st
     for (item, lane), ps in by_item.items():
         ps.sort(key=lambda p: p["y"])
         label = labels.get((ps[0]["x"], ps[0]["y"]))
-        cap = belt.items_per_sec * FULL / (2 if lane else 1)
+        cap = belt.items_per_sec * stacks.get(item, 1) * FULL / (2 if lane else 1)
         trunks = max(1, math.ceil(sum(p["flow"] for p in ps) / cap - 1e-9))
         share = sum(p["flow"] for p in ps) / trunks
         cur: list[dict] = []
@@ -119,7 +134,7 @@ def _inputs(v: BlueprintVariant, entries: list[dict], belt: BeltSpec) -> tuple[l
     """The layout moved right and down, with trunks on the left. Returns entities, width, height, the new entries and their lanes."""
     entry_tiles = {(p["x"], p["y"]) for p in entries}
     labels = {(e.x, e.y): e.icon_name for e in v.entities if (e.x, e.y) in entry_tiles and e.icon_name and e.name != "display-panel"}
-    feeds = _feeds(entries, belt, labels)
+    feeds = _feeds(entries, belt, labels, v.stacks)
     if feeds is None:
         return None
     widths = [3] * (len(feeds) - 1) + [2]  # trunk, branch and the tunnel's entrance; the innermost needs no tunnel
@@ -193,15 +208,9 @@ def _outputs(entities: list[PlacedEntity], width: int, height: int, exits: list[
     ]
     g = _Grid(kept)
     x = width
-    groups: list[list[int]] = []
-    cur: list[int] = []
-    for k in range(len(ex)):
-        if cur and sum(ex[i]["flow"] for i in [*cur, k]) > 2 * lane:
-            groups.append(cur)
-            cur = []
-        cur.append(k)
-    groups.append(cur)
-    for grp in groups:
+    def meet_row(grp: list[int]) -> int | None:
+        if len(grp) == 1:
+            return rows[grp[0]]
         top, bottom = rows[grp[0]], rows[grp[-1]]
         flow = [ex[i]["flow"] for i in grp]
         best = None
@@ -212,14 +221,26 @@ def _outputs(entities: list[PlacedEntity], width: int, height: int, exits: list[
             below = sum(f for i, f in zip(grp, flow) if rows[i] > y)
             if above <= lane and below <= lane and (best is None or abs(above - below) < best[0]):
                 best = (abs(above - below), y)
-        if best is None:
-            if len(grp) > 1:
-                return None
-            y_out = top  # one exit: the belt just goes on
+        return best[1] if best is not None else None
+
+    groups: list[list[int]] = []
+    cur: list[int] = []
+    for k in range(len(ex)):
+        if cur and meet_row([*cur, k]) is None:
+            groups.append(cur)
+            cur = []
+        cur.append(k)
+    groups.append(cur)
+    for grp in groups:
+        top, bottom = rows[grp[0]], rows[grp[-1]]
+        flow = [ex[i]["flow"] for i in grp]
+        y_out = meet_row(grp)
+        if y_out is None:
+            return None
+        if len(grp) == 1:
             if not g.put(PlacedEntity(name=belt.belt_name, x=x, y=y_out, direction=E, role="out_belt")):
                 return None
         else:
-            y_out = best[1]
             for y in range(top, bottom + 1):
                 d = E if y == y_out else S if y < y_out else N
                 if not g.put(PlacedEntity(name=belt.belt_name, x=x, y=y, direction=d, role="out_belt")):

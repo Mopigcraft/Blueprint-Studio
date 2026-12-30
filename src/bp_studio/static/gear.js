@@ -150,6 +150,7 @@ function renderGearSets() {
   const arm = el("selInserter").value, belt = el("selBelt").value;
   const stage = arm === "stack-inserter" ? "space" : arm !== "bulk-inserter" ? "early" : ["transport-belt", "fast-transport-belt"].includes(belt) ? "green" : "blue";
   el("researchNote").textContent = t(`research_${stage}`);
+  offFor(el("chkStacked"), stage === "space" ? "" : "why_stacks", "selInserter");  // only they lay things on each other
 }
 // What the reader has unlocked in their own game: the server lets Factorio open a copy of the save
 let fromGame = PREFS.game && Array.isArray(PREFS.game.recipes) ? PREFS.game : null, gameRead = 0, gameSays = "";

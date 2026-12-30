@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Any, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class QualityTier(str, Enum):
@@ -91,11 +91,29 @@ class SupplyChoices(BaseModel):
     )
 
 
+class MoreProduct(BaseModel):
+    """One more product of the same production line, with its own rate."""
+
+    recipe: str
+    items_per_sec: float = Field(gt=0.0, le=240.0)
+
+
+class ProductResult(BaseModel):
+    """What one product of a line with several was planned to make and what it made, items per second."""
+
+    recipe: str
+    item: str
+    planned: float
+    measured: float | None = None
+    simulated: float | None = None
+
+
 class StudioConfig(BaseModel):
     """Complete user-configured blueprint specification."""
 
     target_recipe: str = "electronic-circuit"
     target_items_per_sec: float = Field(default=8.0, gt=0.0, le=240.0)  # a module makes only a part of it
+    more_products: list[MoreProduct] = Field(default_factory=list, max_length=2)  # besides the target, on the same line
     supply: SupplyChoices = Field(default_factory=SupplyChoices)
     machines: MachinePreferences = Field(default_factory=MachinePreferences)
     module_preset: ModulePreset = ModulePreset.MAX_PROD_SPEED_BEACONS
@@ -112,6 +130,10 @@ class StudioConfig(BaseModel):
     inserter_tier: Literal["inserter", "fast-inserter", "bulk-inserter", "stack-inserter"] = "stack-inserter"
     # Inserter and belt research: "auto" goes with the chosen belts and inserters (`catalog.research_of`)
     research: Literal["auto", "early", "green", "blue", "space"] = "auto"
+    stacked_inputs: bool = False  # what comes in lies in stacks on its belts, as stack inserters of the factory before leave it
+    loose: list[str] = Field(default_factory=list)  # for a part of a factory: what other parts send it, which never lies in stacks
+    # For a part of a factory: what it hands to other parts or takes from them in stacks, put on the belt by stack inserters
+    stacked: list[str] = Field(default_factory=list)
     pole_type: Literal["auto_substation", "substation", "medium-electric-pole", "small-electric-pole"] = "auto_substation"
     tile_mode: TileMode = TileMode.TILE_X
     allow_long_inserters: bool = True
@@ -125,6 +147,17 @@ class StudioConfig(BaseModel):
     aquilo_heating: Literal["auto", "yes", "no"] = "auto"
     time_limit_sec: float = Field(default=4.0, ge=0.5, le=300.0)
     cpu_workers: int = Field(default=8, ge=1, le=64)
+
+    @model_validator(mode="after")
+    def _unique_recipes(self) -> StudioConfig:
+        if not self.more_products:
+            return self
+        seen = {self.target_recipe}
+        for p in self.more_products:
+            if p.recipe in seen:
+                raise ValueError(f"Recipe '{p.recipe}' is listed more than once.")
+            seen.add(p.recipe)
+        return self
 
 
 class PlacedEntity(BaseModel):
@@ -143,6 +176,8 @@ class PlacedEntity(BaseModel):
     icon_type: Literal["item", "fluid"] = "item"
     fluid_name: str | None = None
     filters: list[str] = Field(default_factory=list)  # arms that take these things only
+    filter_from: str | None = None  # ... and of them only this quality or better; None: normal quality
+    filter_but: bool = False  # the arm takes everything but `filters`
     # A splitter as it stands in a blueprint: "input_priority" and "output_priority" ("left" or "right", seen along the
     # way it runs) and "filter": this item alone leaves on the side of the output priority, everything else on the other
     splitter: dict[str, Any] | None = None
@@ -153,6 +188,7 @@ class PlacedEntity(BaseModel):
     # Or an inserter wired to a heating tower (`tower`: tiles to its corner): it works only while that is colder than `below` degrees
     condition: dict[str, Any] | None = None
     slots: int | None = None  # a chest that is filled up to so many slots only
+    requests: dict[str, int] = Field(default_factory=dict)  # a requester chest: so many of each thing it asks the robots for
     hand: int | None = None  # an inserter that carries at most so many at a time
     flow_per_sec: float | None = None  # panels: what has to come in, or be taken away, here
 
@@ -282,9 +318,11 @@ class BlueprintVariant(BaseModel):
     heat_mw: float = 0.0  # what keeping it from freezing takes
     joining_share: float = 0.0  # area spent on joining the modules, as a share of their own
     repeat: Repeat | None = None
+    products: list[ProductResult] = Field(default_factory=list)  # empty with one product; else all, in the order chosen
     stages: list[StageReport] = Field(default_factory=list)
     cells: list[CellInfo] = Field(default_factory=list)  # only for puzzles
     raw_inputs_per_sec: dict[str, float] = Field(default_factory=dict)
+    stacks: dict[str, int] = Field(default_factory=dict)  # what comes in lying in stacks, and how high; the rest lies singly
     byproducts_per_sec: dict[str, float] = Field(default_factory=dict)
     belt_loads: list[BeltLoadInfo] = Field(default_factory=list)
     flow_problems: list[str] = Field(default_factory=list)  # machines that can never run, see `bp_studio.flow`
@@ -294,9 +332,11 @@ class BlueprintVariant(BaseModel):
     score: float = 1e9
     score_breakdown: ScoreBreakdown | None = None
 
+    roboport_strip: int = 0  # tiles the factory grew by for its roboports: they stick out of its shape and do not count as its area
+
     @property
     def area(self) -> int:
-        return self.tile_width * self.tile_height
+        return self.tile_width * self.tile_height - self.roboport_strip
 
     @property
     def algorithm(self) -> Algorithm:

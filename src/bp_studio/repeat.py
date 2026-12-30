@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 
 from bp_studio.bus import EAST, ENTRY, SOUTH, WEST, _build, _No, link_poles
+from bp_studio.lane_entries import ready
 from bp_studio.catalog import BELTS, PIPE_TUNNEL_REACH
 from bp_studio.compact import BELT_OF
 from bp_studio.flow import BELT_NAMES, SPLITTER_NAMES, UNDERGROUND_SPAN
@@ -70,6 +71,10 @@ def _reachable(own: set[Tile], runs: dict[int, list[PlacedEntity]], places: dict
 def repeatable(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant | None:
     """A piece made of this factory, or None when it has none: then its product is too much for one lane, or it has no plain exit."""
     counts: list[int] = []
+    made = ready(v, cfg)
+    if made is None:
+        return None
+    v = made
     try:
         bus = _build(v, PIECES, cfg, 1, 1e9, counts)
     except _No:
@@ -131,7 +136,7 @@ def repeatable(v: BlueprintVariant, cfg: StudioConfig) -> BlueprintVariant | Non
         if s.icon_type == "fluid":
             most = min(most, PIPELINE // pitch)
             continue
-        carries = belt / 2 if s in out else belt  # products join from one side, so they fill one lane
+        carries = belt / 2 if s in out else belt * v.stacks.get(name, 1)  # products join from one side, so they fill one lane
         shares[name] = round(max(shares.get(name, 0.0), rate / carries), 4)
         most = min(most, math.floor(carries / max(1e-9, rate) + 0.01))
     if most < 1:

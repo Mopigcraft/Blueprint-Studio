@@ -89,8 +89,9 @@ class MallRequest(BaseModel):
     segment_machines: int = Field(default=16, ge=4, le=40)  # machines per piece of the book
     rows: int = Field(default=3, ge=2, le=4)  # rows of machines: fewer is lower and longer (long strip only)
     # "blocks" (4.14.5): blocks 23 tiles high that work on their own, by theme, as people build (`mall_blocks.py`);
-    # "strip": the long strip of 4.13, cut into pieces for the book
-    layout: Literal["blocks", "strip"] = "blocks"
+    # "strip": the long strip of 4.13, cut into pieces for the book;
+    # "wagon" (1.6): stationary cargo wagons as shared filtered chests (`mall_wagon.py`)
+    layout: Literal["blocks", "strip", "wagon"] = "blocks"
     search_sec: float = Field(default=15.0, ge=0.0, le=60.0)  # blocks: how long to look for a narrower layout
     # blocks: the last chest should be full after this many minutes; more machines make parts until the estimate gets
     # there (4.14.8). 0 = the machines the rates ask for, nothing more
@@ -1123,6 +1124,14 @@ def lay_out(p: Plan, state: _State, req: MallRequest) -> dict[str, Any]:
 
 
 def _tiles(e: Placed) -> list[tuple[int, int]]:
+    if e.name == "straight-rail":
+        left, top = int(math.floor(e.x - 1.0 + 1e-6)), int(math.floor(e.y - 1.0 + 1e-6))
+        return [(left + i, top + j) for i in range(2) for j in range(2)]
+    if e.name == "cargo-wagon":
+        horiz = e.extra.get("orientation") == 0.25
+        w, h = (6, 2) if horiz else (2, 6)
+        left, top = int(math.floor(e.x - w / 2 + 1e-6)), int(math.floor(e.y - h / 2 + 1e-6))
+        return [(left + i, top + j) for i in range(w) for j in range(h)]
     size = MACHINES[e.name].width if e.name in MACHINES else 1
     left, top = int(math.floor(e.x - size / 2 + 1e-6)), int(math.floor(e.y - size / 2 + 1e-6))
     if "splitter" in e.name:
@@ -1132,13 +1141,14 @@ def _tiles(e: Placed) -> list[tuple[int, int]]:
 
 def check_free(ents: list[Placed]) -> None:
     """The last look at a whole layout: the game would leave out what stands on something else."""
-    taken: set[tuple[int, int]] = set()
+    taken: dict[tuple[int, int], str] = {}
     for e in ents:
         for x, y in _tiles(e):
-            if (x, y) in taken:
+            prev = taken.get((x, y))
+            if prev is not None and not (e.name == "cargo-wagon" and prev == "straight-rail") and not (e.name == "straight-rail" and prev == "cargo-wagon"):
                 raise ValueError(f"The layout came out with two things on top of each other ({e.name} at {x},{y}), so it is not shown. "
                                  "Please change the list a little.")
-            taken.add((x, y))
+            taken[(x, y)] = e.name
 
 
 class NoPoles(ValueError):
@@ -1241,12 +1251,17 @@ VERSION = 562954248388608  # Factorio 2.1, as draftsman writes it
 
 
 def _bp_dict(ents: list[Placed], pole: str, label: str, description: str, icons: list[str]) -> dict[str, Any]:
+    # Factorio's 2x2 rail grid requires straight-rail centers at odd (x, y); if a trimmed layout put rails on an even
+    # coordinate, shift every entity of the blueprint by +1 on that axis so Factorio does not snap only the rails.
+    rails = [e for e in ents if e.name == "straight-rail"]
+    rx = 1.0 if rails and int(round(rails[0].x)) % 2 == 0 else 0.0
+    ry = 1.0 if rails and int(round(rails[0].y)) % 2 == 0 else 0.0
     out = []
     for k, e in enumerate(ents):
-        d: dict[str, Any] = {"entity_number": k + 1, "name": e.name, "position": {"x": e.x, "y": e.y}}
+        d: dict[str, Any] = {"entity_number": k + 1, "name": e.name, "position": {"x": e.x + rx, "y": e.y + ry}}
         if e.direction:
             d["direction"] = e.direction
-        d.update(e.extra)
+        d.update({key: v for key, v in e.extra.items() if key != "wire_to"})
         out.append(d)
     poles = [(k + 1, e.x, e.y) for k, e in enumerate(ents) if e.name == pole]
     wires = []
@@ -1261,6 +1276,10 @@ def _bp_dict(ents: list[Placed], pole: str, label: str, description: str, icons:
             continue
         wires.append([best[1], 5, best[2], 5])
         joined.add(best[2])
+    at = {(e.x, e.y): k + 1 for k, e in enumerate(ents)}
+    for k, e in enumerate(ents):  # a red wire from the inserter to the chest it counts
+        if "wire_to" in e.extra:
+            wires.append([k + 1, 1, at[e.x + e.extra["wire_to"][0], e.y + e.extra["wire_to"][1]], 1])
     bp: dict[str, Any] = {"item": "blueprint", "label": label, "description": description[:500], "entities": out, "version": VERSION}
     if wires:
         bp["wires"] = wires
@@ -1292,14 +1311,16 @@ TEXT = {
            "station": "Stanowisko", "panel": "{f}: rura", "robots": "Roboty przynoszą: {items}",
            "cold": "Na Akwilo wszystko zamarza: połóż rury cieplne przy maszynach, podajnikach i rurach.",
            "fluid_station": "{f}: podłącz rurę do stanowiska \"{p}\", {x}. pole od lewej, {y}. od góry",
-           "fluid_in_south": "{f} wchodzi od dołu: rura podziemna pod {x}. polem od lewej"},
+           "fluid_in_south": "{f} wchodzi od dołu: rura podziemna pod {x}. polem od lewej",
+           "fluid_joined": "{f}: jedna rura od dołu, {x}. pole od lewej, {y}. od góry; zasila: {p}"},
     "en": {"made": "made here", "empty": "empty", "chest": "Requester chests", "segment": "Segment", "whole": "Mall",
            "products": "products", "bus": "The bus comes in from the west, from the top (north lane | south lane):", "belt": "Belt",
            "fluid_in": "{f} comes in by a pipe at the east edge, tile {y} from the top",
            "station": "Station", "panel": "{f} in", "robots": "Robots bring: {items}",
            "cold": "Everything freezes on Aquilo: lay heat pipes beside the machines, inserters and pipes.",
            "fluid_station": "{f}: connect a pipe to the {p} station, tile {x} from the west, {y} from the top",
-           "fluid_in_south": "{f} comes in from the south: a pipe-to-ground under tile {x} from the west"},
+           "fluid_in_south": "{f} comes in from the south: a pipe-to-ground under tile {x} from the west",
+           "fluid_joined": "{f}: one pipe from below, tile {x} from the west, {y} from the top; it feeds {p}"},
 }
 TEXT = words.section("mall", TEXT)
 
@@ -1338,6 +1359,14 @@ def _work_minutes(u: Unit, units: dict[int, Unit], machine: str) -> float:
         made = RECIPES[p.recipe].results[0][1]
         t = max(t, crafts * amount / made * RECIPES[p.recipe].energy_required / MACHINES[machine].crafting_speed / 60.0)
     return t
+
+
+def kept(u: Unit) -> int:
+    """Pieces that stay in a product's chest for the player when the next tier takes from it: half of what it holds. The
+    next tier took all of it before, so the lower one was full last, hours later with modules."""
+    if u.kind != "product" or u.product is None:
+        return 0
+    return u.product.slots * _stack(RECIPES[u.recipe].results[0][0]) // 2
 
 
 def parts_minutes(req: MallRequest, units: list[Unit]) -> float:
@@ -1471,6 +1500,7 @@ def run_minutes(req: MallRequest, lay: dict[str, Any], step: float = 4.0, most: 
         jobs.append((u, wants, r.results[0][1], crafts, beside, mine))
     goal = {u.key: u.capacity for u in units if u.kind == "product"}
     chest: Counter[int] = Counter()  # what waits for the machine east of it
+    stays = {u.key: kept(u) for u in units}
     ahead = {u.key: AHEAD * beside[1] for u, _w, _o, _c, beside, _m in jobs if beside}
     start = lay.get("fill_first_min", 0.0) * 60.0 * BELT_DELAY
     t = 0.0
@@ -1493,10 +1523,11 @@ def run_minutes(req: MallRequest, lay: dict[str, Any], step: float = 4.0, most: 
             elif mine:  # a head stops when its stretch is full
                 crafts = min(crafts, (room[mine[0]] - pool[mine[0]][mine[1]]) / out)
             if beside:
-                more = min(ahead[u.key], chest[beside[0]], takes * step)
+                over = max(0.0, chest[beside[0]] - stays[beside[0]])
+                more = min(ahead[u.key], over, takes * step)
                 ahead[u.key] -= more
                 chest[beside[0]] -= more
-                crafts = min(crafts, chest[beside[0]] / beside[1])
+                crafts = min(crafts, (over - more) / beside[1])
             for k, a, at in wants:
                 crafts = min(crafts, (plates.get(k, 0.0) if k not in pool else min(pool[k][at], passing[k][at], share.get((k, at), math.inf)) if at >= 0 else 0.0) / a)
             if crafts <= 1e-9:
@@ -1600,6 +1631,13 @@ def _margin_for(req: MallRequest, watch: Any = None) -> tuple[float, bool, MallR
     return (best[1], False, best[2]) if best else (MARGINS[0], False, req)
 
 
+def _fluid_text(fl: dict[str, Any], lang: str, left: int = 0) -> str:
+    """Where the player's pipe joins, said in a blueprint's description; `left`: where the blueprint begins in the mall."""
+    key = {"south": "fluid_in_south", "station": "fluid_station", "joined": "fluid_joined"}.get(fl.get("edge"), "fluid_in")
+    served = ", ".join(_nice(n, lang) for n in fl.get("stations") or [fl.get("for", "")])
+    return TEXT[words.norm(lang)][key].format(f=_nice(fl["name"], lang), p=served, x=fl["x"] - left + 1, y=fl["y"] + 1)
+
+
 def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
     """What the page gets for a layout of blocks: the book, the drawing, the bus and the numbers."""
     from bp_studio import mall_stations
@@ -1616,7 +1654,8 @@ def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
     away = {k: p["planet"] for k, p in enumerate(lay["pieces"]) if p.get("planet")}  # built on another planet
     here = [k for k in range(len(lay["pieces"])) if k not in away]
     for k, piece in enumerate(lay["pieces"]):
-        ents = [Placed(e.name, e.x - piece["from"], e.y, e.direction, dict(e.extra), e.col) for e in whole if e.col == k]
+        own = [e for e in whole if e.col == k] + ([lay["signs"][k]] if k in lay.get("signs", {}) else [])
+        ents = [Placed(e.name, e.x - piece["from"], e.y, e.direction, dict(e.extra), e.col) for e in own]
         ms = [m for m in lay["machines"] if m["col"] == k]
         names = [m["recipe"] for m in ms if not m["head"] and not m["helper"]]
         made = sorted({m["item"] for m in ms if m["head"]})
@@ -1627,8 +1666,8 @@ def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
         about = text
         if station:  # its own page says what comes by robots and which pipe to connect
             about = t["robots"].format(items=", ".join(_nice(n, req.lang) for n, _a in mall_stations.solids(station)))
-            about += "".join("\n" + t["fluid_station"].format(f=_nice(fl["name"], req.lang), p=_nice(station, req.lang), x=fl["x"] - piece["from"] + 1, y=fl["y"] + 1)
-                             for fl in lay["fluids"] if fl.get("for") == station)
+            if port := piece.get("port"):
+                about += "\n" + t["fluid_station"].format(f=_nice(port["name"], req.lang), p=_nice(station, req.lang), x=port["x"] - piece["from"] + 1, y=port["y"] + 1)
         if k not in away:  # things of another planet share one page, below
             pieces.append({"index": len(pieces) + 1, "blueprint": _bp_dict(ents, req.pole, label, about, shown or [m["recipe"] for m in ms])})
         report.append({"products": names, "heads": made, "helpers": [m["recipe"] for m in ms if m["helper"]], "machines": ms,
@@ -1637,23 +1676,23 @@ def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
     for planet in dict.fromkeys(away.values()):  # one page for each planet: all of it is pasted there at once
         cols = [k for k, w in away.items() if w == planet]
         left = lay["pieces"][cols[0]]["from"]
-        ents = [Placed(e.name, e.x - left, e.y, e.direction, dict(e.extra), e.col) for e in whole if e.col in cols]
+        mine = {*cols, *(lay["pieces"][k].get("joined", k) for k in cols)}
+        ents = [Placed(e.name, e.x - left, e.y, e.direction, dict(e.extra), e.col) for e in whole if e.col in mine]
         made = [lay["pieces"][k]["station"] for k in cols]
         about = "\n".join([t["robots"].format(items=", ".join(dict.fromkeys(_nice(n, req.lang) for s in made for n, _a in mall_stations.solids(s)))),
-                           *(t["fluid_station"].format(f=_nice(fl["name"], req.lang), p=_nice(fl["for"], req.lang), x=fl["x"] - left + 1, y=fl["y"] + 1)
-                             for fl in lay["fluids"] if fl.get("for") in made), *([t["cold"]] if planet == "aquilo" else [])])
+                           *(_fluid_text(fl, req.lang, left) for fl in lay["fluids"] if fl.get("for") in made), *([t["cold"]] if planet == "aquilo" else [])])
         label = f"[planet={planet}] {PLANET_NAME.get(words.norm(req.lang), {}).get(planet, planet.capitalize())}: " + ", ".join(_nice(n, req.lang) for n in made)
         pieces.append({"index": len(pieces) + 1, "blueprint": _bp_dict(ents, req.pole, label, about, made)})
     # The whole is what stands here; only a list of nothing but things of other planets is copied as it is drawn
-    at_home = set(here) | {-1} if here else set(range(len(lay["pieces"])))
+    there = here or range(len(lay["pieces"]))
+    at_home = {-1, *there, *(lay["pieces"][k].get("joined", -1) for k in there)}
     names = [m["recipe"] for m in lay["machines"] if not m["head"] and not m["helper"] and m["col"] in at_home]
     asks = sorted({i for u in lay["units"] for i in u.asks} | {r["item"] for r in mall_stations.by_robots(req)})
     whole_text = f"Blueprint Studio — {len(names)} {t['products']}\n{text}" + (f"\n{t['chest']}: " + ", ".join(_nice(i, req.lang) for i in asks) if asks else "")
     for fl in lay.get("fluids", []):
         if here and fl.get("edge") == "station" and mall_stations.planet_of(fl["for"]):
             continue
-        key = {"south": "fluid_in_south", "station": "fluid_station"}.get(fl.get("edge"), "fluid_in")
-        whole_text += "\n" + t[key].format(f=_nice(fl["name"], req.lang), p=_nice(fl.get("for", ""), req.lang), x=fl["x"] + 1, y=fl["y"] + 1)
+        whole_text += "\n" + _fluid_text(fl, req.lang)
     whole_bp = _bp_dict([e for e in whole if e.col in at_home], req.pole, f"{t['whole']}: {len(names)} {t['products']}", whole_text, names)
     everything = sum(not m["head"] and not m["helper"] for m in lay["machines"])
     book = {"blueprint_book": {"item": "blueprint-book", "label": f"{t['whole']} ({everything})", "active_index": 0, "version": VERSION,
@@ -1702,13 +1741,21 @@ def _test_parts(req: MallRequest, lay: dict[str, Any], blocks: int) -> list[dict
     from bp_studio.rivals import encode
 
     parts = []
-    groups = ([(0, list(range(blocks)))] if blocks else []) + [(p["from"], [k]) for k, p in enumerate(lay["pieces"]) if p.get("station")]
+    groups = [(0, list(range(blocks)))] if blocks else []
+    piped: dict[int, list[int]] = {}  # stations that share pipes are tested together: the pipe from outside joins one place
+    for k, p in enumerate(lay["pieces"]):
+        if "joined" in p:
+            piped.setdefault(p["joined"], []).append(k)
+        elif p.get("station"):
+            groups.append((p["from"], [k]))
+    groups += [(lay["pieces"][cols[0]]["from"], [*cols, mark]) for mark, cols in piped.items()]
     for left, cols in groups:
         ents = [Placed(e.name, e.x - left, e.y, e.direction, dict(e.extra), e.col) for e in lay["entities"] if e.col in cols]
         ms = [m for m in lay["machines"] if m["col"] in cols]
         station = lay["pieces"][cols[0]].get("station")
-        fluids = [f for f in lay["fluids"] if (f.get("for") == station if station else f.get("edge") != "station")]
-        need = conditions(SimpleNamespace(recipes=[station], machines={0: ms[0]["machine"]})) if station else []
+        made = [lay["pieces"][k]["station"] for k in cols if k >= 0 and lay["pieces"][k].get("station")]
+        fluids = [f for f in lay["fluids"] if (f.get("for") in made if station else f.get("edge") in ("east", "south"))]
+        need = conditions(SimpleNamespace(recipes=made, machines={k: m["machine"] for k, m in enumerate(ms)})) if station else []
         parts.append({
             "left": left, "station": bool(station), "bp": encode({"blueprint": _bp_dict(ents, req.pole, "test", "", [ms[0]["recipe"]])}),
             "width": int(math.ceil(max(e.x for e in ents) + 1)), "height": lay["height"], "conditions": need,
@@ -1783,10 +1830,103 @@ class MallJob:
                     "pictures": self.pictures, "result": self.picture if self.pictures != have else None}
 
 
+def _build_wagon(req: MallRequest) -> dict[str, Any]:
+    """The wagon mall (`mall_wagon.py`): stationary cargo wagons as shared filtered chests, in the same format as blocks."""
+    from bp_studio import mall_wagon
+    from bp_studio.rivals import encode
+
+    lay = mall_wagon.lay_out(req)
+    t = TEXT[words.norm(req.lang)]
+    wt = mall_wagon.TEXT[words.norm(req.lang)]
+    whole = lay["entities"]
+    check_free(whole)
+    text = bus_text(lay["bus"], req.lang) if lay["bus"] else ""
+    pieces, report = [], []
+    for k, piece in enumerate(lay["pieces"]):
+        own = [e for e in whole if e.col == k]
+        ents = [Placed(e.name, e.x - piece["from"], e.y, e.direction, dict(e.extra), e.col) for e in own]
+        ms = [m for m in lay["machines"] if m["col"] == k]
+        names = [m["recipe"] for m in ms if not m["head"] and not m["helper"]]
+        helpers = [m["recipe"] for m in ms if m["helper"]]
+        w_info = piece["wagon"]
+        slot_desc = ", ".join(f"{_nice(s['item'], req.lang)} ×{s['slots']}" for s in w_info["slots"])
+        about = "\n".join(p for p in [text, wt["slots_line"].format(u=w_info["used_slots"], m=w_info["max_slots"], items=slot_desc)] if p)
+        label = f"{wt['wagon']} {k + 1}: " + ", ".join(_nice(n, req.lang) for n in names[:3]) + ("…" if len(names) > 3 else "")
+        pieces.append({"index": k + 1, "blueprint": _bp_dict(ents, req.pole, label, about, ["cargo-wagon", *names[:3]])})
+        report.append({
+            "products": names,
+            "heads": [],
+            "helpers": helpers,
+            "machines": ms,
+            "columns": [k, k + 1],
+            "width": piece["width"],
+            "wagon": w_info,
+        })
+    names = [m["recipe"] for m in lay["machines"] if not m["head"] and not m["helper"]]
+    asks = sorted({i for u in lay["units"] for i in u.asks})
+    whole_text = f"Blueprint Studio — {len(names)} {t['products']}\n{text}" + (f"\n{t['chest']}: " + ", ".join(_nice(i, req.lang) for i in asks) if asks else "")
+    whole_bp = _bp_dict(whole, req.pole, f"{t['whole']} ({wt['wagon'].lower()}): {len(names)} {t['products']}", whole_text, ["cargo-wagon", *names[:3]])
+    book = {
+        "blueprint_book": {
+            "item": "blueprint-book",
+            "label": f"{t['whole']} ({len(names)})",
+            "active_index": 0,
+            "version": VERSION,
+            "blueprints": [{"index": 0, "blueprint": whole_bp}] + pieces,
+        }
+    }
+    fill_min = lay["fill_minutes"]
+    out = {
+        "ok": True,
+        "layout": "wagon",
+        "book": encode(book),
+        "whole": encode({"blueprint": whole_bp}),
+        "segments": report,
+        "wagons": lay["wagons"],
+        "max_slots": lay["max_slots"],
+        "sources": lay["src"],
+        "moved_to_chest": lay["notes"],
+        "chest_items": asks,
+        "problems": problems(req),
+        "by_robots": by_robots(req, lay["units"], set(lay["notes"])),
+        "bring": bring(req, lay["units"], lay["bus"]),
+        "here_width": lay["width"],
+        "width": lay["width"],
+        "height": lay["height"],
+        "area": lay["width"] * lay["height"],
+        "rows": 3,
+        "columns": len(lay["pieces"]),
+        "fill_minutes": fill_min,
+        "plan_minutes": fill_min,
+        "bus": lay["bus"],
+        "bus_text": text,
+        "entries": lay["entries"],
+        "quiet": lay["quiet"],
+        "fluids": [],
+        "machines": lay["machines"],
+        "view": view(lay, req),
+        "entities": [
+            {
+                "name": e.name,
+                "x": e.x,
+                "y": e.y,
+                "direction": e.direction,
+                **({"recipe": e.extra["recipe"]} if "recipe" in e.extra else {}),
+                **({"type": e.extra["type"]} if "type" in e.extra else {}),
+            }
+            for e in whole
+        ],
+    }
+    out["test_minutes"] = test_minutes(out, req.fill_minutes)
+    return out
+
+
 def build(req: MallRequest, watch: Any = None) -> dict[str, Any]:
     """The whole mall and its pieces, as a book, with what the bus brings."""
     from bp_studio.rivals import encode
 
+    if req.layout == "wagon":
+        return _build_wagon(req)
     fell_back = False
     if req.layout == "blocks":
         out = _build_blocks(req, watch)
@@ -1894,18 +2034,34 @@ def view(lay: dict[str, Any], req: MallRequest) -> dict[str, Any]:
         elif "pole" in n:
             w = h = 1
             role = "pole"
+        elif n == "lightning-rod":
+            w = h = 1
+            role = "rod"
         elif n == "display-panel":
             w = h = 1
             role = "signpost"  # the port of a station: which fluid to connect
         elif n in ("pipe", "pipe-to-ground"):
             w = h = 1
             role = "pipe"  # drawn as pipes that join each other and the machines, as on the production line
+        elif n == "straight-rail":
+            w = h = 2
+            role = "rail"
+        elif n == "cargo-wagon":
+            w, h = (6, 2) if e.extra.get("orientation") == 0.25 else (2, 6)
+            role = "wagon"
         else:
             w = h = 1
             role = "requester" if "requester" in n else "chest"
         x, y = int(math.floor(e.x - w / 2 + 1e-6)), int(math.floor(e.y - h / 2 + 1e-6))
         d: dict[str, Any] = {"name": n, "x": x, "y": y, "width": w, "height": h, "direction": e.direction or 0, "role": role,
                              "recipe": e.extra.get("recipe"), "io_type": e.extra.get("type"), "modules": {}, "icon_type": "item"}
+        if role == "wagon":
+            inv = e.extra.get("inventory") or {}
+            filt_counts: Counter[str] = Counter(f["name"] for f in inv.get("filters") or [] if f.get("name"))
+            d["wagon"] = {"used_slots": int(inv.get("bar") or len(inv.get("filters") or [])), "max_slots": lay.get("max_slots", 40),
+                          "distinct": len(filt_counts), "slots": [{"item": i, "slots": c} for i, c in filt_counts.items()]}
+        if "control_behavior" in e.extra:
+            d["condition"] = {"keeps": e.extra["control_behavior"]["circuit_condition"]["constant"]}
         rec = RECIPES.get(e.extra.get("recipe") or "")
         if role == "primary" and rec:
             # where the fluid goes into the machine (the same ports the production line shows)

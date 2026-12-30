@@ -58,8 +58,8 @@ def _build(a: StagePlan, b: StagePlan, prod: StagePlan, cons: StagePlan, steel: 
     belt = BELTS[cfg.belt_tier].belt_name
     n_p, n_c = prod.machine_count // 2, cons.machine_count // 2
     half_p, half_c = _fewer(prod, n_p), _fewer(cons, n_c)
-    half_a, half_b = _fewer(a, 1), _fewer(b, 1)
-    if half_a.item_out_per_sec_each < a.required_per_sec / 2 or half_b.item_out_per_sec_each < b.required_per_sec / 2:
+    half_a, half_b = _fewer(a, 2), _fewer(b, 2)
+    if a.item_out_per_sec_each < a.required_per_sec / 2 or b.item_out_per_sec_each < b.required_per_sec / 2:
         raise _No  # one helper of each in every half
     width = 3 * n_p + 6
     cs = [start + 3 * k for k in range(n_c)]

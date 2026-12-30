@@ -10,6 +10,8 @@ import re
 
 SECTIONS = ("item-name", "entity-name", "recipe-name", "fluid-name", "equipment-name")
 MODS = ("base", "space-age", "quality", "elevated-rails", "recycler")
+# Planets keep their own name; a research is kept as "tech:<name without the level>", as it is often named like its item
+EXTRA = {"space-location-name": "", "technology-name": "tech:"}
 _REF = re.compile(r"__(?:ITEM|ENTITY|FLUID|RECIPE)__([a-z0-9-]+)__")
 
 
@@ -34,6 +36,9 @@ def _read(path: Path, out: dict[str, str]) -> None:
             # the recipe name wins over the item only where it is its own (the item name is said more often)
             if section != "recipe-name" or key not in out:
                 out.setdefault(key.strip(), value.strip())
+        elif section in EXTRA and "=" in line and not line.startswith(";"):
+            key, value = line.split("=", 1)
+            out.setdefault(EXTRA[section] + key.strip(), value.strip())
 
 
 @lru_cache(maxsize=8)

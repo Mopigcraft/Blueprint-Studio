@@ -44,7 +44,8 @@
   "robots": "Los robots traen: {items}",
   "cold": "En Aquilo todo se congela: coloca tuberías de calor junto a las máquinas, los insertadores y las tuberías.",
   "fluid_station": "{f}: conecta una tubería a la estación {p}, casilla {x} desde el oeste, {y} desde arriba",
-  "fluid_in_south": "{f} entra por el sur: una tubería subterránea bajo la casilla {x} desde el oeste"
+  "fluid_in_south": "{f} entra por el sur: una tubería subterránea bajo la casilla {x} desde el oeste",
+  "fluid_joined": "{f}: una tubería desde abajo, casilla {x} desde el oeste, {y} desde arriba; alimenta {p}"
  },
  "mall_blocks": {
   "empty": "La lista no tiene productos.",
@@ -52,5 +53,24 @@
   "unknown": "receta desconocida",
   "fluid": "necesita un fluido",
   "machine": "necesita otra máquina"
+ },
+ "scrap": {
+  "book": "{name} {n}/min a partir de chatarra",
+  "whole": "1 {name} {n}/min",
+  "ring": "2 Solo el bucle de chatarra",
+  "line": "3 Solo la línea",
+  "book_about": "1: la fábrica completa. 2 y 3: sus dos mitades, para colocarlas por separado.",
+  "scrap_in": "Entra chatarra ({n}/s) por la izquierda, en una {belt}.",
+  "out": "{name} sale por la derecha.",
+  "oil_in": "{name}: una tubería de entrada en el {edge}.",
+  "edge_top": "borde superior",
+  "edge_bottom": "borde inferior",
+  "edge_left": "borde izquierdo",
+  "edge_right": "borde derecho",
+  "robots": "Pon {n} robots logísticos en los robopuertos. Los cofres solicitadores necesitan la investigación Sistema logístico.",
+  "power": "Energía de tu red: unos {avg} MW, hasta {peak} MW.",
+  "warm": "A pleno rendimiento tras unos {m} minutos.",
+  "ring_about": "El bucle con sus recicladores y cofres, con robopuertos propios. La línea debe estar en la misma red logística.",
+  "line_about": "La línea con sus cofres solicitadores, con robopuertos propios. Se abastece de los cofres de la página 2 en la misma red logística."
  }
 }

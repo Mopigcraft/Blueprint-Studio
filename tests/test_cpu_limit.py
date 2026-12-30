@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import psutil
 import pytest
@@ -13,6 +18,33 @@ from bp_studio.models import StudioConfig
 from bp_studio.sessions import SimRequest, StudioSessionManager
 
 needs_cores = pytest.mark.skipif(len(USABLE) < 2, reason="the cores of this process cannot be chosen")
+
+
+@pytest.fixture(autouse=True)
+def alone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Other programs that search while the tests run must not decide what these tests see."""
+    monkeypatch.setattr(cpu_limit, "TAKEN", tmp_path / "cores")
+    monkeypatch.setattr(cpu_limit, "_mine", [])
+    return tmp_path / "cores"
+
+
+def test_two_programs_do_not_sit_on_the_same_cores(alone: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seen on 2026-12-29: every search took cores 4-7, so four of them shared four threads while fourteen were idle."""
+    monkeypatch.setattr(cpu_limit, "USABLE", list(range(20)))
+    other = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    try:
+        assert cpu_limit._take(4) == [4, 5, 6, 7]
+        alone.joinpath(f"{other.pid}.json").write_text(json.dumps({"at": time.time(), "cores": [8, 9, 10, 11]}))
+        assert cpu_limit._take(6) == [4, 5, 6, 7, 12, 13]  # keeps its own, takes free ones, leaves the first four alone
+        assert cpu_limit._take(16) == list(range(4, 20))  # all of them wanted: shared, and still not the first four
+        cpu_limit._give_back()
+        assert not alone.joinpath(f"{os.getpid()}.json").exists()
+        assert cpu_limit._take(4) == [4, 5, 6, 7]
+    finally:
+        other.communicate(b"\n")
+    cpu_limit._give_back()
+    alone.joinpath(f"{other.pid}.json").write_text(json.dumps({"at": time.time() - 9, "cores": [4, 5, 6, 7]}))
+    assert cpu_limit._take(4) == [4, 5, 6, 7]  # that program has ended
 
 
 def test_the_first_cores_stay_free_for_the_rest_of_the_computer() -> None:

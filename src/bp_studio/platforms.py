@@ -96,8 +96,10 @@ class PlatformRequest(BaseModel):
 class _Deck(_Ground):
     """The ground of a platform: the same rules, its own sizes."""
 
+    sizes = SIZE
+
     def put(self, name: str, x: int, y: int, way: Direction21 = N, role: str = "primary", **more: Any) -> PlacedEntity:
-        w, h = SIZE.get(name, (1, 1))
+        w, h = self.sizes.get(name, (1, 1))
         e = PlacedEntity(name=name, x=x, y=y, width=w, height=h, direction=way, role=role, **more)
         for i in range(x, x + w):
             for j in range(y, y + h):

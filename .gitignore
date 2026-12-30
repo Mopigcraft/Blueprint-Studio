@@ -13,6 +13,7 @@ cache/
 # Settings of the page
 /settings.json
 /settings.unreadable.json
+/game-tests.log
 
 # Community blueprints pasted by hand for the second ranking set: not republished
 benchmarks/ranking/community/books.txt
@@ -24,3 +25,7 @@ benchmarks/ranking/community/books.txt
 # Locks and half-written files of the measuring suite
 benchmarks/suite/versions/*.lock
 benchmarks/suite/versions/*.part
+
+# the balancer builder: the file half written, and the sign to stop
+/src/bp_studio/balancers/base.tmp
+/src/bp_studio/balancers/base.stop

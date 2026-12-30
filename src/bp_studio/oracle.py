@@ -17,8 +17,9 @@ import tempfile
 import time
 from typing import Any
 
-from bp_studio.catalog import SILO, SILO_CYCLE, STAYS, rocket_parts_required, BELTS, MODULES, Research, get_recipe, research_of, spoil_ticks
+from bp_studio.catalog import SILO, SILO_CYCLE, STAYS, rocket_parts_required, BELTS, MODULES, Research, get_recipe, research_of, spoil_ticks, stack_in
 from bp_studio.models import BlueprintVariant, Direction21, PlacedEntity, StudioConfig
+from bp_studio.multi import all_reach, is_multi, orders_of, planned_rates, target_items
 from bp_studio.chance import one_throw
 from bp_studio.planner import WASTE, _short
 from bp_studio import game_clock
@@ -102,7 +103,7 @@ def _detect_io_ports(
     rec = get_recipe(cfg.target_recipe)
     target_item = rec.results[0][0] if rec.results else cfg.target_recipe
     target_type = rec.results[0][2] if rec.results else "item"
-    out_set = {target_item} | set(variant.byproducts_per_sec.keys())
+    out_set = set(target_items(cfg)) | set(variant.byproducts_per_sec.keys())
 
     # Index belts/pipes by (x, y)
     belt_at: dict[tuple[int, int], PlacedEntity] = {}
@@ -140,7 +141,10 @@ def _detect_io_ports(
         if not around:
             continue
         # An output leaves on the East edge; a neighbor further west, or one not going east, can be another item's belt.
-        adj_tile = max(around, key=lambda c: (c[0], lookup[c].direction == Direction21.EAST)) if is_out else around[0]
+        if is_out and sp.x == variant.tile_width - 1 and (sp.x, sp.y + 1) in around and (sp.x, sp.y + 1) not in used_out_tiles:
+            adj_tile = (sp.x, sp.y + 1)
+        else:
+            adj_tile = max(around, key=lambda c: (c[0], lookup[c].direction == Direction21.EAST)) if is_out else around[0]
         if is_raw and adj_tile not in used_in_tiles:
             used_in_tiles.add(adj_tile)
             raw_inputs.append({"x": adj_tile[0], "y": adj_tile[1], "name": iname, "kind": itype, "flow": sp.flow_per_sec or 0.0})
@@ -219,7 +223,8 @@ SOURCE_HEAT = 200.0  # about what a heating tower that is not fed more than it n
 HEATED_WARMUP = 72_000
 
 
-def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research, block_ticks: int = 0, quality: bool = False) -> str:
+def _build_control_lua(warmup_ticks: int, measure_ticks: int, research: Research, block_ticks: int = 0, quality: bool = False,
+                       partial: bool = False) -> str:
     return f"""
 local variants = require("variants_data")
 
@@ -229,6 +234,7 @@ local END_TICK = WARMUP_TICKS + MEASURE_TICKS
 local BLOCK_TICKS = {block_ticks}
 local RECOVERY_TICKS = {RECOVERY_TICKS if block_ticks else 0}
 local QUALITY = {str(quality).lower()}  -- quality modules are in the layout: without the research they would do nothing
+local PARTIAL = {str(partial).lower()}  -- write the layouts that are done while others still run: the caller may need no more
 -- With a standstill test a second measurement follows the block and the recovery
 local AFTER = BLOCK_TICKS + RECOVERY_TICKS  -- from the end of the first measurement to the start of the second
 local END_AFTER = MEASURE_TICKS + (BLOCK_TICKS > 0 and AFTER + MEASURE_TICKS or 0)
@@ -295,6 +301,11 @@ local function get_prod_count(force, surface, name, kind)
     local stats = force.get_item_production_statistics(surface)
     return of_any_quality(stats.get_input_count, name)
   end
+end
+
+local function get_net_fluid(force, surface, name)
+  local stats = force.get_fluid_production_statistics(surface)
+  return stats.get_input_count(name) - stats.get_output_count(name)
 end
 
 -- The game leaves some products out of its statistics, cooled fluoroketone for one. Then finished crafts are counted.
@@ -580,7 +591,13 @@ local function setup_all()
       if inp.lane then
         -- Two things on one entry belt, one on each lane, as people feed many of their layouts: put on the belt itself
         local found = surf.find_entities_filtered({{position = {{inp.x + 0.5, inp.y + 0.5}}, type = {{"transport-belt", "underground-belt", "splitter"}}}})
-        if found[1] then lane_feeds[#lane_feeds + 1] = {{ent = found[1], lane = inp.lane, name = inp.name}} end
+        if found[1] then lane_feeds[#lane_feeds + 1] = {{ent = found[1], lane = inp.lane, name = inp.name, stack = inp.stack}} end
+      elseif inp.stack and inp.kind == "item" then
+        -- A loader lays single things, so stacks are put on both lanes of the entry itself
+        local found = surf.find_entities_filtered({{position = {{inp.x + 0.5, inp.y + 0.5}}, type = {{"transport-belt", "underground-belt", "splitter"}}}})
+        if found[1] then
+          for lane = 1, 2 do lane_feeds[#lane_feeds + 1] = {{ent = found[1], lane = lane, name = inp.name, stack = inp.stack}} end
+        end
       elseif inp.dx then
         -- A factory with its ends on its own edge: the feeder stands behind the entry, outside
         local cx, cy = inp.x + 0.5 - inp.dx, inp.y + 0.5 - inp.dy
@@ -680,15 +697,27 @@ local function setup_all()
       if source then source.set_heat_setting({{temperature = {SOURCE_HEAT}, mode = "at-least"}}) end
     end
 
+    if v.block_target then
+      for _, s in ipairs(sinks) do
+        if s.ent.valid and s.name == v.block_target then s.ent.get_inventory(defines.inventory.chest).set_bar(1) end
+      end
+      for _, s in ipairs(drains) do
+        if s.ent.valid and s.name == v.block_target then s.ent.set_infinity_pipe_filter(nil) end
+      end
+    end
+
     for _, f in ipairs(primes) do lane_feeds[#lane_feeds + 1] = f end
     storage.state[idx] = {{
-      not_before = #primes > 0 and WARMUP_TICKS or 0,
+      not_before = #primes > 0 and WARMUP_TICKS or (v.block_target and math.min(WARMUP_TICKS, 14400) or 0),
       lane_feeds = lane_feeds,
       variant_id = v.variant_id,
       surface_name = surf.name,
       parts = parts, frozen = {{}}, heat_log = {{}},
       target_item = v.target_item,
       target_kind = v.target_kind,
+      targets = v.targets,
+      block_target = v.block_target,
+      t_f0 = {{}}, t_f1 = {{}}, t_flast = {{}},
       failed_placements = failed,
       failed_names = failed_names,
       machines = machines,
@@ -709,6 +738,94 @@ local function setup_all()
   end
 end
 
+-- What one layout made, once it is measured
+local function report(st)
+  local c1 = st.c1_first
+  local produced = c1 - st.c0
+  local real_ips = produced / (MEASURE_TICKS / 60.0)
+
+  local delivered = {{}}
+  for _, name in ipairs(st.wants) do delivered[name] = 0 end
+  for _, s in ipairs(st.sinks) do delivered[s.name] = (delivered[s.name] or 0) + s.count end
+  local total_m_samples = 0
+  local working_samples = 0
+  for k, cnt in pairs(st.status_samples) do
+    total_m_samples = total_m_samples + cnt
+    if k == "working" then
+      working_samples = working_samples + cnt
+    end
+  end
+  local working_pct = 0.0
+  if total_m_samples > 0 then
+    working_pct = (working_samples / total_m_samples) * 100.0
+  end
+
+  local detail = {{}}
+  for _, rec in ipairs(st.machines) do
+    detail[#detail + 1] = {{
+      x = rec.x, y = rec.y, recipe = rec.recipe,
+      working_pct = (rec.samples["working"] or 0) / math.max(1, st.sample_count) * 100.0,
+      samples = rec.samples, short = rec.short,
+    }}
+  end
+
+  local after = nil
+  if BLOCK_TICKS > 0 then
+    local arrived, waste = 0, 0
+    for _, s in ipairs(st.sinks) do
+      if s.name == st.target_item then arrived = arrived + (s.after or 0) end
+      if s.name == "spoilage" then waste = waste + (s.after or 0) end
+    end
+    after = {{
+      made = (st.c3 - st.c2) / (MEASURE_TICKS / 60.0), arrived = arrived / (MEASURE_TICKS / 60.0),
+      spoilage_in_product = st.fouled or 0, spoilage_out = st.cleared or 0,
+    }}
+  end
+  local frozen = {{}}
+  for name in pairs(st.frozen) do frozen[#frozen + 1] = name end
+  table.sort(frozen)
+  local networks, powered, seen = 0, 0, {{}}
+  for _, p in ipairs(st.ports) do
+    if p.valid then
+      if p.is_connected_to_electric_network() and p.energy > 0 then powered = powered + 1 end
+      local net = p.logistic_network
+      if net and not seen[net.network_id] then seen[net.network_id] = true; networks = networks + 1 end
+    end
+  end
+  local fluid_rates = nil
+  if st.targets then
+    fluid_rates = {{}}
+    for _, t in ipairs(st.targets) do
+      if t.kind == "fluid" then
+        fluid_rates[t.name] = ((st.t_f1[t.name] or 0) - (st.t_f0[t.name] or 0)) / (MEASURE_TICKS / 60.0)
+      end
+    end
+  end
+  return {{
+    roboports = #st.ports > 0 and {{count = #st.ports, networks = networks, powered = powered}} or nil,
+    after = after,
+    hatched = st.eggs and st.hatched or nil, hatched_at = st.eggs and st.hatched_at or nil,
+    oldest_egg = st.eggs and st.oldest or nil, oldest_egg_where = st.oldest_where,
+    delivered = delivered,
+    fluid_rates = fluid_rates,
+    block_target = st.block_target,
+    variant_id = st.variant_id,
+    target_item = st.target_item,
+    produced_in_window = produced,
+    better_quality = st.better,  -- of the product that arrived, how much is above normal
+    measure_seconds = MEASURE_TICKS / 60.0,
+    real_items_per_sec = real_ips,
+    machine_count = #st.machines,
+    machines = detail,
+    working_pct = working_pct,
+    status_breakdown = st.status_samples,
+    warm_ticks = st.start,
+    failed_placements = st.failed_placements,
+    failed_names = st.failed_names,
+    heat = #st.parts > 0 and {{frozen = #frozen, frozen_names = {{table.unpack(frozen, 1, 8)}}, min = st.heat_min, log = st.heat_log}} or nil,
+  }}
+end
+
 script.on_init(function()
   setup_all()
 end)
@@ -724,7 +841,7 @@ script.on_event(defines.events.on_tick, function(event)
     for _, f in ipairs(st.lane_feeds or {{}}) do
       if f.ent.valid and not (f.prime and tick > WARMUP_TICKS / 2) then
         local line = f.ent.get_transport_line(f.lane)
-        if line.can_insert_at_back() then line.insert_at_back({{name = f.name, count = 1}}) end
+        if line.can_insert_at_back() then line.insert_at_back({{name = f.name, count = f.stack or 1}}, f.stack or 1) end
       end
     end
   end
@@ -798,12 +915,15 @@ script.on_event(defines.events.on_tick, function(event)
       local at = st.start and tick - st.start - MEASURE_TICKS
       if at and BLOCK_TICKS > 0 and at >= 0 and at < BLOCK_TICKS then goto full end
       for _, s in ipairs(st.sinks) do
+        if st.block_target and s.name == st.block_target then goto next_sink end
         if s.ent.valid then
           local inside = s.ent.get_inventory(defines.inventory.chest)
           if st.start and tick > st.start and tick <= st.start + MEASURE_TICKS then
             local n = of_any_quality(inside.get_item_count, s.name)
             s.count = s.count + n
             if QUALITY and s.name == st.target_item then st.better = (st.better or 0) + n - inside.get_item_count(s.name) end
+          elseif not st.start and st.targets then
+            s.win = (s.win or 0) + of_any_quality(inside.get_item_count, s.name)
           end
           if at and BLOCK_TICKS > 0 then
             -- spoilage that leaves by the product exit
@@ -813,6 +933,7 @@ script.on_event(defines.events.on_tick, function(event)
           end
           inside.clear()
         end
+        ::next_sink::
       end
       ::full::
     end
@@ -830,21 +951,62 @@ script.on_event(defines.events.on_tick, function(event)
 
   -- at the end of its own window: a factory that warmed early would else be counted until the last one is done
   for _, st in ipairs(storage.state) do
-    if st.start and tick == st.start + MEASURE_TICKS then st.c1_first = counted(st, force, game.surfaces[st.surface_name]) end
+    if st.start and tick == st.start + MEASURE_TICKS then
+      local surf = game.surfaces[st.surface_name]
+      st.c1_first = counted(st, force, surf)
+      if st.targets then
+        for _, t in ipairs(st.targets) do
+          if t.kind == "fluid" then st.t_f1[t.name] = get_net_fluid(force, surf, t.name) end
+        end
+      end
+    end
   end
 
   if tick % 60 == 0 then
     for _, st in ipairs(storage.state) do
       local surf = game.surfaces[st.surface_name]
       if not st.start and surf then
-        local now = counted(st, force, surf)
-        if tick % st.window == 0 then
-          st.good = (st.plan > 0 and (now - st.last) / (st.window / 60.0) >= st.plan * 0.97) and st.good + 1 or 0
-          st.last = now
-        end
-        if st.good >= 2 and tick >= st.not_before or tick >= WARMUP_TICKS then
-          st.start = tick
-          st.c0 = now
+        if st.targets then
+          if tick % st.window == 0 then
+            local all_ok = true
+            local win_sec = st.window / 60.0
+            local by_name = {{}}
+            for _, s in ipairs(st.sinks) do
+              by_name[s.name] = (by_name[s.name] or 0) + (s.win or 0)
+              s.win = 0
+            end
+            for _, t in ipairs(st.targets) do
+              if t.name ~= st.block_target then
+                local rate
+                if t.kind == "fluid" then
+                  local now_f = get_net_fluid(force, surf, t.name)
+                  rate = (now_f - (st.t_flast[t.name] or 0)) / win_sec
+                  st.t_flast[t.name] = now_f
+                else
+                  rate = (by_name[t.name] or 0) / win_sec
+                end
+                if t.plan <= 0 or rate < t.plan * 0.97 then all_ok = false end
+              end
+            end
+            st.good = all_ok and (st.good + 1) or 0
+          end
+          if st.good >= 2 and tick >= st.not_before or tick >= WARMUP_TICKS then
+            st.start = tick
+            st.c0 = counted(st, force, surf)
+            for _, t in ipairs(st.targets) do
+              if t.kind == "fluid" then st.t_f0[t.name] = get_net_fluid(force, surf, t.name) end
+            end
+          end
+        else
+          local now = counted(st, force, surf)
+          if tick % st.window == 0 then
+            st.good = (st.plan > 0 and (now - st.last) / (st.window / 60.0) >= st.plan * 0.97) and st.good + 1 or 0
+            st.last = now
+          end
+          if st.good >= 2 and tick >= st.not_before or tick >= WARMUP_TICKS then
+            st.start = tick
+            st.c0 = now
+          end
         end
       end
     end
@@ -879,88 +1041,25 @@ script.on_event(defines.events.on_tick, function(event)
     end
   end
 
-  local all_done = true
+  local all_done, news = true, false
   for _, st in ipairs(storage.state) do
-    if not (st.start and tick >= st.start + END_AFTER) then all_done = false end
+    if not (st.start and tick >= st.start + END_AFTER) then
+      all_done = false
+    elseif PARTIAL and not st.reported then
+      st.reported, news = true, true
+    end
+  end
+  if news and not all_done then
+    local some = {{}}
+    for _, st in ipairs(storage.state) do
+      if st.reported then some[#some + 1] = report(st) end
+    end
+    helpers.write_file("oracle_partial.json", helpers.table_to_json(some), false)
   end
   if all_done and not storage.written then
     storage.written = true
     local out = {{}}
-    for _, st in ipairs(storage.state) do
-      local c1 = st.c1_first
-      local produced = c1 - st.c0
-      local real_ips = produced / (MEASURE_TICKS / 60.0)
-
-      local delivered = {{}}
-      for _, name in ipairs(st.wants) do delivered[name] = 0 end
-      for _, s in ipairs(st.sinks) do delivered[s.name] = (delivered[s.name] or 0) + s.count end
-      local total_m_samples = 0
-      local working_samples = 0
-      for k, cnt in pairs(st.status_samples) do
-        total_m_samples = total_m_samples + cnt
-        if k == "working" then
-          working_samples = working_samples + cnt
-        end
-      end
-      local working_pct = 0.0
-      if total_m_samples > 0 then
-        working_pct = (working_samples / total_m_samples) * 100.0
-      end
-
-      local detail = {{}}
-      for _, rec in ipairs(st.machines) do
-        detail[#detail + 1] = {{
-          x = rec.x, y = rec.y, recipe = rec.recipe,
-          working_pct = (rec.samples["working"] or 0) / math.max(1, st.sample_count) * 100.0,
-          samples = rec.samples, short = rec.short,
-        }}
-      end
-
-      local after = nil
-      if BLOCK_TICKS > 0 then
-        local arrived, waste = 0, 0
-        for _, s in ipairs(st.sinks) do
-          if s.name == st.target_item then arrived = arrived + (s.after or 0) end
-          if s.name == "spoilage" then waste = waste + (s.after or 0) end
-        end
-        after = {{
-          made = (st.c3 - st.c2) / (MEASURE_TICKS / 60.0), arrived = arrived / (MEASURE_TICKS / 60.0),
-          spoilage_in_product = st.fouled or 0, spoilage_out = st.cleared or 0,
-        }}
-      end
-      local frozen = {{}}
-      for name in pairs(st.frozen) do frozen[#frozen + 1] = name end
-      table.sort(frozen)
-      local networks, powered, seen = 0, 0, {{}}
-      for _, p in ipairs(st.ports) do
-        if p.valid then
-          if p.is_connected_to_electric_network() and p.energy > 0 then powered = powered + 1 end
-          local net = p.logistic_network
-          if net and not seen[net.network_id] then seen[net.network_id] = true; networks = networks + 1 end
-        end
-      end
-      out[#out + 1] = {{
-        roboports = #st.ports > 0 and {{count = #st.ports, networks = networks, powered = powered}} or nil,
-        after = after,
-        hatched = st.eggs and st.hatched or nil, hatched_at = st.eggs and st.hatched_at or nil,
-        oldest_egg = st.eggs and st.oldest or nil, oldest_egg_where = st.oldest_where,
-        delivered = delivered,
-        variant_id = st.variant_id,
-        target_item = st.target_item,
-        produced_in_window = produced,
-        better_quality = st.better,  -- of the product that arrived, how much is above normal
-        measure_seconds = MEASURE_TICKS / 60.0,
-        real_items_per_sec = real_ips,
-        machine_count = #st.machines,
-        machines = detail,
-        working_pct = working_pct,
-        status_breakdown = st.status_samples,
-        warm_ticks = st.start,
-        failed_placements = st.failed_placements,
-        failed_names = st.failed_names,
-        heat = #st.parts > 0 and {{frozen = #frozen, frozen_names = {{table.unpack(frozen, 1, 8)}}, min = st.heat_min, log = st.heat_log}} or nil,
-      }}
-    end
+    for _, st in ipairs(storage.state) do out[#out + 1] = report(st) end
     helpers.write_file("oracle_result.json", helpers.table_to_json(out), false)
   end
 end)
@@ -1116,6 +1215,19 @@ def _one_at_a_time(variants: list[BlueprintVariant], reports: list[dict[str, Any
             "results": [by_id[v.variant_id] for v in variants if v.variant_id in by_id]}
 
 
+def best_known(order: list[str], passes: Callable[[str, float], bool]) -> Callable[[dict[str, float]], bool]:
+    """For `enough` of `verify_variants_in_factorio`. `order`: variant ids, the one that would be chosen first first;
+    `passes(id, rate)`: would this one be chosen with that rate? True once nothing still unmeasured can come before it."""
+    def enough(rates: dict[str, float]) -> bool:
+        for vid in order:
+            if vid not in rates:
+                return False
+            if passes(vid, rates[vid]):
+                return True
+        return False
+    return enough
+
+
 def verify_variants_in_factorio(
     variants: list[BlueprintVariant],
     cfg: StudioConfig,
@@ -1126,8 +1238,12 @@ def verify_variants_in_factorio(
     own: dict[str, StudioConfig] | None = None,
     standstill: int = 0,
     pasted: bool = False,
+    enough: Callable[[dict[str, float]], bool] | None = None,
 ) -> dict[str, Any]:
-    """`pasted`: built from the blueprint string, as a player does it, instead of thing by thing.
+    """`enough`: asked with the rates of the layouts measured so far (by id). Once it says yes the game is closed, and
+    the layouts that were not measured have no result at all (`best_known`).
+
+    `pasted`: built from the blueprint string, as a player does it, instead of thing by thing.
 
     A factory that reached its plan early is measured right away. When it then measures less than its plan, the warm-up
     may have been too short, so it is measured once more with the whole warm-up. `own`: a plan of its own for some of the
@@ -1142,26 +1258,56 @@ def verify_variants_in_factorio(
         return _one_at_a_time(variants, [verify_variants_in_factorio(g, cfg, measure_ticks, timeout_sec, warmup, stop, own, standstill, pasted) for g in groups])
     if not standstill and any(map(spoils, variants)):
         standstill = EGG_STANDSTILL_TICKS if any(map(has_eggs, variants)) else STANDSTILL_TICKS
-    rep = _verify_once(variants, cfg, measure_ticks, timeout_sec, warmup, stop, True, own, standstill, pasted)
+    if enough and (any(map(has_eggs, variants)) or any(is_multi((own or {}).get(v.variant_id, cfg)) for v in variants)):
+        enough = None  # an egg can hatch late, and one rate says nothing about the other products: watched to the end
+    early = {"enough": enough} if enough else {}
+    rep = _verify_once(variants, cfg, measure_ticks, timeout_sec, warmup, stop, True, own, standstill, pasted, **early)
     by_id = {v.variant_id: v for v in variants}
+
+    def _missed(r: dict[str, Any], v: BlueprintVariant, c: StudioConfig) -> bool:
+        if is_multi(c) and r.get("real_products"):
+            return not all_reach(r["real_products"], c)
+        return r["real_items_per_sec"] < v.items_per_sec * 0.97
+
     again = [
         by_id[r["variant_id"]] for r in rep["results"]
-        if r["variant_id"] in by_id and r.get("warm_ticks") is not None and r["real_items_per_sec"] < by_id[r["variant_id"]].items_per_sec * 0.97
+        if r["variant_id"] in by_id and r.get("warm_ticks") is not None
+        and _missed(r, by_id[r["variant_id"]], (own or {}).get(r["variant_id"], cfg))
         and not r.get("frozen")  # a frozen building does not thaw by waiting longer
         and r["warm_ticks"] < _whole_warmup([by_id[r["variant_id"]]], warmup) and _window(by_id[r["variant_id"]].items_per_sec) < 10**9
     ]  # fmt: skip
     if again and rep["ok"] and not (stop and stop()):
-        second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own, standstill, pasted)
+        redo = {v.variant_id for v in again}
+        final = _rates([r for r in rep["results"] if r["variant_id"] not in redo], by_id)
+        if enough and enough(final):  # none of those can be chosen: what the short run saw of them is not their rate
+            rep["results"] = [r for r in rep["results"] if r["variant_id"] not in redo]
+            again = []
+    if again and rep["ok"] and not (stop and stop()):
+        if enough:
+            early = {"enough": lambda got: enough({**final, **got})}
+        second = _verify_once(again, cfg, measure_ticks, timeout_sec, warmup, stop, False, own, standstill, pasted, **early)
         if second["ok"]:
             new = {r["variant_id"]: r for r in second["results"]}
-            rep["results"] = [new.get(r["variant_id"], r) for r in rep["results"]]
+            rep["results"] = [new.get(r["variant_id"], r) for r in rep["results"] if r["variant_id"] in new or r["variant_id"] not in redo or not enough]
             rep["elapsed_sec"] = round(rep["elapsed_sec"] + second["elapsed_sec"], 2)
-    for r in rep["results"]:
+    _judge(rep["results"], by_id)
+    return rep
+
+
+def _judge(results: list[dict[str, Any]], by_id: dict[str, BlueprintVariant]) -> None:
+    """What eggs and a standstill leave of the measured rates."""
+    for r in results:
         if r.get("hatched"):  # whatever it makes, nobody wants to stand beside it
             r.update(before_hatching_per_sec=r["real_items_per_sec"], real_items_per_sec=0.0, passed=False)
         elif r["variant_id"] in by_id:
             _count_standstill(r, by_id[r["variant_id"]].items_per_sec)
-    return rep
+
+
+def _rates(results: list[dict[str, Any]], by_id: dict[str, BlueprintVariant]) -> dict[str, float]:
+    """The rate of every result as it will count, the results themselves left as they are."""
+    judged = [dict(r) for r in results]
+    _judge(judged, by_id)
+    return {r["variant_id"]: r["real_items_per_sec"] for r in judged}
 
 
 def _whole_warmup(variants: list[BlueprintVariant], warmup: int | None) -> int:
@@ -1215,6 +1361,8 @@ def _verify_once(
     own: dict[str, StudioConfig] | None = None,
     standstill: int = 0,
     pasted: bool = False,
+    enough: Callable[[dict[str, float]], bool] | None = None,
+    block_targets: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run up to N blueprint variants in ONE headless Factorio 2.1 batch launch.
 
@@ -1290,6 +1438,7 @@ def _verify_once(
                 seen[t] = seen.get(t, 0) + 1
                 p["lane"] = seen[t]
         raw_ins = [{**p, "rots": spoil_ticks(p["name"]) > 0} for p in raw_ins]
+        raw_ins = [{**p, "stack": stack_in(c, p["name"])} if stack_in(c, p["name"]) > 1 else p for p in raw_ins]
         if "bare" in v.strategy_tag.split("|"):
             raw_ins = [{**p, **dict(zip(("dx", "dy"), _way(v, p, False)))} for p in raw_ins]
             outs = [{**p, **dict(zip(("dx", "dy"), _way(v, p, True)))} for p in outs]
@@ -1316,10 +1465,26 @@ def _verify_once(
             if e.name != "display-panel"
         ]
         one = one_throw(c.target_recipe)
+        multi = is_multi(c)
+        multi_targets = None
+        if multi:
+            multi_targets = [
+                {"name": get_recipe(o.recipe).results[0][0], "kind": get_recipe(o.recipe).results[0][2], "plan": o.items_per_sec}
+                for o in orders_of(c)
+            ]
+        wants = (
+            list(dict.fromkeys([*(t["name"] for t in multi_targets if t["kind"] == "item"), *v.byproducts_per_sec]))
+            if multi_targets
+            else _item_products(v, target_item, target_kind)
+        )
+        win_rate = min((t["plan"] for t in multi_targets), default=v.items_per_sec) if multi_targets else (v.items_per_sec / (one[1] if one else 1.0))
+        blk = (block_targets or {}).get(v.variant_id)
         payload.append(
             {
                 **({"throw": one[0], "chance": one[1]} if one else {}),
                 **({"planet": v.planet, "heat": [_outside(v, t) for t in v.heat_inputs]} if v.planet else {}),
+                **({"targets": multi_targets} if multi_targets else {}),
+                **({"block_target": blk} if blk else {}),
                 "variant_id": v.variant_id,
                 "tile_width": v.tile_width,
                 "tile_height": v.tile_height,
@@ -1329,9 +1494,9 @@ def _verify_once(
                 "entities": ents_lua,
                 "raw_inputs": raw_ins,
                 "outputs": outs,
-                "wants": _item_products(v, target_item, target_kind),
+                "wants": wants,
                 "plan": v.items_per_sec,
-                "window": _window(v.items_per_sec / (one[1] if one else 1.0), fast and not v.planet),
+                "window": _window(win_rate, fast and not v.planet),
                 "conditions": surface_for(v),
                 "eggs": has_eggs(v),
                 **({"paste": export_blueprint_string(v, c)} if pasted else {}),
@@ -1356,7 +1521,7 @@ def _verify_once(
         scen_dir = sandbox / "scenarios" / "bp_oracle"
         scen_dir.mkdir(parents=True, exist_ok=True)
         (scen_dir / "variants_data.lua").write_text("return " + _to_lua_value(payload) + "\n", encoding="utf-8")
-        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg), standstill, has_quality_modules(variants)) + game_clock.LUA, encoding="utf-8")
+        (scen_dir / "control.lua").write_text(_build_control_lua(warmup_ticks, measure_ticks, research_of(cfg), standstill, has_quality_modules(variants), partial=enough is not None) + game_clock.LUA, encoding="utf-8")
 
         cfg_ini = sandbox / "config.ini"
         write_data_fwd = str(sandbox).replace("\\", "/")
@@ -1366,6 +1531,122 @@ def _verify_once(
             f"write-data={write_data_fwd}\n",
             encoding="utf-8",
         )
+
+        def enrich(raw_res: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            """The game's answer with each layout compared to its plan."""
+            by_id = {v.variant_id: v for v in variants}
+            enriched: list[dict[str, Any]] = []
+            for r in raw_res:
+                vid = r["variant_id"]
+                v = by_id.get(vid)
+                c = (own or {}).get(vid, cfg)
+                target_item = made(c)[0]
+                sec = measure_ticks / 60.0
+                real_products: dict[str, float] | None = None
+                if is_multi(c):
+                    deliv = r.get("delivered") or {}
+                    frates = r.get("fluid_rates") or {}
+                    real_products = {}
+                    for o in orders_of(c):
+                        it, _, kd = get_recipe(o.recipe).results[0]
+                        val = float(frates.get(it, 0.0)) if kd == "fluid" else float(deliv.get(it, 0.0)) / sec
+                        real_products[it] = _short(val)
+                    blk = r.get("block_target")
+                    # Check non-spoilage byproducts are not blocked
+                    out_map = {k: float(n) / sec for k, n in deliv.items()} if isinstance(deliv, dict) else {}
+                    non_blocked_shares = [
+                        real_products[it] / max(1e-9, rate) for it, rate in planned_rates(c).items() if it != blk
+                    ]
+                    share = min(non_blocked_shares, default=0.0)
+                    blocked = [
+                        k for k, rate in (v.byproducts_per_sec if v else {}).items()
+                        if k != "spoilage" and k in out_map and out_map[k] < rate * share * 0.5
+                    ]
+                    if blocked:
+                        real_products = {k: 0.0 for k in real_products}
+                    real_ips = real_products[target_item]
+                else:
+                    real_ips, blocked = _delivered_rate(r, v, target_item, sec)
+                heat = r.get("heat") or {}
+                frozen = int(heat.get("frozen") or 0)
+                thawed = {}
+                if heat:  # one frozen building and the layout does not count, whatever it still made
+                    thawed = {"frozen": frozen, "frozen_names": heat["frozen_names"] if isinstance(heat.get("frozen_names"), list) else [],
+                              "heat_min": round(float(heat["min"]), 1) if heat.get("min") is not None else None,
+                              "heat_log": heat["log"] if isinstance(heat.get("log"), list) else []}
+                    if frozen:
+                        thawed["rate_while_frozen_per_sec"], real_ips = real_ips, 0.0
+                        if real_products is not None:
+                            real_products = {k: 0.0 for k in real_products}
+                est_ips = round(v.items_per_sec, 3) if v else c.target_items_per_sec
+                target_pct = round((real_ips / max(0.001, c.target_items_per_sec)) * 100.0, 1)
+                passed_ok = (
+                    (all_reach(real_products, c) if real_products is not None else real_ips >= c.target_items_per_sec * 0.85)
+                    and int(r.get("failed_placements", 0)) == 0
+                    and not frozen
+                )
+                enriched.append(
+                    {
+                        "variant_id": vid,
+                        "target_item": r.get("target_item", target_item),
+                        "real_items_per_sec": real_ips,
+                        **(
+                            {
+                                "real_products": real_products,
+                                "products": [
+                                    {
+                                        "recipe": o.recipe,
+                                        "item": get_recipe(o.recipe).results[0][0],
+                                        "planned": o.items_per_sec,
+                                        "measured": real_products.get(get_recipe(o.recipe).results[0][0], 0.0),
+                                        "simulated": None,
+                                    }
+                                    for o in orders_of(c)
+                                ],
+                            }
+                            if real_products is not None
+                            else {}
+                        ),
+                        **({"block_target": r["block_target"]} if r.get("block_target") else {}),
+                        "estimated_items_per_sec": est_ips,
+                        "target_items_per_sec": c.target_items_per_sec,
+                        "target_achievement_pct": target_pct,
+                        "produced_in_window": r.get("produced_in_window", 0),
+                        "measure_seconds": r.get("measure_seconds", measure_ticks / 60.0),
+                        "machine_count": r.get("machine_count", 0),
+                        "machines": r.get("machines") if isinstance(r.get("machines"), list) else [],
+                        "working_pct": round(float(r.get("working_pct", 0.0)), 1),
+                        "status_breakdown": r.get("status_breakdown", {}),
+                        "warm_ticks": r.get("warm_ticks"),
+                        "blocked": blocked,
+                        "delivered": r.get("delivered") or {},  # items that came out in the measured time, by name
+                        **({"better_quality_per_sec": round(r["better_quality"] / (measure_ticks / 60.0), 3)} if r.get("better_quality") else {}),
+                        **({"roboports": r["roboports"]} if r.get("roboports") else {}),
+                        **({"hatched": int(r["hatched"]), "hatched_at": r["hatched_at"] or [], "oldest_egg": round(r.get("oldest_egg") or 0.0, 3), "oldest_egg_where": r.get("oldest_egg_where", "")} if "hatched" in r else {}),
+                        "failed_placements": int(r.get("failed_placements", 0)),
+                        "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],
+                        "passed": passed_ok,
+                        **thawed,
+                        **({"after_standstill_per_sec": round(r["after"]["made"] if get_recipe(c.target_recipe).results[0][2] == "fluid" else min(r["after"]["made"], r["after"]["arrived"] / ARRIVES), 3),  # a fluid leaves by a pipe: nothing arrives in a chest
+                            "spoilage_in_product": int(r["after"]["spoilage_in_product"]), "spoilage_out": int(r["after"]["spoilage_out"])} if r.get("after") else {}),
+                    }
+                )
+            return enriched
+
+        part_json = sandbox / "script-output" / "oracle_partial.json"
+        early: list[list[dict[str, Any]]] = []  # the partial answer that was enough
+
+        def enough_is_measured() -> bool:
+            if not enough or not part_json.is_file():
+                return False
+            try:
+                raw = json.loads(part_json.read_text(encoding="utf-8"))
+            except (OSError, ValueError):  # being written at this moment
+                return False
+            if not enough(_rates(enrich(raw), {v.variant_id: v for v in variants})):
+                return False
+            early.append(raw)
+            return True
 
         total_ticks = warmup_ticks + measure_ticks + 5 + (standstill + RECOVERY_TICKS + measure_ticks if standstill else 0)
         cmd = [
@@ -1382,8 +1663,8 @@ def _verify_once(
         ]
         out_json = sandbox / "script-output" / "oracle_result.json"
         # The game is ended as soon as everything is measured, mostly long before the last tick
-        proc = run_game(cmd, sandbox, total_ticks, timeout_sec, lambda: out_json.is_file() and _settled(out_json) or bool(stop and stop()))
-        if proc is None and not out_json.is_file():
+        proc = run_game(cmd, sandbox, total_ticks, timeout_sec, lambda: out_json.is_file() and _settled(out_json) or bool(stop and stop()) or enough_is_measured())
+        if proc is None and not out_json.is_file() and not early:
             return {
                 "ok": False,
                 "stopped": True,
@@ -1392,7 +1673,7 @@ def _verify_once(
                 "results": [],
                 "error": "stopped",
             }
-        if not out_json.is_file():
+        if not out_json.is_file() and not early:
             err_tail = (proc.stderr or proc.stdout or "")[-1500:] if proc else ""
             return {
                 "ok": False,
@@ -1402,55 +1683,7 @@ def _verify_once(
                 "error": f"Factorio oracle did not produce output (exit {proc.returncode}): {err_tail}",
             }
 
-        raw_res = json.loads(out_json.read_text(encoding="utf-8"))
-        # Enrich with target comparison
-        by_id = {v.variant_id: v for v in variants}
-        enriched: list[dict[str, Any]] = []
-        for r in raw_res:
-            vid = r["variant_id"]
-            v = by_id.get(vid)
-            c = (own or {}).get(vid, cfg)
-            target_item = made(c)[0]
-            real_ips, blocked = _delivered_rate(r, v, target_item, measure_ticks / 60.0)
-            heat = r.get("heat") or {}
-            frozen = int(heat.get("frozen") or 0)
-            thawed = {}
-            if heat:  # one frozen building and the layout does not count, whatever it still made
-                thawed = {"frozen": frozen, "frozen_names": heat["frozen_names"] if isinstance(heat.get("frozen_names"), list) else [],
-                          "heat_min": round(float(heat["min"]), 1) if heat.get("min") is not None else None,
-                          "heat_log": heat["log"] if isinstance(heat.get("log"), list) else []}
-                if frozen:
-                    thawed["rate_while_frozen_per_sec"], real_ips = real_ips, 0.0
-            est_ips = round(v.items_per_sec, 3) if v else c.target_items_per_sec
-            target_pct = round((real_ips / max(0.001, c.target_items_per_sec)) * 100.0, 1)
-            enriched.append(
-                {
-                    "variant_id": vid,
-                    "target_item": r.get("target_item", target_item),
-                    "real_items_per_sec": real_ips,
-                    "estimated_items_per_sec": est_ips,
-                    "target_items_per_sec": c.target_items_per_sec,
-                    "target_achievement_pct": target_pct,
-                    "produced_in_window": r.get("produced_in_window", 0),
-                    "measure_seconds": r.get("measure_seconds", measure_ticks / 60.0),
-                    "machine_count": r.get("machine_count", 0),
-                    "machines": r.get("machines") if isinstance(r.get("machines"), list) else [],
-                    "working_pct": round(float(r.get("working_pct", 0.0)), 1),
-                    "status_breakdown": r.get("status_breakdown", {}),
-                    "warm_ticks": r.get("warm_ticks"),
-                    "blocked": blocked,
-                    "delivered": r.get("delivered") or {},  # items that came out in the measured time, by name
-                    **({"better_quality_per_sec": round(r["better_quality"] / (measure_ticks / 60.0), 3)} if r.get("better_quality") else {}),
-                    **({"roboports": r["roboports"]} if r.get("roboports") else {}),
-                    **({"hatched": int(r["hatched"]), "hatched_at": r["hatched_at"] or [], "oldest_egg": round(r.get("oldest_egg") or 0.0, 3), "oldest_egg_where": r.get("oldest_egg_where", "")} if "hatched" in r else {}),
-                    "failed_placements": int(r.get("failed_placements", 0)),
-                    "failed_names": r.get("failed_names") if isinstance(r.get("failed_names"), list) else [],
-                    "passed": real_ips >= c.target_items_per_sec * 0.85 and int(r.get("failed_placements", 0)) == 0 and not frozen,
-                    **thawed,
-                    **({"after_standstill_per_sec": round(r["after"]["made"] if get_recipe(c.target_recipe).results[0][2] == "fluid" else min(r["after"]["made"], r["after"]["arrived"] / ARRIVES), 3),  # a fluid leaves by a pipe: nothing arrives in a chest
-                        "spoilage_in_product": int(r["after"]["spoilage_in_product"]), "spoilage_out": int(r["after"]["spoilage_out"])} if r.get("after") else {}),
-                }
-            )
+        enriched = enrich(early[0] if early and not out_json.is_file() else json.loads(out_json.read_text(encoding="utf-8")))
 
         return {
             "ok": True,
@@ -1461,3 +1694,84 @@ def _verify_once(
         }
     finally:
         remove_dir(sandbox)
+
+
+def verify_backup_isolation(
+    variant: BlueprintVariant,
+    cfg: StudioConfig,
+    measure_ticks: int = 14_400,
+    warmup: int | None = None,
+    timeout_sec: float = 300.0,
+    stop: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """Run one batched Factorio test blocking each product exit in turn and measuring all other products.
+
+    Every non-blocked product must still reach >= 97% of its planned rate (`reaches_rate`).
+    """
+    orders = orders_of(cfg)
+    if len(orders) < 2:
+        return {"ok": True, "passed": True, "elapsed_sec": 0.0, "cases": [], "failures": []}
+    clones: list[BlueprintVariant] = []
+    blocks: dict[str, str] = {}
+    for o in orders:
+        item = get_recipe(o.recipe).results[0][0]
+        vid = f"{variant.variant_id}__block_{item}"
+        clones.append(variant.model_copy(update={"variant_id": vid}))
+        blocks[vid] = item
+    rep = _verify_once(clones, cfg, measure_ticks, timeout_sec, warmup, stop, True, block_targets=blocks)
+    if not rep["ok"]:
+        return {"ok": False, "passed": False, "elapsed_sec": rep["elapsed_sec"], "error": rep.get("error"), "cases": [], "failures": [rep.get("error") or "Factorio failed"]}
+    cases: list[dict[str, Any]] = []
+    failures: list[str] = []
+    by_vid = {r["variant_id"]: r for r in rep["results"]}
+    # Retry with full warmup any case that warmed early yet fell short
+    retry_clones: list[BlueprintVariant] = []
+    for clone in clones:
+        r = by_vid.get(clone.variant_id)
+        if not r:
+            continue
+        blk = blocks[clone.variant_id]
+        rp = r.get("real_products") or {}
+        short = [
+            o for o in orders
+            if (it := get_recipe(o.recipe).results[0][0]) != blk and not reaches_rate(rp.get(it, 0.0), o.items_per_sec, o.recipe)
+        ]
+        if short and r.get("warm_ticks") is not None and r["warm_ticks"] < _whole_warmup([clone], warmup):
+            retry_clones.append(clone)
+    if retry_clones and not (stop and stop()):
+        second = _verify_once(retry_clones, cfg, measure_ticks, timeout_sec, warmup, stop, False, block_targets=blocks)
+        if second["ok"]:
+            for r in second["results"]:
+                by_vid[r["variant_id"]] = r
+            rep["elapsed_sec"] = round(rep["elapsed_sec"] + second["elapsed_sec"], 2)
+
+    for clone in clones:
+        blk = blocks[clone.variant_id]
+        r = by_vid.get(clone.variant_id)
+        rp = (r.get("real_products") or {}) if r else {}
+        others: dict[str, float] = {}
+        short_msgs: list[str] = []
+        failed_place = int(r.get("failed_placements", 0)) if r else 1
+        for o in orders:
+            it = get_recipe(o.recipe).results[0][0]
+            if it == blk:
+                continue
+            got = float(rp.get(it, 0.0))
+            others[it] = got
+            if not reaches_rate(got, o.items_per_sec, o.recipe):
+                pct = round(got / max(1e-9, o.items_per_sec) * 100.0, 1)
+                msg = f"When {blk} backs up, {it} drops to {got}/s ({pct}% of {o.items_per_sec}/s)"
+                short_msgs.append(msg)
+                failures.append(msg)
+        if failed_place:
+            msg = f"When {blk} backs up, {failed_place} placement(s) failed"
+            short_msgs.append(msg)
+            failures.append(msg)
+        cases.append({"blocked": blk, "others": others, "passed": not short_msgs, "short": short_msgs})
+    return {
+        "ok": True,
+        "passed": not failures and len(cases) == len(orders),
+        "elapsed_sec": rep["elapsed_sec"],
+        "cases": cases,
+        "failures": failures,
+    }
