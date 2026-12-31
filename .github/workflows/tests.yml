@@ -23,5 +23,5 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest -q -p no:cacheprovider --tb=short -rfE --durations=15 tests -m "not game" 2>&1 | tee out.txt && exit 0
-          grep -E "^(FAILED|ERROR|E  )" out.txt | head -9 | cut -c1-600 | sed "s/^/::error::/"
+          (grep -E "^(FAILED|ERROR)" out.txt; grep -E "^E  " out.txt) | head -9 | cut -c1-600 | sed "s/^/::error::/"
           exit 1

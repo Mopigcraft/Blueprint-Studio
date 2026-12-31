@@ -85,7 +85,7 @@ def _say(lang: str) -> tuple[dict[str, str], Callable[[str], str]]:
     """The words of the language and the name of a thing in it (the English one without the game)."""
     lang = words.norm(lang)
     table = locale_names.names(lang)
-    return TEXT[lang], lambda name: table.get(name) or name.replace("-", " ")
+    return TEXT[lang], lambda name: table.get(name) or name.replace("-", " ").capitalize()  # as the game writes them
 
 
 class TooMuch(ScrapError):

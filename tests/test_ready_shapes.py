@@ -78,5 +78,5 @@ def test_a_tested_layout_is_there_within_seconds(tmp_path: Path) -> None:
     first = next(t for t in sim.tests if t["ok"])
     whole = [p for p in sim.history if p.get("step") == "whole"]
     assert whole and first["t"] < 15  # the search itself goes on for longer
-    assert sim.shape is not None and judge.rate_of(sim.shape) is None and sim.shape.simulated_items_per_sec
+    assert sim.shape is not None and sim.shape.real_items_per_sec is None and sim.shape.simulated_items_per_sec
     assert sim.variants[0].score <= sim.shape.score + 1e-9

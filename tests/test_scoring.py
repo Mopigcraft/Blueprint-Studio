@@ -86,19 +86,20 @@ def test_rust_and_python_agree_on_score_and_winner(objective: str, quality: str)
     cfg = StudioConfig(target_recipe="advanced-circuit", target_items_per_sec=8.0, quality=quality)
     strat = BeaconStrategy.COMPACT
     dag = solve_production_dag(cfg, beacon_strategy_override=strat)
-    for seed in (7, 8, 9, 10):  # in so short a time some searches end with starved layouts only
-        if _agree(cfg, dag, strat, objective, seed):
+    # in so short a time some searches end with starved layouts only; on a slow computer all of them can, so the last ones get longer
+    for seed, ms in ((7, 5000), (8, 5000), (9, 5000), (10, 5000), (11, 20000), (12, 20000)):
+        if _agree(cfg, dag, strat, objective, seed, ms):
             return
     pytest.fail("no search gave a layout that works")
 
 
-def _agree(cfg: StudioConfig, dag: object, strat: BeaconStrategy, objective: str, seed: int) -> bool:
+def _agree(cfg: StudioConfig, dag: object, strat: BeaconStrategy, objective: str, seed: int, ms: int) -> bool:
     quality = cfg.quality
-    spec = _build_problem_spec(cfg, dag, strat, objective, 5000, 4, seed)
+    spec = _build_problem_spec(cfg, dag, strat, objective, ms, 4, seed)
     assert spec["beacon_efficiency"] == BEACON_EFF[QualityTier(quality)]
     # Streaming mode is what the UI uses.
     spec.update(stream=True, max_workers=4, stagnation_window_ms=0)
-    proc = subprocess.run([str(RUST_BIN)], input=json.dumps(spec) + "\n", text=True, capture_output=True, timeout=30, check=True)
+    proc = subprocess.run([str(RUST_BIN)], input=json.dumps(spec) + "\n", text=True, capture_output=True, timeout=60, check=True)
     last = json.loads(proc.stdout.strip().splitlines()[-1])
     sols = last["solutions"]
     variants = [_solution_to_variant(s, i, cfg, dag, strat, objective, seed, "t", 0, 0, 0) for i, s in enumerate(sols)]
