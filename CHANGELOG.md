@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.6.2]
+- Fixed: the Windows program of 1.6.1 did not start. If you downloaded 1.6.1, take this one; everything new in 1.6.1 is in it.
+
 ## [1.6.1]
 - **Mall**: 9 to 31% less ground, and "Add to this mall": new things go beside a mall that already stands.
 - **Large production lines** take up to 11% less ground; power poles no longer make a layout bigger when they can stand inside.

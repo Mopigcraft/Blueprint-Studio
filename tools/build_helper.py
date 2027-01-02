@@ -15,9 +15,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,6 +86,36 @@ def extension(out: Path, version: str) -> Path:
     return made
 
 
+def starts(folder: Path) -> None:
+    """The finished program is started once, with saves of its own, and must answer: 1.6.1 went out and did not start."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        env = {**os.environ, "BP_STUDIO_PORT": str(port), "BP_STUDIO_SAVES": f"{tmp}/saves", "BP_STUDIO_SETTINGS": f"{tmp}/settings.json", "BP_STUDIO_CELLS": f"{tmp}/cells",
+               "BROWSER": "where.exe %s"}  # no page is opened
+        env.pop("PYTHONPATH", None)
+        with open(Path(tmp) / "said.txt", "w+", encoding="utf-8", errors="replace") as said:
+            p = subprocess.Popen([str(folder / "BlueprintStudio.exe")], env=env, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT)
+            try:
+                for _ in range(90):
+                    try:
+                        for page in ("api/boot", "api/balancers/options"):
+                            with urllib.request.urlopen(f"http://127.0.0.1:{port}/{page}", timeout=10) as r:
+                                json.load(r)
+                        print("The finished program starts and answers")
+                        return
+                    except OSError:
+                        if p.poll() is not None:
+                            break
+                        time.sleep(1)
+                said.seek(0)
+                sys.exit(f"The finished program does not start:\n{said.read()[-3000:]}")
+            finally:
+                p.kill()
+                p.wait()
+
+
 def build(out: Path) -> Path:
     from bp_studio import __version__
 
@@ -104,11 +137,14 @@ def build(out: Path) -> Path:
                 "--version-file", str(tmp / "version.txt"),
                 "--distpath", str(out), "--workpath", str(tmp / "work"), "--specpath", str(tmp),
                 "--paths", str(ROOT / "src"), "--collect-data", "draftsman", "--collect-submodules", "uvicorn",
-                "--collect-submodules", "bp_studio", "--collect-binaries", "ortools", "--add-binary", f"{ENGINE}{sep}.", "--add-binary", f"{SIMULATOR}{sep}."]
+                "--collect-submodules", "bp_studio",
+                "--collect-submodules", "attr", "--collect-submodules", "attrs",  # from 26.2 they are imported only when used, which PyInstaller does not see
+                "--collect-binaries", "ortools", "--add-binary", f"{ENGINE}{sep}.", "--add-binary", f"{SIMULATOR}{sep}."]
         for src, dst in data:
             args += ["--add-data", f"{src}{sep}{dst}"]
         subprocess.run(args + [str(PKG / "helper.py")], check=True, cwd=ROOT)
     folder = out / "BlueprintStudio"
+    starts(folder)
     zipped = shutil.make_archive(str(out / f"BlueprintStudio-{__version__}-windows"), "zip", out, "BlueprintStudio")
     print(f"For AI assistants: {extension(out, __version__)}")
     size = sum(p.stat().st_size for p in folder.rglob("*") if p.is_file()) / 1e6
