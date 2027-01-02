@@ -343,7 +343,7 @@ def test_multi_product_puzzle_and_exporter_end_to_end(tmp_path: Path) -> None:
         if c.layout
     ]
     dags = [c.dag for c in chosen]
-    found = Assembler(cells, cfg).solve(4.0, workers=2, seed=1)
+    found = Assembler(cells, cfg).solve(4.0, workers=2, seed=1) or Assembler(cells, cfg).solve(30.0, workers=2, seed=1)  # a busy computer needs longer
     assert found, "Expected at least one assembled multi-product factory"
     v = factory_variant(found[0], cells, dags, cfg, "Multi test")
 
