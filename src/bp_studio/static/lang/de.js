@@ -1352,7 +1352,6 @@ I18N["de"] = {
   pw_lightning: "Blitzstrom",
   pw_heating_d: "Space Age: Türme verbrennen Brennstoff mit 250% Effizienz zu Wärme, und Turbinen machen daraus Strom.",
   pw_collectors: "Blitzsammler statt Blitzableitern: mehr Strom auf derselben Fläche",
-  pw_heating_note: "Schließe Brennstoff und Wasser an den markierten Stellen an. Die Türme verbrennen ständig Brennstoff, auch wenn wenig Strom verbraucht wird. Ihre Greifarme sind elektrisch: In den ersten paar Minuten, bis die Türme heiß sind, braucht das Kraftwerk Strom von außen.",
   ml_pre_space: "Weltraum",
   ot_title: "Festbrennstoff hat einen eigenen Generator",
   ot_what: "Unter „Kraftwerk“ bekommst du sofort ganze Fließbänder Festbrennstoff, ohne Suche, fertig zum Einfügen und zum Messen im Spiel.",

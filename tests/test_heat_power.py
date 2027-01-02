@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from bp_studio.heat_power import SURPLUS, build, burn
+from bp_studio.heat_power import COLD, SURPLUS, build, burn
 from bp_studio.oracle import find_factorio_exe, oracle_available
 from bp_studio.power_plants import PlantError, PlantRequest, blueprint_of
 from test_power_plants import _check
@@ -20,6 +20,31 @@ def test_plant_of_any_size_stands_and_is_one_network(mw: float) -> None:
     assert p.planned_mw >= mw
     _check(p)
     assert p.supplies()["solid-fuel"] == pytest.approx(p.counts["heating-tower"] * 16 / 12, abs=0.01)
+    assert blueprint_of(p)
+
+
+@pytest.mark.parametrize(("mw", "towers"), [(40, 1), (41, 2), (80, 2), (81, 3), (120, 3), (200, 5), (320, 8), (500, 13)])
+def test_towers_come_one_by_one_so_the_power_grows_by_40_mw(mw: float, towers: int) -> None:
+    p = build(mw, "solid-fuel")
+    assert (p.counts["heating-tower"], p.planned_mw) == (towers, 40 * towers)
+    assert p.counts["heat-exchanger"] * 10 == p.planned_mw
+    assert p.counts["fast-inserter"] == 2 * towers
+
+
+@pytest.mark.parametrize("mw", [40, 120, 200, 320])
+def test_bought_fuel_is_added_only_while_a_tower_is_cold(mw: float) -> None:
+    p = build(mw, "solid-fuel")
+    towers = {(e.x, e.y) for e in p.variant.entities if e.name == "heating-tower"}
+    arms = [e for e in p.variant.entities if e.name == "fast-inserter"]
+    read = []
+    for e in arms:
+        assert e.condition and e.condition["below"] == COLD
+        dx, dy = e.condition["tower"]
+        at = (e.x + dx, e.y + dy)
+        assert at in towers
+        assert at[0] <= e.x < at[0] + 3 and (e.y == at[1] - 1 or e.y == at[1] + 3)  # its own tower
+        read.append(at)
+    assert sorted(read) == sorted(2 * list(towers))
     assert blueprint_of(p)
 
 
@@ -102,3 +127,25 @@ def test_heating_plants_give_the_planned_power_in_factorio() -> None:
     assert report["ok"], report["error"]
     for r in report["results"]:
         assert r["passed"], r
+
+
+@pytest.mark.game
+@pytest.mark.skipif(not oracle_available(), reason="needs Factorio")
+def test_odd_and_even_towers_give_full_power_and_save_fuel_at_low_load_in_factorio() -> None:
+    """3, 4 and 5 towers under full load; then 4 towers at a fifth of the load, next to the same ones that take fuel all the time."""
+    from bp_studio.power_test import measure_plants
+
+    report = measure_plants([build(120), build(160), build(200)], times=TIMES)
+    assert report["ok"], report["error"]
+    for r in report["results"]:
+        assert r["passed"] and r["share"] >= 0.98, r
+    new, old = build(160), build(160)
+    for e in old.variant.entities:
+        e.condition = None
+    new.planned_mw = old.planned_mw = 32.0
+    report = measure_plants([old, new], times=(72_000, 36_000, 24_000))
+    assert report["ok"], report["error"]
+    for r in report["results"]:
+        assert r["passed"], r
+    all_the_time, when_cold = (r["items"]["bought"] for r in report["results"])
+    assert when_cold < 0.5 * all_the_time, (all_the_time, when_cold)

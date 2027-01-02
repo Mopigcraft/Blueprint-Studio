@@ -47,6 +47,7 @@ from bp_studio.planner import careful, settled, solve_production_dag, validate_m
 from bp_studio.procs import Stopped
 from bp_studio.feeds import merged
 from bp_studio.scoring import measured_rate, score_variant
+from bp_studio.silo import is_silo
 from bp_studio.search_state import (
     PROOF_TICKS,
     PULL_SEC,
@@ -387,6 +388,8 @@ class StudioSessionManager(ModuleSearch, Joining, Apart):
                 sim.skip("block", "no_engine")
             elif rots:
                 sim.skip("block", "spoils")
+            elif is_silo(solve_production_dag(whole).stages):  # the engine knows nothing of a silo: its layouts stand still
+                sim.skip("block", "not_needed")
             elif max(total_machs, block_machs) > MAX_BLOCK_MACHINES:
                 sim.skip("block", "too_big")
             else:
@@ -625,6 +628,9 @@ class StudioSessionManager(ModuleSearch, Joining, Apart):
                 self._last_point(sim)
                 if multi and not sim.variants and sim.short and not sim.is_part:
                     raise ValueError(f"No layout makes every product at its rate (the closest one: {sim.short}). Ask for less, or take faster belts or machines.")
+                if not sim.variants and not sim.is_part and "no_split" in {run.note for run in sim.algorithms.values()}:
+                    raise ValueError("No layout was found: the factory could not be divided into parts that work with these machines, belts and inserters. "
+                                     "Let some of the half products come from outside, ask for less, or allow faster belts and inserters.")
                 if not sim.variants and not sim.is_part and whole.pole_type != "auto_substation":
                     pole = POLES[whole.pole_type].display_name
                     raise ValueError(f"No layout was found that the chosen power pole ({pole}) can power. Choose another pole.")

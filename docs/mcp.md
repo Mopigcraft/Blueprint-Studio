@@ -58,6 +58,7 @@ Każdy wynik mówi w polu `rate_source`, skąd jest tempo: `game` (prawdziwa gra
 ### Mall (`design_mall`)
 - `products` (nazwy receptur), `preset` (gotowa lista) albo oba pola naraz.
 - Opcjonalnie: `belt`, `inserter`, `machine`, `pole`, `chest`, `fill_minutes`, `search_sec`, `max_entities`.
+- `add_to`: `job_id` malla, który już stoi. Odpowiedź to same nowe bloki, do postawienia przy jego wschodniej krawędzi.
 - `design_status` podaje wymiary, liczbę maszyn, materiały, `entities_total`, co położyć na której taśmie (`inputs`), całość w `blueprint`, każdy blok osobno w `blocks` i paczki w `chunks`.
 - `fill_minutes` to szacunek, a nie pomiar w grze. `tech_stage` tu nie działa: sprzęt trzeba podać samemu.
 
@@ -143,7 +144,7 @@ Download `blueprint-studio-mcp-<version>-windows.mcpb` from [Releases](https://g
 - `add_roboports`, `add_lamps`: added to the finished layout, off by default.
 
 ### Power plant (`design_power_plant`)
-- `kind` (`steam`, `solar`, `nuclear`, `fusion`) and `megawatts`. Solar: `planet` (`nauvis`, `vulcanus`, `gleba`, `fulgora`), or `block` instead of megawatts (1, 4 or 9 roboports in squares of 50x50). Optional: `fuel` (steam: `wood`, `coal`, `solid-fuel`, `rocket-fuel` or `nuclear-fuel`; heating towers: no `wood`, but also `yumako-seed` and `jellynut-seed`), `belt` (steam: the belt for fuel; a faster one makes longer blocks), `roboports` (solar), `max_entities`.
+- `kind` (`steam`, `solar`, `nuclear`, `fusion`, `heating`, `lightning`, `fuel`) and `megawatts`. Nuclear, fusion and heating towers are rounded up to whole reactors or towers of 40 MW (`next_sizes_mw`: one step down and up). Solar: `planet` (`nauvis`, `vulcanus`, `gleba`, `fulgora`), or `block` instead of megawatts (1, 4 or 9 roboports in squares of 50x50). Optional: `fuel` (steam: `wood`, `coal`, `solid-fuel`, `rocket-fuel` or `nuclear-fuel`; heating towers: no `wood`, but also `yumako-seed` and `jellynut-seed`), `belt` (steam: the belt for fuel; a faster one makes longer blocks), `roboports` (solar), `max_entities`.
 - `verify_in_game`: runs the plant in Factorio under full load and gives the measured MW. Takes up to a few minutes.
 - The power of a fusion plant is what is left after its own use.
 
@@ -155,6 +156,7 @@ Download `blueprint-studio-mcp-<version>-windows.mcpb` from [Releases](https://g
 ### Mall (`design_mall`)
 - `products` (recipe names), `preset` (a ready list), or both.
 - Optional: `belt`, `inserter`, `machine`, `pole`, `chest`, `fill_minutes`, `search_sec`, `max_entities`.
+- `add_to`: the `job_id` of a mall that stands. The answer is only the new blocks, to be put against its east edge.
 - `design_status` gives size, number of machines, materials, `entities_total`, what to put on which belt (`inputs`), the whole in `blueprint`, every block in `blocks`, and pieces in `chunks`.
 - `fill_minutes` is an estimate, not measured in the game. `tech_stage` does not work here: set the gear yourself.
 

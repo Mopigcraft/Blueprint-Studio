@@ -120,7 +120,7 @@ def test_no_hot_pipe_at_the_cold_side_of_a_fusion_reactor(mw: float) -> None:
 
 @pytest.mark.parametrize(("kind", "mw", "reactors", "gives", "steps"), [
     ("nuclear", 10, 1, 40, (None, 160)), ("nuclear", 500, 6, 800, (480, 1120)), ("nuclear", 20_000, 126, 20_000, (19_680, None)),
-    ("fusion", 25, 1, 86.88, (None, 375.36)), ("fusion", 500, 3, 863.84, (375.36, 1352.32)), ("heating", 100, 4, 160, (80, 240)),
+    ("fusion", 25, 1, 86.88, (None, 375.36)), ("fusion", 500, 3, 863.84, (375.36, 1352.32)), ("heating", 100, 3, 120, (80, 160)),
 ])
 def test_whole_reactors_get_everything_they_can_feed(kind: str, mw: float, reactors: int, gives: float, steps: tuple[float | None, float | None]) -> None:
     """500 MW used to get 6 reactors, enough for 800, with turbines for 500 only."""
@@ -138,17 +138,22 @@ def test_whole_reactors_get_everything_they_can_feed(kind: str, mw: float, react
 def test_the_left_half_is_like_the_right(kind: str, mw: float) -> None:
     """The last level of turbines used to fill from the left and left a hole on one side."""
     things = build_plant(kind, mw, "solid-fuel").variant.entities  # type: ignore[arg-type]
-    middles = []
-    for name in ("steam-turbine", "heat-exchanger"):
-        rows: dict[int, set[int]] = {}
-        for e in things:
-            if e.name == name:
-                rows.setdefault(e.y, set()).add(2 * e.x + e.width)
-        ends = {min(r) + max(r) for r in rows.values()}
-        assert len(ends) == 1
-        assert all({min(r) + max(r) - x for x in r} == r for r in rows.values())
-        middles.append(ends.pop() / 4)
-    assert abs(middles[0] - middles[1]) <= 1  # tiles; three wide turbines cannot always meet the middle
+    towers = [e for e in things if e.name == "heating-tower"]
+    top = min((e.y for e in towers), default=0)
+    uneven = len({sum(e.y == y for e in towers) for y in {e.y for e in towers}}) > 1  # 7 towers above and 6 below: each row has a middle of its own
+    halves = [[e for e in things if e.y < top], [e for e in things if e.y > top + 3]] if uneven else [things]
+    for half in halves:
+        middles = []
+        for name in ("steam-turbine", "heat-exchanger"):
+            rows: dict[int, set[int]] = {}
+            for e in half:
+                if e.name == name:
+                    rows.setdefault(e.y, set()).add(2 * e.x + e.width)
+            ends = {min(r) + max(r) for r in rows.values()}
+            assert len(ends) == 1
+            assert all({min(r) + max(r) - x for x in r} == r for r in rows.values())
+            middles.append(ends.pop() / 4)
+        assert abs(middles[0] - middles[1]) <= 1  # tiles; three wide turbines cannot always meet the middle
 
 
 def test_solar_with_roboports() -> None:

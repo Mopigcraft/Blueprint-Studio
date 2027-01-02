@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1]
+- **Mall**: 9 to 31% less ground, and "Add to this mall": new things go beside a mall that already stands.
+- **Large production lines** take up to 11% less ground; power poles no longer make a layout bigger when they can stand inside.
+- **Several products**: under the result you see how much ground separate lines would take.
+- **Heating towers**: power in steps of 40 MW, and bought fuel is burned only when it is needed.
+- **Balancers** (new tab): 330 layouts in 132 sizes, from 1-1 to 128-128, collected from players (each with its source) or our own. Belts in are side by side on the left, belts out on the right. A layout is left out when another one is no bigger and can do the same. Take one blueprint or a whole blueprint book in every colour of belts. Each layout was checked in the game on one colour (most on green); the page says which colours are not checked yet.
+
 ## [1.6.0]
 **Two or three products in one line** (new)
 - Pick up to three products, each with its own rate: one blueprint, one belt out for each on the right. When one of them is not taken, the others keep going (checked in the game). Separate blueprints are often a little smaller.

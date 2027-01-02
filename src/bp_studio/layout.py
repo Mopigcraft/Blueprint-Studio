@@ -1477,26 +1477,25 @@ def pack_stages_into_factory(
                 if p.kind == "item" and p.y not in fed_rows:
                     fed_rows.add(p.y)
                     raw_entries.setdefault(p.item_name, []).append((0 if p.side == "west" else w - 1, p.y))
-        if config.add_io_signposts:
-            occ = {(tx, ty) for e in ents for tx in range(e.x, e.x2) for ty in range(e.y, e.y2)}
-            for p in sl.in_ports:
-                for dy in (-1, 1, 0):
-                    ny = p.y + dy
-                    if 0 <= ny < h and (0, ny) not in occ:
-                        occ.add((0, ny))
-                        ents.append(PlacedEntity(name="display-panel", x=0, y=ny, role="signpost", icon_name=p.item_name, icon_type=p.kind))
-                        break
-                else:  # no room for a panel: the belt or pipe itself remembers what runs on it
-                    _mark(ents, 0, p)
-            for p in sl.out_ports:
-                for dy in (-1, 1, 0):
-                    ny = p.y + dy
-                    if 0 <= ny < h and (w - 1, ny) not in occ:
-                        occ.add((w - 1, ny))
-                        ents.append(PlacedEntity(name="display-panel", x=w - 1, y=ny, role="signpost", icon_name=p.item_name, icon_type=p.kind))
-                        break
-                else:  # no room for a panel: the belt or pipe itself remembers what runs on it
-                    _mark(ents, w - 1, p)
+        occ = {(tx, ty) for e in ents for tx in range(e.x, e.x2) for ty in range(e.y, e.y2)}
+        for p in sl.in_ports:
+            for dy in (-1, 1, 0):
+                ny = p.y + dy
+                if 0 <= ny < h and (0, ny) not in occ:
+                    occ.add((0, ny))
+                    ents.append(PlacedEntity(name="display-panel", x=0, y=ny, role="signpost", icon_name=p.item_name, icon_type=p.kind))
+                    break
+            else:  # no room for a panel: the belt or pipe itself remembers what runs on it
+                _mark(ents, 0, p)
+        for p in sl.out_ports:
+            for dy in (-1, 1, 0):
+                ny = p.y + dy
+                if 0 <= ny < h and (w - 1, ny) not in occ:
+                    occ.add((w - 1, ny))
+                    ents.append(PlacedEntity(name="display-panel", x=w - 1, y=ny, role="signpost", icon_name=p.item_name, icon_type=p.kind))
+                    break
+            else:  # no room for a panel: the belt or pipe itself remembers what runs on it
+                _mark(ents, w - 1, p)
         return ents, w, h, sl.redundant_poles_pruned
 
     # Collect raw inputs (West Bus) and intermediate outputs (East Bus)
@@ -1712,7 +1711,7 @@ def pack_stages_into_factory(
         max_y = max((c[0] for c in cons), default=header_h)
 
         # Icon-only display-panel at (col_x - 1, 0) right next to open entry (col_x, 0)!
-        if config.add_io_signposts and (col_x - 1, 0) not in occ:
+        if (col_x - 1, 0) not in occ:  # always: `exporter` leaves the panels out when they are not wanted
             _add(PlacedEntity(name="display-panel", x=col_x - 1, y=0, role="signpost", icon_name=r_name, icon_type="fluid" if is_fluid else "item"))
 
         # Vertical trunk down `col_x` from `y = 0` to `max_y`
@@ -1825,11 +1824,10 @@ def pack_stages_into_factory(
             quality=config.quality, role="out_belt", occ=occ, crossing_xs=all_east_track_xs,
         )
         entities.extend(bridge_final)
-        if config.add_io_signposts:
-            for dy in (-1, 1):
-                if 0 <= gy + dy < total_h and (total_w - 1, gy + dy) not in occ:
-                    _add(PlacedEntity(name="display-panel", x=total_w - 1, y=gy + dy, role="signpost", icon_name=fp.item_name, icon_type=fp.kind))
-                    break
+        for dy in (-1, 1):
+            if 0 <= gy + dy < total_h and (total_w - 1, gy + dy) not in occ:
+                _add(PlacedEntity(name="display-panel", x=total_w - 1, y=gy + dy, role="signpost", icon_name=fp.item_name, icon_type=fp.kind))
+                break
 
     # 4. Unified Power Grid Repair + Remove any useless beacons (0 machines in 9x9 aura) + Prune redundant poles!
     entities = _prune_useless_beacons(entities)

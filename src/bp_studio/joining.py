@@ -36,6 +36,7 @@ ARRANGE_SEC = 40.0
 MORE_GAIN = 1.02  # a second round of more machines only when the first one gave more than noise
 MORE_MIN_SEC = 20.0  # without the game: with less of the time limit left, no second search with more machines
 MAX_FREE_MODULES = 12  # more are only placed along a bus
+MOST_PULLED = 8000  # things in a joined factory that is still pulled together: 12000 took 26 s and gained nothing
 MUCH_WASTE = 0.4  # of the modules' own area, spent on joining them: worth another try, and a word to the user
 
 
@@ -458,11 +459,12 @@ class Joining(SearchBase):
         if count <= MAX_FREE_MODULES and smallest > stacked.area * (1 + MUCH_WASTE) and not sim.stop_requested:
             sim.log(f"Joining the modules takes {smallest / stacked.area - 1:.0%} more space. Trying once more to place them freely.")
             found += self._freely(sim, module, count, one, 1)
+        found = self._pulled_too(sim, found)
         if len(found) > 1:
             sim.log("Ways to place the modules: " + ", ".join(f"{v.tile_width}x{v.tile_height}={v.area}" for v in sorted(found, key=lambda v: v.area)) + " tiles.")
         for loose in (False, True):
             if loose:  # belts of the bus with more room on them
-                found = [tidied(v, whole) for v in ways_along_bus(module, count, one, LOOSE)] if along else []
+                found = self._pulled_too(sim, [tidied(v, whole) for v in ways_along_bus(module, count, one, LOOSE)]) if along else []
             for v in sorted(found, key=lambda v: v.area):
                 if sim.stop_requested:
                     return stacked
@@ -474,6 +476,20 @@ class Joining(SearchBase):
                     return proven
         sim.log("The modules could not share their inputs, so they stay one above the other.")
         return stacked
+
+    def _pulled_too(self, sim: ContinuousSimJob, found: list[BlueprintVariant]) -> list[BlueprintVariant]:
+        """The smallest way once more, pulled together: between the branches of a bus and the modules ragged gaps stay, which
+        took 7 to 18% of big factories without modules. The way itself stays: when the tight one is too slow, it is next."""
+        if not found or sim.stop_requested:
+            return found
+        smallest = min(found, key=lambda v: v.area)
+        if len(smallest.entities) > MOST_PULLED:
+            return found
+        tight = pull([smallest], sim.req.config, PULL_SEC * sim.req.pace, sim.req.config.cpu_workers)[0]
+        if tight.area >= smallest.area:
+            return found
+        sim.log(f"Pulled together: {smallest.tile_width}x{smallest.tile_height} = {smallest.area} -> {tight.tile_width}x{tight.tile_height} = {tight.area} tiles.")
+        return [*found, tight]
 
     def _freely(self, sim: ContinuousSimJob, module: BlueprintVariant, count: int, one: StudioConfig, again: int) -> list[BlueprintVariant]:
         """The modules placed like pieces of a puzzle. `again`: another try begins from other places."""

@@ -77,6 +77,24 @@ MALL_MACHINES = ("assembling-machine-1", "assembling-machine-2", "assembling-mac
 MAX_PRODUCTS = 150
 
 
+class NoAdding(ValueError):
+    """Why nothing can be added to a mall; `code` names the sentence the page shows (`why_add_*`)."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class Standing(BaseModel):
+    """A mall that already stands: new blocks go right against its east edge and go on with its belts (`standing`)."""
+    lanes: dict[str, list[str]]  # belt of the blocks (T0, I8, B2...) -> what its north and south lane carry, "" for an empty one
+    made: dict[str, list[bool]]  # the same lanes: True where the mall itself puts that part
+    top: int = 0  # the row of a block its first row is: unused outer belts are left out
+    width: int
+    height: int
+    poles: list[tuple[int, int]] = Field(default_factory=list)  # near the east edge, x counted from it (-1 is the last column)
+
+
 class MallRequest(BaseModel):
     products: list[MallProduct] = Field(max_length=MAX_PRODUCTS)
     sources: dict[str, Source] = Field(default_factory=dict)  # the player's choices; the rest is suggested
@@ -99,6 +117,7 @@ class MallRequest(BaseModel):
     # set by the search for the time target (4.14.10): plates may take more lanes, the bus grows by outer belts for them
     bus_grow: bool = False
     lang: str = "en"  # one of words.LANGS; others are English
+    add_to: Standing | None = None  # blocks only
 
     @field_validator("products")
     @classmethod
@@ -1306,7 +1325,7 @@ PLANET_NAME = {"pl": {"vulcanus": "Wulkanus", "aquilo": "Akwilo"}, "es-ES": {"vu
 
 TEXT = {
     "pl": {"made": "robione na miejscu", "empty": "pusty", "chest": "Skrzynie żądań", "segment": "Odcinek", "whole": "Mall",
-           "products": "produktów", "bus": "Magistrala wchodzi z lewej, od góry (pas północny | pas południowy):", "belt": "Taśma",
+           "added": "Dołożone bloki", "products": "produktów", "bus": "Magistrala wchodzi z lewej, od góry (pas północny | pas południowy):", "belt": "Taśma",
            "fluid_in": "{f} wchodzi rurą na prawej krawędzi, {y}. pole od góry",
            "station": "Stanowisko", "panel": "{f}: rura", "robots": "Roboty przynoszą: {items}",
            "cold": "Na Akwilo wszystko zamarza: połóż rury cieplne przy maszynach, podajnikach i rurach.",
@@ -1314,7 +1333,7 @@ TEXT = {
            "fluid_in_south": "{f} wchodzi od dołu: rura podziemna pod {x}. polem od lewej",
            "fluid_joined": "{f}: jedna rura od dołu, {x}. pole od lewej, {y}. od góry; zasila: {p}"},
     "en": {"made": "made here", "empty": "empty", "chest": "Requester chests", "segment": "Segment", "whole": "Mall",
-           "products": "products", "bus": "The bus comes in from the west, from the top (north lane | south lane):", "belt": "Belt",
+           "added": "Added blocks", "products": "products", "bus": "The bus comes in from the west, from the top (north lane | south lane):", "belt": "Belt",
            "fluid_in": "{f} comes in by a pipe at the east edge, tile {y} from the top",
            "station": "Station", "panel": "{f} in", "robots": "Robots bring: {items}",
            "cold": "Everything freezes on Aquilo: lay heat pipes beside the machines, inserters and pipes.",
@@ -1561,8 +1580,14 @@ def _build_blocks(req: MallRequest, watch: Any = None) -> dict[str, Any] | None:
     asked = req.fill_minutes
     from bp_studio import mall_stations
 
+    if req.add_to is not None and mall_stations.stations(req):
+        names = ", ".join(p.recipe for p in mall_stations.stations(req))
+        raise NoAdding("why_add_station", f"these stand as stations of their own, not in a mall: {names}")
+
     try:
-        if mall_stations.stations(req) and not block_products(req):  # station things only: no blocks at all
+        if req.add_to is not None:  # its part machines stand in the old mall: nothing to try them out on
+            margin, lay = mall_blocks.PART_MARGIN, mall_blocks.lay_out(req, watch)
+        elif mall_stations.stations(req) and not block_products(req):  # station things only: no blocks at all
             margin, lay = mall_blocks.PART_MARGIN, mall_stations.empty_layout()
         else:
             margin, _reached, req = _margin_for(req, watch)
@@ -1570,8 +1595,18 @@ def _build_blocks(req: MallRequest, watch: Any = None) -> dict[str, Any] | None:
                 watch.req = req  # the pictures on the way use the pace that was chosen
             lay = mall_blocks.lay_out(req, watch, margin=margin)
     except mall_blocks.NoLayout:
+        if req.add_to is not None:  # a strip of its own would not go on with the belts that stand there
+            raise NoAdding("why_add_fit", "These things do not fit beside that mall: its belts do not bring what they need. Order a mall of their own.") from None
         return None
     out = _blocks_result(req, lay)
+    if req.add_to is not None:
+        # rows counted from the top of these blocks; they stand `up` rows higher than the mall when they have more belts
+        out["new_lanes"] = [{**n, "row": n["row"] - out["top"]} for n in lay["new_lanes"]]
+        out["up"] = req.add_to.top - out["top"]
+        mine = [(int(e["x"]), int(e["y"])) for e in out["entities"] if e["name"] == req.pole]
+        theirs = [(x, y + out["up"]) for x, y in req.add_to.poles]  # in the rows of these blocks
+        # a blueprint joins only its own poles: this pair needs a wire, or the new blocks have no power
+        out["wire"] = min(([a, b] for a in theirs for b in mine), key=lambda w: math.dist(*w), default=None)
     limit = fill_limit(req, lay) if lay["units"] else {"kind": "machine", "recipe": "", "work_min": 0.0}
     slow = max(mall_stations.stations(req), key=lambda p: mall_stations.minutes(p, req), default=None)
     if slow is not None and mall_stations.minutes(slow, req) >= out["fill_minutes"] - 0.1:
@@ -1695,7 +1730,12 @@ def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
         whole_text += "\n" + _fluid_text(fl, req.lang)
     whole_bp = _bp_dict([e for e in whole if e.col in at_home], req.pole, f"{t['whole']}: {len(names)} {t['products']}", whole_text, names)
     everything = sum(not m["head"] and not m["helper"] for m in lay["machines"])
-    book = {"blueprint_book": {"item": "blueprint-book", "label": f"{t['whole']} ({everything})", "active_index": 0, "version": VERSION,
+    if req.add_to is not None:  # these are only the new blocks, not the whole mall
+        added = t.get("added", TEXT["en"]["added"])
+        whole_bp["label"] = f"{added}: {len(names)} {t['products']}"
+    else:
+        added = t["whole"]
+    book = {"blueprint_book": {"item": "blueprint-book", "label": f"{added} ({everything})", "active_index": 0, "version": VERSION,
                                "blueprints": [{"index": 0, "blueprint": whole_bp}] + pieces}}
     stations_min = max((mall_stations.minutes(p, req) for p in mall_stations.stations(req)), default=0.0)
     fill_min = max(run_minutes(req, units_lay) if units_lay["units"] else 0.0, round(stations_min, 1))
@@ -1726,10 +1766,29 @@ def _blocks_result(req: MallRequest, lay: dict[str, Any]) -> dict[str, Any]:
         "entities": [{"name": e.name, "x": e.x, "y": e.y, "direction": e.direction, **({"recipe": e.extra["recipe"]} if "recipe" in e.extra else {}),
                       **({"type": e.extra["type"]} if "type" in e.extra else {})} for e in whole],
     }
+    out["top"] = units_lay.get("cut", 0)
     out["test_minutes"] = test_minutes(out, req.fill_minutes)  # the limit the game gets, and the page names
+    try:  # what the page keeps to add more things later; or why nothing can be added
+        out["stands"] = standing(out).model_dump(mode="json")
+    except NoAdding as exc:
+        out["no_add"] = exc.code
     if blocks < len(lay["pieces"]):
         out["test_parts"] = _test_parts(req, lay, blocks)
     return out
+
+
+def standing(built: dict[str, Any]) -> Standing:
+    """What new blocks must know of a mall to go on from its east edge. ValueError says why they cannot."""
+    if built.get("layout") != "blocks" or not built.get("bus"):
+        raise NoAdding("why_add_layout", "only a mall made of blocks with belts can be made longer")
+    if any(s.get("station") for s in built["segments"]):
+        raise NoAdding("why_add_station", "stations stand at its east edge, in the way of its belts")
+    if any(f.get("edge") == "east" for f in built.get("fluids", [])):
+        raise NoAdding("why_add_fluid", "its lubricant pipe comes in at the east edge")
+    w = built["width"]
+    poles = [(int(e["x"]) - w, int(e["y"])) for e in built["entities"] if e["name"] in MALL_POLES and e["x"] > w - 10]
+    return Standing(lanes={b["belt"]: b["lanes"] for b in built["bus"]}, made={b["belt"]: b["made"] for b in built["bus"]},
+                    top=built.get("top", 0), width=w, height=built["height"], poles=poles)
 
 
 def _test_parts(req: MallRequest, lay: dict[str, Any], blocks: int) -> list[dict[str, Any]]:
@@ -1781,6 +1840,7 @@ class MallJob:
         self.picture: dict[str, Any] | None = None
         self.pictures = 0
         self.state, self.error = "running", None
+        self.code: str | None = None  # why nothing can be added, for the page's own words
         self._stop = False
         self._shown_at = 0.0
         self._lock = threading.Lock()
@@ -1819,13 +1879,14 @@ class MallJob:
                 if out.get("ok"):
                     self.width = out["width"]
         except Exception as exc:  # noqa: BLE001 - the page says what went wrong
+            self.code = getattr(exc, "code", None)
             self.state, self.error = "error", str(exc)
 
     def status(self, have: int = -1) -> dict[str, Any]:
         """Where the search is; the layout only when the page does not have this one yet."""
         seconds = round(time.monotonic() - self.started, 1)  # not under the lock, see `show`
         with self._lock:
-            return {"id": self.id, "state": self.state, "error": self.error, "share": round(self.share, 3), "width": self.width,
+            return {"id": self.id, "state": self.state, "error": self.error, "code": self.code, "share": round(self.share, 3), "width": self.width,
                     "tries": self.tries, "trials": self.trials, "best_minutes": self.best_minutes, "target": self.req.target_minutes, "seconds": seconds, "search_sec": self.req.search_sec,
                     "pictures": self.pictures, "result": self.picture if self.pictures != have else None}
 
@@ -1925,6 +1986,8 @@ def build(req: MallRequest, watch: Any = None) -> dict[str, Any]:
     """The whole mall and its pieces, as a book, with what the bus brings."""
     from bp_studio.rivals import encode
 
+    if req.add_to is not None and req.layout != "blocks":
+        raise NoAdding("why_add_layout", "only a mall made of blocks with belts can be made longer")
     if req.layout == "wagon":
         return _build_wagon(req)
     fell_back = False
@@ -2090,6 +2153,8 @@ def view(lay: dict[str, Any], req: MallRequest) -> dict[str, Any]:
 
 def table(req: MallRequest) -> list[dict[str, Any]]:
     """Every ingredient of the list: how many products use it, the suggestion and the choice in force."""
+    if req.add_to is not None:
+        return _table_beside(req)
     count = uses(req)
     hint = suggest(req)
     src = sources(req, as_chosen=True)
@@ -2099,6 +2164,27 @@ def table(req: MallRequest) -> list[dict[str, Any]]:
         if i not in req.sources and src[i] != suggested:  # moved to a belt because something made at the start needs it
             suggested, why = src[i], "needed_inside"
         rows.append({"item": i, "uses": count.get(i, 0), "suggested": suggested, "why": why, "source": src[i], "can_make": _maker(i, req.machine) is not None})
+    rows.sort(key=lambda r: _step(r["item"]))
+    return rows
+
+
+def _table_beside(req: MallRequest) -> list[dict[str, Any]]:
+    """The table of new blocks: what the belts of the standing mall bring is settled; anything else comes on an empty
+    lane or a new belt, or from a chest (the machines that make parts stand in the old mall)."""
+    from bp_studio import mall_blocks
+
+    old = req.add_to
+    assert old is not None
+    there = {i for lanes in old.lanes.values() for i in lanes if i}
+    count = uses(req)
+    chosen = mall_blocks._standing_lanes(req)[0]
+    hint = mall_blocks._standing_lanes(req.model_copy(update={"sources": {}}))[0]
+    rows = []
+    for i in chosen:
+        stands = i in there
+        rows.append({"item": i, "uses": count.get(i, 0), "suggested": chosen[i] if stands else hint[i],
+                     "why": "stands" if stands else "add_belt" if hint[i] == "belt" else "add_chest",
+                     "source": chosen[i], "can_make": False, "stands": stands})
     rows.sort(key=lambda r: _step(r["item"]))
     return rows
 

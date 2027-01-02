@@ -76,6 +76,7 @@ Languages: English, Polski, Deutsch, Français, Español, Português (Brasil), �
 | **Oil and molten metal** | Three-product oil refineries and foundries fed by molten pipes or ore melted with calcite | Advanced oil 200/s: **200.0/s** |
 | **Fulgora scrap (early demo) and storms** | One blueprint with a sorting loop, logistic robots, line and lightning rods; all Fulgora lines get rods | Electromagnetic science 30/min: **33.2 to 33.6/min** |
 | **Space science platform** | Platform over Nauvis making 45 or 75 space science a minute from asteroid chunks, without poles | 75/min over 225 game min: **75.0/min** |
+| **Belt balancers** | 132 sizes from 1-1 to 128-128, belts in on the left, out on the right, one by one or as a blueprint book in every colour of belts | 330 layouts, each on one colour: **all split as calculated** |
 | **Cargo ship** | Self-feeding ship carrying cargo across five straight inner routes, with 0 to 8 cargo bays | Gleba to Fulgora, 99 flights: **0 buildings lost** |
 | **Aquilo** | Blueprint book with one heated page per step; you connect the pages and your heat pipe | 4 full books (18 pages) on Aquilo: **0 frozen buildings** |
 | **Gleba** | 21 spoilage recipes with spoilage belts, plus agricultural science that breeds its own pentapod eggs | Agricultural science 3/s: **3.236/s** |
@@ -157,7 +158,7 @@ Milestones: **1.0** lines and malls, **1.1** browser edition, **1.3** own bluepr
 
 ### Being improved now
 - **Large factories**: fewer belts in when ingredients come in stacks, and copies of a row for recipes with a fluid.
-- **Belt balancers**: a tab of their own, and balancers inside production lines.
+- **Belt balancers**: balancers inside production lines.
 - **Non-rectangular outlines (being studied)**: polygons with right angles instead of rectangles, to cut wasted corners.
 
 ### Next
@@ -239,6 +240,8 @@ Issues and ideas go to [Issues](https://github.com/Mopigcraft/Blueprint-Studio/i
 ## License and credits
 
 AGPL-3.0, see [LICENSE](LICENSE).
+
+Most belt balancers were designed by players and collected from public blueprint books (Raynquist, ChocPaint, dogmaisea, Factorio-SAT, Factorio Prints, FactorioBin, the Factorio forums and others). The page names the source of each. If one is yours and you want it credited differently or removed, open an [issue](https://github.com/Mopigcraft/Blueprint-Studio/issues).
 
 A weekend project that grew. AI helped write the code; the idea and hundreds of fixes and checks in the game are human work. Everything is open source.
 

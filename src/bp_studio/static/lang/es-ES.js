@@ -1351,7 +1351,6 @@ I18N["es-ES"] = {
   pw_lightning: "Rayos",
   pw_heating_d: "Space Age: las torres queman combustible para generar calor al 250% y las turbinas producen energía.",
   pw_collectors: "Colectores en vez de pararrayos: más energía en el mismo terreno",
-  pw_heating_note: "Conecta combustible y agua en los puntos marcados. Las torres queman combustible todo el tiempo, incluso cuando se usa poca energía. Sus insertadores son eléctricos: durante los primeros minutos, hasta que las torres se calienten, la central necesita energía externa.",
   ml_pre_space: "Espacio",
   ot_title: "El combustible sólido tiene su propio generador",
   ot_what: "En «Central eléctrica» obtienes al momento cintas enteras de combustible sólido, sin búsqueda, listas para pegar y medir en el juego.",

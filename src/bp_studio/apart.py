@@ -76,6 +76,20 @@ def feed_each_other(whole: StudioConfig) -> bool:
     )
 
 
+def lines_area(whole: StudioConfig, sections: list[Section]) -> list[dict[str, object]] | None:
+    """What the lines of the single products take, each as a blueprint of its own: told beside the layout of all of them.
+
+    None when the sizes cannot be compared: a line is missing or does not keep its rate, the products go into each other
+    (a line then makes more than a separate order of it would), or the order asks for roboports, which no line has and which
+    can make a factory grow (lamps only go into free tiles inside it).
+    The lines come from this very search, with less time than an order of its own: a comparison of the space only."""
+    if whole.add_roboports or len(sections) != len(orders_of(whole)) or feed_each_other(whole):
+        return None
+    if not all(_reaches(s.layout, s.config) for s in sections):
+        return None
+    return [{"recipe": s.config.target_recipe, "width": s.layout.tile_width, "height": s.layout.tile_height, "area": s.layout.area} for s in sections]
+
+
 class Apart(SearchBase):
     def _run_apart(
         self, sim: ContinuousSimJob, whole: StudioConfig, walls: dict[str, BlueprintVariant], finished: Callable[..., BlueprintVariant],
@@ -113,6 +127,7 @@ class Apart(SearchBase):
             rate = judge.rate_of(best) or 0.0
             sim.log(f"Line of its own for {o.recipe}: {best.tile_width}x{best.tile_height}, {rate or 'not measured'}/s.")
             sections.append(Section(get_recipe(o.recipe).results[0][0], cfg, solve_production_dag(cfg), layout=best, real=rate))
+        sim.lines_apart = lines_area(whole, sections)
         sim.engine_used = "Joining the separate lines"
         sim.phase = "Wiring the lines into one blueprint..."
         seconds = min(JOIN_SEC[1], max(JOIN_SEC[0], sim.req.max_time_sec * JOIN_SHARE))

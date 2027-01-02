@@ -1351,7 +1351,6 @@ I18N["pt-BR"] = {
   pw_lightning: "Raios",
   pw_heating_d: "Space Age: torres queimam combustível gerando calor a 250%, e turbinas o transformam em energia.",
   pw_collectors: "Coletores em vez de para-raios: mais energia no mesmo espaço",
-  pw_heating_note: "Conecte combustível e água nos locais marcados. As torres queimam combustível o tempo todo, mesmo quando pouca energia é usada. Seus insersores são elétricos: nos primeiros minutos, até as torres esquentarem, a usina precisa de energia externa.",
   ml_pre_space: "Espaço",
   ot_title: "O combustível sólido tem um gerador próprio",
   ot_what: "Em “Usina de energia” você recebe na hora esteiras inteiras de combustível sólido, sem busca, prontas para colar e medir no jogo.",

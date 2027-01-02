@@ -1352,7 +1352,6 @@ I18N["fr"] = {
   pw_lightning: "Foudre",
   pw_heating_d: "Space Age : les tours brûlent le carburant en chaleur à 250 %, et les turbines la transforment en électricité.",
   pw_collectors: "Collecteurs au lieu de paratonnerres : plus d'électricité sur la même surface",
-  pw_heating_note: "Raccordez le carburant et l'eau aux endroits indiqués. Les tours brûlent du carburant en permanence, même quand la consommation est faible. Leurs bras robotisés sont électriques : pendant les premières minutes, le temps que les tours chauffent, la centrale a besoin d'électricité venant de l'extérieur.",
   ml_pre_space: "Espace",
   ot_title: "Le combustible solide a son propre générateur",
   ot_what: "Dans « Centrale électrique », vous obtenez aussitôt des convoyeurs entiers de combustible solide, sans recherche, prêts à coller et à mesurer dans le jeu.",

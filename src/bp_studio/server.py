@@ -543,6 +543,8 @@ def api_mall_verify(payload: dict[str, Any]) -> dict[str, Any]:
     from bp_studio.mall import verify
 
     req = _mall_request(payload)
+    if req.add_to is not None:  # new blocks take their parts from the old mall: alone they would fail and tell nothing
+        return {"ok": False, "error": "add_to", "machines": []}
     with _MALL_LOCK:
         _MALL_CHECK["stop"] = True  # only one test at a time
         check = _MALL_CHECK = {"stop": False}  # before the mall is built: Stop pressed meanwhile counts too
@@ -888,15 +890,39 @@ def api_balancers_options() -> dict[str, Any]:
 
 @app.post("/api/balancers/build")
 def api_balancers_build(payload: dict[str, Any]) -> dict[str, Any]:
+    from bp_studio.balancers import known_book, page
+
+    known_book.speak(str(payload.get("lang") or ""))
+    try:
+        variant, facts, text = page.build(int(payload.get("n", 0)), int(payload.get("m", 0)), str(payload.get("id") or ""), str(payload.get("tier") or "transport-belt"))
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    view = _serialize_variant(variant, StudioConfig(belt_tier=facts["drawn"] or "transport-belt"))
+    return {**facts, "blueprint": text, "view": view}
+
+
+@app.get("/api/balancers/size")
+def api_balancers_size(n: int, m: int) -> list[dict[str, Any]]:
     from bp_studio.balancers import page
 
     try:
-        variant, facts = page.build(int(payload.get("n", 0)), int(payload.get("m", 0)), str(payload.get("tier") or "transport-belt"),
-                                    str(payload.get("goal") or "area"), bool(payload.get("unlimited")))
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    view = _serialize_variant(variant, StudioConfig(belt_tier=facts["tier"]))
-    return {**facts, "blueprint": page.blueprint_string(variant), "view": view}
+        return page.size(n, m)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/balancers/book")
+def api_balancers_book(n: int = 0, m: int = 0, lang: str = "en") -> Response:
+    """A file to paste into the game: the book of one size, or of every size."""
+    from bp_studio.balancers import known_book, page
+
+    known_book.speak(lang)
+    try:
+        text = page.book(n, m)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    name = f"balancers-{n}-{m}.txt" if n else "balancers-all.txt"
+    return Response(text, media_type="text/plain", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/scrap/plan")
@@ -1061,6 +1087,7 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         stop_reason = sim.stop_reason
         copies = sim.copies
         warm_started = sim.warm_started
+        lines_apart = sim.lines_apart
         warm_run_number = sim.warm_run_number
         warm_prev_eff = round(sim.warm_prev_eff, 4)
         book = sim.book
@@ -1108,6 +1135,7 @@ def api_sim_status(sim_id: str, known_version: int = -1) -> dict[str, Any]:
         "book": book,
         "ways": ways,
         "tests": tests,
+        "lines_apart": lines_apart,
         "telemetry": read_telemetry(active_workers=SESSION_MANAGER.active_workers()),
     }
 

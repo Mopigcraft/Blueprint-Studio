@@ -139,3 +139,19 @@ def test_a_very_large_order_is_made_of_copies_of_a_row() -> None:
     assert v.area < 3600
     spec = simulator.spec_of(v, cfg, research_of(cfg), 3600, 3600)
     assert simulator.rate_of(spec, simulator.run([spec])[0]) >= 72.8
+
+
+def test_a_whole_number_of_machines_still_leaves_a_spare() -> None:
+    """3 red circuits a second are exactly 24 assemblers 2: no row could make the 2% more that is asked of it, all were
+    thrown away, and the factory became copies of a small cell (2100 tiles, with the rows 1692)."""
+    from bp_studio.long_rows import SPARE, _ideas
+
+    cfg = StudioConfig(target_recipe="advanced-circuit", target_items_per_sec=3.0, module_preset="none", beacon_strategy=BeaconStrategy.NONE)  # type: ignore[arg-type]
+    cfg.machines.electronics = "assembling-machine-2"
+    stage = LongRows(cfg, 2, _works).stages[-1]
+    assert stage.exact_machines == pytest.approx(24.0)
+    ideas = _ideas(stage, cfg, True)
+    assert {i.copies for i in ideas} >= {2, 3}
+    for i in ideas:
+        machines = sum(e.role == "primary" for e in i.piece.entities)
+        assert machines * 3.0 / 24.0 >= i.config.target_items_per_sec * SPARE - 1e-6

@@ -117,6 +117,11 @@ def _ideas(stage: StagePlan, cfg: StudioConfig, last: bool) -> list[_Idea]:
         c = _row_config(stage, cfg, copies)
         for b in beacons:
             own, dag, pieces = _strip_pieces(c, b)
+            s = dag.stages[-1]
+            if s.exact_machines <= s.machine_count < s.exact_machines * SPARE:
+                # Exactly as many machines as it takes (24 for 3 red circuits a second) never make the spare that
+                # `proven_rows` asks for: every row failed, and the factory became copies of a small cell. One more machine
+                own, dag, pieces = _strip_pieces(c.model_copy(update={"target_items_per_sec": c.target_items_per_sec * SPARE}), b)
             sizes: dict[tuple[int, int, int], Piece] = {}
             for p in sorted(pieces, key=lambda p: (_space(p), len(p.entities))):
                 sizes.setdefault((p.width, p.height, len(p.entities)), p)

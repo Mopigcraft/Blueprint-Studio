@@ -22,7 +22,7 @@ four tiles (inserter, a branch down from the top bus, a branch up from the botto
 inserter column and a chest column again. Row A takes straight from the two lower belts of the top bus, row C from the two
 upper belts of the bottom bus, row B from both inner belts; all of them from the branches on both sides. Row A puts its
 product into a chest on inner belt 1, row C into one on inner belt 2 (the belt goes under the chest), row B into a chest
-in the branch column east of it. A machine of row B may take straight from the chest of the machine above or below it:
+in the branch column east of it, or on an inner belt when the next column stands right beside it. A machine of row B may take straight from the chest of the machine above or below it:
 helpers (cable for the lamp maker) and chains (the assembler 1 for the assembler 2) work that way.
 
 Parts made in the mall (gears, pipes, engines, ...) come from a first block of their own that puts them on the inner belts.
@@ -33,7 +33,7 @@ looks south: a pipe along y 13 (under everything in its way) brings lubricant fr
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import itertools
 import math
 from typing import Any
@@ -44,6 +44,8 @@ from bp_studio.mall import (
     EAST,
     MAX_CHAIN,
     NORTH,
+    NoPoles,
+    PLATES,
     PRESETS,
     SOUTH,
     WEST,
@@ -90,6 +92,7 @@ class NoLayout(ValueError):
 
 @dataclass
 class Lanes:
+    close: bool = field(default=True, kw_only=True)  # columns may stand closer (SHIFTED, one-sided gaps, no empty edges)
     belts: dict[str, list[str]] = field(default_factory=dict)  # belt -> [north lane item, south lane item]
     made: dict[str, list[bool]] = field(default_factory=dict)
 
@@ -232,17 +235,49 @@ def _gap_options(lanes: Lanes) -> list[tuple[str | None, str | None]]:
     return [(d, u) for d in tops for u in bots]
 
 
-Gap = tuple[str | None, str | None]
+Gap = tuple[str | None, ...]
 
 
 TIGHT: Gap = ("0", None)  # no gap at all: two columns of machines side by side (they take only from the bus and inner belts)
+# No gap either, but the product chest of row B west of the seam stands on an inner belt (the belt goes under it)
+SHIFTED: Gap = ("1", None)
+ONE_SIDED = "west"  # third word of a gap that only the machines west of it use: no inserter column on its east side
 
 
 def gap_width(o: Gap) -> int:
     """Inserter, the branch columns (or one column of chests when there is no branch), inserter; none for TIGHT."""
-    if o == TIGHT:
+    if o in (TIGHT, SHIFTED):
         return 0
-    return 4 if o[0] and o[1] else 3
+    return (4 if o[0] and o[1] else 3) - (len(o) > 2)
+
+
+def _lead_width(o: Gap) -> int:
+    """Tiles west of the first machines: a chest column and the gap; nothing for TIGHT."""
+    return 0 if o == TIGHT else EDGE if o == (None, None) else 1 + gap_width(o)
+
+
+def _trail_width(o: Gap) -> int:
+    """Tiles east of the last machines. SHIFTED keeps one, where the inner belt comes up again east of the chest."""
+    return 1 if o == SHIFTED else EDGE if o == (None, None) else gap_width(o)
+
+
+def _shift_belt(west: Column, east: Column | None) -> str | None:
+    """The inner belt the product chest of row B west of a seam can stand on, so that the columns may touch.
+
+    None when there is no such chest, when something else needs the tiles between the columns, or when part machines of
+    these columns put their parts on both inner belts just where the chest would hide them."""
+    both = [u for c in (west, east) if c is not None for u in c.rows if u is not None]
+    made = west.rows[1]
+    if made is None or made.kind == "head" or any(u.asks or u.fluid for u in both) or (east is not None and east.long_from_west is not None):
+        return None
+    taken = {getattr(u, "extra_lane", ("",))[0] for u in both if u.kind == "head"}
+    return next((b for b in ("I8", "I14") if b not in taken), None)
+
+
+def _one_sided_ok(east: Column) -> bool:
+    """Nothing in row B of this column needs an inserter in the gap west of it (`solve_gaps` checks the belts)."""
+    u = east.rows[1]
+    return east.long_from_west is None and (u is None or not u.asks) and not any(v is not None and v.fluid for v in east.rows)
 
 
 def _tight_ok(west: Column, east: Column) -> bool:
@@ -261,7 +296,7 @@ def _tight_ok(west: Column, east: Column) -> bool:
 def _crowded(west: Column | None, east: Column | None, o: Gap) -> bool:
     """A narrow gap has one column tile per row: the product chest of row B west of it and the requester chest of row B east
     of it would both want the middle tile of row B."""
-    if gap_width(o) == 4 or west is None or east is None:
+    if (o[0] and o[1]) or west is None or east is None:
         return False
     w, e = west.rows[1], east.rows[1]
     return w is not None and w.kind != "head" and e is not None and bool(e.asks) and east.long_from_west is not e
@@ -280,26 +315,44 @@ def solve_gaps(cols: list[Column], lanes: Lanes, open_end: bool = False, ends: b
     n = len(cols)
     need = [frozenset().union(*(_residual(u, r, lanes) for r, u in enumerate(c.rows) if u is not None)) for c in cols]
     none: Gap = (None, None)
-    branches = lambda o: sum(x is not None for x in o) if o != TIGHT else 0  # noqa: E731
+    touching = (TIGHT, SHIFTED)
+    branches = lambda o: sum(x is not None for x in o[:2]) if o not in touching else 0  # noqa: E731
+    close = lanes.close and not any(u is not None and u.fluid for c in cols for u in c.rows)
     first = opts if ends else [none]
+    b0 = cols[0].rows[1] if cols else None
+    if close and not (b0 is not None and b0.asks):
+        first = first + [TIGHT]
+    west_only = [(*o, ONE_SIDED) for o in opts] if close else []
     # asked for millions of times in a long list, so counted once: what a gap brings, how wide it is, how many branches
-    brings = {o: lanes.items(o[0]) | lanes.items(o[1]) for o in {*opts, none, TIGHT}}
+    brings = {o: lanes.items(o[0]) | lanes.items(o[1]) for o in {*opts, *west_only, none, *touching}}
+    east_gets = {o: frozenset() if len(o) > 2 else i for o, i in brings.items()}  # what the machines east of it get
     wide = {o: gap_width(o) for o in brings}
     few = {o: branches(o) for o in brings}
     # cost = width * 10 + branches; per gap: choice -> (cost so far, previous choice)
-    back: list[dict[Gap, tuple[float, Gap | None]]] = [{o: ((EDGE if o == none else 1 + gap_width(o)) * 10 + branches(o), None) for o in first}]
+    back: list[dict[Gap, tuple[float, Gap | None]]] = [{o: (_lead_width(o) * 10 + branches(o), None) for o in first}]
     for j in range(n):
         last = j == n - 1
         nxt = opts if (not last or open_end or ends) else [none]
         if not last:
             nxt = [o for o in (nxt + [TIGHT] if _tight_ok(cols[j], cols[j + 1]) else nxt) if not _crowded(cols[j], cols[j + 1], o)]
+            if close and _shift_belt(cols[j], cols[j + 1]):
+                nxt.append(SHIFTED)
+            if close and _one_sided_ok(cols[j + 1]):
+                nxt += west_only
+        elif close and not open_end:
+            if _tight_ok(cols[j], Column()):
+                nxt = nxt + [TIGHT]
+            elif _shift_belt(cols[j], None):
+                nxt = nxt + [SHIFTED]
         cur: dict[Gap, tuple[float, Gap | None]] = {}
         for prev, (cost, _p) in back[j].items():
-            rest = need[j] - brings[prev]
+            rest = need[j] - east_gets[prev]
+            # the inner belt is still under something when it reaches this column: no room for one more chest on it
+            full = prev == SHIFTED or len(prev) > 2
             for o in nxt:
-                if not rest <= brings[o]:
+                if not rest <= brings[o] or (full and o == SHIFTED):
                     continue
-                add = (3 + (EDGE if last and not open_end and o == none else wide[o])) * 10 + few[o]
+                add = (3 + (_trail_width(o) if last and not open_end else wide[o])) * 10 + few[o]
                 if o not in cur or cost + add < cur[o][0]:
                     cur[o] = (cost + add, prev)
         if not cur:
@@ -735,7 +788,13 @@ def _lane_row(occupied: set[int], width: int, y: int, belt: str, ug: str, reach:
         out.occ[(t, y)] = "belt"
 
 
-def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], lanes: Lanes, req: MallRequest) -> tuple[_Block, int]:
+def _hidden(chests: set[int], branches: set[int]) -> set[int]:
+    """Tiles of an inner belt that lie under something, as `_lane_row` puts it: nothing can be taken from it there."""
+    under = sorted(chests | branches)
+    return set(under) | {a + 1 for a, b in zip(under, under[1:]) if b - a == 2}
+
+
+def build_block(cols: list[Column], gaps: list[Gap], lanes: Lanes, req: MallRequest) -> tuple[_Block, int]:
     """Entities of one block, its west edge at x = 0. Returns the block and its width."""
     spec = BELTS[req.belt]
     belt, ug, spl = req.belt, spec.underground_name, spec.splitter_name
@@ -743,23 +802,23 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
     ins, long_ins = req.inserter, "long-handed-inserter"
     n = len(cols)
     blk = _Block()
-    lead = gaps[0] != (None, None)
-    trail = gaps[n] != (None, None)
+    lead = gaps[0] not in ((None, None), TIGHT)
+    trail = gaps[n] not in ((None, None), TIGHT, SHIFTED)
     wd = [gap_width(o) for o in gaps]
     # x = 0 is the chest column; then a gap (its last tile is the inserter column of the first machines) or an inserter column
     gx: list[int | None] = [1 if lead else None]
-    xm = [1 + wd[0] if lead else EDGE]  # west tile of every machine column
+    xm = [_lead_width(gaps[0])]  # west tile of every machine column
     for c in range(1, n):
         gx.append(xm[-1] + 3)
         xm.append(xm[-1] + 3 + wd[c])
     gx.append(xm[-1] + 3 if trail else None)
-    width = (xm[-1] + 3 + wd[n]) if trail else (xm[-1] + 3 + EDGE)
+    width = xm[-1] + 3 + _trail_width(gaps[n])
 
     def down_x(j: int) -> int:
         return gx[j] + 1  # type: ignore[operator]
 
     def up_x(j: int) -> int:
-        return gx[j] + (2 if wd[j] == 4 else 1)  # type: ignore[operator]
+        return gx[j] + (2 if gaps[j][0] and gaps[j][1] else 1)  # type: ignore[operator]
 
     def put(name: str, x: int, y: int, d: int | None = None, extra: dict[str, Any] | None = None) -> None:
         if (x, y) in blk.occ:
@@ -795,8 +854,14 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
         return xm[c] - 2
 
     def gap_items(j: int) -> tuple[frozenset[str], frozenset[str]]:
-        d, u = gaps[j]
+        d, u = gaps[j][:2]
         return lanes.items(d), lanes.items(u)
+
+    shifted = {c: _shift_belt(cols[c], cols[c + 1] if c + 1 < n else None) for c in range(n) if gaps[c + 1] == SHIFTED}
+    crossing = {f(j) for j in range(n + 1) if gx[j] is not None and gaps[j] not in (TIGHT, SHIFTED)
+                for k, f in ((0, down_x), (1, up_x)) if gaps[j][k]}
+    hidden_at = {b: _hidden({xm[c] + 1 for c in range(n) if (v := cols[c].rows[r]) is not None and v.kind != "head"}
+                            | {xm[c] + 2 for c, on in shifted.items() if on == b}, crossing) for b, r in (("I8", 0), ("I14", 2))}
 
     for c, col in enumerate(cols):
         x0 = xm[c]
@@ -837,7 +902,8 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
                 y_ins = above if yb < y0 else below
                 # a part machine of this column puts its parts on the middle tile: whoever takes them stands east of that
                 fresh = any(v is not None and v is not u and getattr(v, "extra_lane", ("",))[0] == b for v in col.rows)
-                spot = next((x for x in ((x0 + 2, x0, x0 + 1) if fresh else (x0, x0 + 2, x0 + 1)) if x not in used[y_ins]), None)
+                spot = next((x for x in ((x0 + 2, x0, x0 + 1) if fresh else (x0, x0 + 2, x0 + 1))
+                             if x not in used[y_ins] and x not in hidden_at.get(b, ())), None)
                 if spot is None:
                     continue
                 used[y_ins].add(spot)
@@ -853,10 +919,10 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
                         used[y_ins].add(x0 + 1)
             # From the branches: west gap (branch up near, branch down far), east gap (down near, up far)
             for j, xi, near_k, d in ((c, xl, 1, WEST), (c + 1, xr, 0, EAST)):
-                if gx[j] is None or not need or gaps[j] == TIGHT:
+                if gx[j] is None or not need or gaps[j] in (TIGHT, SHIFTED) or (near_k == 1 and len(gaps[j]) > 2):
                     continue
                 down, up = gap_items(j)
-                if wd[j] == 3:  # one column, next to both inserters
+                if not (gaps[j][0] and gaps[j][1]):  # one column, next to both inserters
                     near, far = down | up, frozenset()
                 else:
                     near, far = (up, down) if near_k == 1 else (down, up)
@@ -872,7 +938,12 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
             if need:
                 raise NoLayout(f"{u.recipe} gets no {sorted(need)}")
             # Its product, and what comes from a requester chest
-            if r == 1 and head_lane is None:
+            if r == 1 and head_lane is None and c in shifted:
+                top = shifted[c] == "I8"
+                put(ins, x0 + 2, above if top else below, SOUTH if top else NORTH)
+                chest_at = (x0 + 2, above - 1 if top else below + 1)
+                lane_chests[chest_at] = (req.chest, chest_extra(u))
+            elif r == 1 and head_lane is None:
                 cx = east_slot(c)
                 put(ins, xr, y0 + 1, WEST)
                 chest_at = (cx, y0 + 1)
@@ -913,9 +984,9 @@ def build_block(cols: list[Column], gaps: list[tuple[str | None, str | None]], l
         g = gx[j]
         if g is None:
             continue
-        down, upb = gaps[j]
-        if gaps[j] == TIGHT:
+        if gaps[j] in (TIGHT, SHIFTED):
             continue
+        down, upb = gaps[j][:2]
         if down:
             k = BELT_Y[down]
             x = down_x(j)
@@ -1025,6 +1096,24 @@ def _join_power(ents: list[Placed], free: list[tuple[int, int, int]], pole: str)
     raise NoLayout("the power of the blocks cannot be joined")
 
 
+def _power_from(ents: list[Placed], free: list[tuple[int, int, int]], pole: str, old: list[tuple[int, int]], top: int) -> None:
+    """A wire to the mall west of the new blocks: when none of their poles reaches one of its poles, one more pole does."""
+    from bp_studio.catalog import POLES
+
+    reach = POLES[pole].wire_reach
+    mine = [(e.x - 0.5, e.y - 0.5) for e in ents if e.name == pole]
+    theirs = [(x, y + top) for x, y in old]  # their rows are counted from the top of the old mall
+    far = lambda f, pts: min(math.dist(f[:2], q) for q in pts)  # noqa: E731
+    if not theirs or not mine or any(far(p, theirs) <= reach for p in mine):
+        return
+    taken = {(int(x), int(y)) for x, y in mine}
+    ok = [f for f in free if f[:2] not in taken and far(f, theirs) <= reach and far(f, mine) <= reach]
+    if not ok:
+        raise NoLayout("no pole joins the new blocks with the mall")
+    best = min(ok, key=lambda f: far(f, theirs) + far(f, mine))
+    ents.append(Placed(pole, best[0] + 0.5, best[1] + 0.5, None, {}, best[2]))
+
+
 def _groups_of(points: list[tuple[float, float]], reach: float) -> list[list[tuple[float, float]]]:
     left = list(points)
     out = []
@@ -1109,9 +1198,7 @@ def block_width(cols: list[Column], lanes: Lanes) -> int | None:
     if gaps is None:
         return None
     n = len(cols)
-    lead = EDGE if gaps[0] == (None, None) else 1 + gap_width(gaps[0])
-    trail = EDGE if gaps[n] == (None, None) else gap_width(gaps[n])
-    return lead + 3 * n + sum(gap_width(o) for o in gaps[1:n]) + trail
+    return _lead_width(gaps[0]) + 3 * n + sum(gap_width(o) for o in gaps[1:n]) + _trail_width(gaps[n])
 
 
 def _glued(cols: list[Column], c: int) -> tuple[int, int]:
@@ -1129,8 +1216,36 @@ def _free_single(u: Unit | None) -> bool:
     return u is not None and u.west is None and u.east is None
 
 
+UNEVEN = 2.0  # tiles of width: as much as it costs when everybody takes a part from one of its two belts
+
+
+def _loads(cols: list[Column], makers: dict[tuple[str, str], int]) -> dict[tuple[str, str], float]:
+    """How much of every part that two inner belts carry the machines of a block take from each of them."""
+    out: dict[tuple[str, str], float] = {}
+    for c in cols:
+        for r, u in enumerate(c.rows):
+            if u is not None:
+                for i, amount in u.needs.items():
+                    b = ("I8", "I8", "I14")[r]
+                    if (i, b) in makers:
+                        out[i, b] = out.get((i, b), 0.0) + amount
+    return out
+
+
+def _uneven(blocks: list[dict[tuple[str, str], float]], makers: dict[tuple[str, str], int]) -> float:
+    """What it costs when one belt of a part has many takers for its machines and the other few: those chests fill last."""
+    cost = 0.0
+    for i in {i for i, _b in makers}:
+        load = {b: sum(x.get((i, b), 0.0) for x in blocks) for b in ("I8", "I14")}
+        if sum(load.values()) > 0:
+            fair = sum(load.values()) / sum(makers[i, b] for b in load)
+            cost += UNEVEN * (max(load[b] / makers[i, b] for b in load) / fair - 1.0)
+    return cost
+
+
 def improve(blocks: list[list[Column]], lanes: Lanes, per_block: int, seconds: float, seed: int = 1,
-            progress: Any = None) -> list[list[Column]]:
+            progress: Any = None, makers: dict[tuple[str, str], int] | None = None) -> list[list[Column]]:
+    # makers: (part, inner belt) -> machines that fill it, for the parts that both inner belts carry
     # progress(share of the time, best width, best blocks, steps) is called every 200 steps; True ends the search
     """Simulated annealing over where the machines stand: swap two machines, move one to a free slot, move a column (with
     its chain) to another place or block. The cost is the width of the mall; every block is checked by `solve_gaps`, so
@@ -1143,7 +1258,9 @@ def improve(blocks: list[list[Column]], lanes: Lanes, per_block: int, seconds: f
     widths = [block_width(b, lanes) for b in cur]
     if any(w is None for w in widths):
         return blocks
-    total = sum(widths)  # type: ignore[arg-type]
+    makers = makers or {}
+    loads = [_loads(b, makers) for b in cur]
+    total = sum(widths) + _uneven(loads, makers)  # type: ignore[arg-type]
     best, best_total = [[Column(list(c.rows), c.long_from_west) for c in b] for b in cur], total
     t0 = _time.perf_counter()
     end = t0 + seconds
@@ -1154,7 +1271,7 @@ def improve(blocks: list[list[Column]], lanes: Lanes, per_block: int, seconds: f
         if now >= end:
             break
         step += 1
-        if progress is not None and step % 200 == 0 and progress((now - t0) / max(1e-9, seconds), best_total, best, step):
+        if progress is not None and step % 200 == 0 and progress((now - t0) / max(1e-9, seconds), sum(block_width(b, lanes) or 0 for b in best), best, step):
             break  # the player said "enough": the best found so far
         temp = temp0 * (temp1 / temp0) ** ((now - t0) / max(1e-9, seconds))
         trial = [list(b) for b in cur]
@@ -1219,6 +1336,7 @@ def improve(blocks: list[list[Column]], lanes: Lanes, per_block: int, seconds: f
                 continue
             touched.add(b1)
         new_w = list(widths) + [0] * (len(trial) - len(widths))
+        new_loads = list(loads) + [{} for _ in range(len(trial) - len(loads))]
         bad = False
         for bi in touched:
             w = block_width(trial[bi], lanes)
@@ -1226,14 +1344,16 @@ def improve(blocks: list[list[Column]], lanes: Lanes, per_block: int, seconds: f
                 bad = True
                 break
             new_w[bi] = w
+            new_loads[bi] = _loads(trial[bi], makers) if makers else {}
         if bad:
             continue
-        new_total = sum(new_w)
+        new_total = sum(new_w) + _uneven(new_loads, makers)
         delta = new_total - total
         if delta <= 0 or rng.random() < math.exp(-delta / temp):
-            keep = [(b, w) for b, w in zip(trial, new_w) if b]
-            cur = [b for b, _w in keep]
-            widths = [w for _b, w in keep]
+            keep = [(b, w, x) for b, w, x in zip(trial, new_w, new_loads) if b]
+            cur = [b for b, _w, _x in keep]
+            widths = [w for _b, w, _x in keep]
+            loads = [x for _b, _w, x in keep]
             total = new_total
             if total < best_total:
                 best_total = total
@@ -1286,6 +1406,8 @@ def lay_out(req: MallRequest, watch: Any = None, margin: float = PART_MARGIN) ->
 
     When nobody takes from one of the lanes of a part (three colours of belts: all of them take gears from inner belt 1),
     the machines that fill it only stand there, and the others take three times as long: both lanes then go on inner belt 1."""
+    if req.add_to is not None:
+        return _lay_out(req, watch, margin)
     try:
         quick = req.model_copy(update={"search_sec": 0.0})
         if _idle_lane(_lay_out(quick, None, margin)):
@@ -1326,9 +1448,43 @@ def _lanes_of_parts(req: MallRequest) -> dict[str, int]:
     return {i: n for i, n in count.items() if n > 1}
 
 
+def _standing_lanes(req: MallRequest) -> tuple[dict[str, str], Lanes, list[dict[str, Any]]]:
+    """The lanes of the mall the new blocks go on from, and how everything comes to them.
+
+    What those belts carry comes on them. A plate they do not carry gets an empty lane of their bus, fed where the old
+    mall is fed, or else a belt of its own that runs along the outer side of the old mall. All the rest comes from a
+    chest: of a machine beside it that makes it, or a requester chest.
+    Third: the lanes that got something new, and whether their belt stands there already."""
+    old = req.add_to
+    assert old is not None
+    lanes = Lanes({b: list(old.lanes.get(b, ["", ""])) for b in BELT_Y}, {b: list(old.made.get(b, [False, False])) for b in BELT_Y})
+    made = {i for b in BELT_Y for i, m in zip(lanes.belts[b], lanes.made[b]) if i and m}
+    there = {i for both in lanes.belts.values() for i in both if i}
+    used = {b for b in BELT_Y if lanes.items(b)}
+    outer = [b for b in ("T2", "B0", "T1", "B1", "T0", "B2") if b not in used]
+    empty = [(b, k) for b in (*(b for b in RAW_ORDER if b[0] != "I" and b in used), *outer) for k in (0, 1) if not lanes.belts[b][k]]
+    src = sources(req)
+    new: list[dict[str, Any]] = []
+    for i, how in list(src.items()):
+        if i in there:
+            continue
+        if (how == "belt" or i in PLATES and i not in req.sources) and empty:
+            b, k = empty.pop(0)
+            lanes.belts[b][k], src[i] = i, "belt"
+            new.append({"item": i, "lane": ("north", "south")[k], "row": BELT_Y[b], "belt_stands": b in used})
+        else:
+            src[i] = "chest"
+    src.update({i: "made" if i in made else "belt" for i in there})
+    return src, lanes, new
+
+
 def _lanes(req: MallRequest, together: bool = False) -> tuple:
     """Who comes how: sources, machines, demand, the lanes of the bus and what found none."""
     _check_something_to_make(req)
+    if req.add_to is not None:
+        src, lanes, _new = _standing_lanes(req)
+        units, demand = _units(req.model_copy(update={"rows": 3}), src)
+        return src, set(), lanes, units, demand, []
     src = sources(req)
     outer_parts = _outer_parts(req, src) if OUTER_PARTS else []
     for i in outer_parts:
@@ -1366,21 +1522,28 @@ def _lay_out(req: MallRequest, watch: Any, margin: float, one_lane: dict[str, in
             u.lanes = u.lanes - moved
             u.asks = u.asks | moved
     slower = slowdown(demand, lanes, req)
-    heads = _enough_heads([u for u in units if u.kind == "head" and u.item not in homeless], demand, lanes, req, len(units), slower, margin)
+    heads = [u for u in units if u.kind == "head"] if req.add_to else _enough_heads([u for u in units if u.kind == "head" and u.item not in homeless], demand, lanes, req, len(units), slower, margin)
     rest = [u for u in units if u.kind != "head"]
     per = max(2, req.segment_machines // 3)
     clusters = sorted(_clusters(rest), key=lambda cl: min(_theme(v.recipe) for v in cl))
     wet = [cl for cl in clusters if any(v.fluid for v in cl)]
     clusters = [cl for cl in clusters if cl not in wet]
-    head_plan = _head_blocks(heads, lanes, req, per)
+    head_plan = [] if req.add_to else _head_blocks(heads, lanes, req, per)  # the parts come from the old mall
     fluid_plan = _fluid_block(wet, lanes)  # last, at the east edge where the lubricant comes in; the search leaves it be
     local = _local_heads(fluid_plan, heads, lanes, demand, len(units) + len(heads) + 1000)
     # the machines that really stand there: the estimate counts these heads, not the first guess of `_units`
-    units = rest + heads + local
+    units = rest + ([] if req.add_to else heads) + local
     greedy = _fill_blocks(clusters, lanes, per) if clusters else []
-    finish = lambda found: {**_finish(req, head_plan + found + fluid_plan, len(head_plan), lanes, units, notes, src, slower), "crowded": crowded}  # noqa: E731
+    new_lanes = _standing_lanes(req)[2] if req.add_to else []
+    makers: dict[tuple[str, str], int] = {}
+    for h in heads:
+        if (on := getattr(h, "extra_lane", None)) and on[0] in ("I8", "I14"):
+            makers[h.item, on[0]] = makers.get((h.item, on[0]), 0) + 1
+    makers = {(i, b): n for (i, b), n in makers.items() if (i, "I8") in makers and (i, "I14") in makers}
+    finish = lambda found: {**_finish(req, head_plan + found + fluid_plan, len(head_plan), lanes, units, notes, src, slower),  # noqa: E731
+                            "crowded": crowded, "new_lanes": new_lanes}
     if watch is None or req.search_sec <= 0 or not greedy:
-        found = improve(greedy, lanes, per, req.search_sec, seed=1) if req.search_sec > 0 and greedy else greedy
+        found = improve(greedy, lanes, per, req.search_sec, seed=1, makers=makers) if req.search_sec > 0 and greedy else greedy
         return finish(found)
     head_w = sum(block_width(b, lanes) or 0 for b in head_plan + fluid_plan)
     watch.show(finish(greedy))
@@ -1393,7 +1556,21 @@ def _lay_out(req: MallRequest, watch: Any, margin: float, one_lane: dict[str, in
             watch.show(finish(best))
         return bool(watch.stop())
 
-    return finish(improve(greedy, lanes, per, req.search_sec, seed=1, progress=progress))
+    return finish(improve(greedy, lanes, per, req.search_sec, seed=1, progress=progress, makers=makers))
+
+
+def _built(cols: list[Column], lanes: Lanes, req: MallRequest) -> tuple[_Block, int]:
+    """A block as narrow as it goes; when its poles find no place there, the same machines with the usual gaps."""
+    for spaced in (lanes, replace(lanes, close=False)):
+        gaps = solve_gaps(cols, spaced)
+        if gaps is None:
+            raise NoLayout("block lost its branches")
+        try:
+            return build_block(cols, gaps, lanes, req)
+        except (NoLayout, NoPoles):
+            if not spaced.close:
+                raise
+    raise NoLayout("unreachable")
 
 
 def _finish(req: MallRequest, plan: list[list[Column]], n_heads: int, lanes: Lanes, units: list[Unit], notes: list[str],
@@ -1407,10 +1584,7 @@ def _finish(req: MallRequest, plan: list[list[Column]], n_heads: int, lanes: Lan
     x = 0
     pieces = []
     for k, cols in enumerate(plan):
-        gaps = solve_gaps(cols, lanes)
-        if gaps is None:
-            raise NoLayout("block lost its branches")
-        blk, w = build_block(cols, gaps, lanes, req)
+        blk, w = _built(cols, lanes, req)
         for e in blk.ents:
             ents.append(Placed(e.name, e.x + x, e.y, e.direction, e.extra, k))
         for m in blk.machines:
@@ -1423,6 +1597,8 @@ def _finish(req: MallRequest, plan: list[list[Column]], n_heads: int, lanes: Lan
         pieces.append({"from": x, "width": w, "heads": k < len(head_plan)})
         x += w
     _join_power(ents, free_all, req.pole)
+    if req.add_to is not None:
+        _power_from(ents, free_all, req.pole, req.add_to.poles, req.add_to.top)
     entries: dict[str, list[str]] = {}
     quiet: dict[str, list[str]] = {}
     for b, y in BELT_Y.items():
@@ -1435,7 +1611,7 @@ def _finish(req: MallRequest, plan: list[list[Column]], n_heads: int, lanes: Lan
             entries[f"0,{y}"] = feed
         else:
             quiet[f"0,{y}"] = ["", ""]
-    bus = [{"lanes": list(lanes.belts[b]), "made": list(lanes.made[b]), "row": y, "from": 0} for b, y in BELT_Y.items() if any(lanes.belts[b])]
+    bus = [{"belt": b, "lanes": list(lanes.belts[b]), "made": list(lanes.made[b]), "row": y, "from": 0} for b, y in BELT_Y.items() if any(lanes.belts[b])]
     # Outer bus rows nobody uses are left out: the mall is lower (blocks of one mall still match each other)
     top = min(int(math.floor(e.y)) for e in ents)
     bottom = max(int(math.floor(e.y)) for e in ents)

@@ -349,9 +349,9 @@ async function linkMallOptions() {
   mlFillSelects();
 }
 // The mall as a link or the undo says it; the drawing follows when the mode is opened
-function setMall({products, sources, gear, touched, noRobots}) {
+function setMall({products, sources, gear, touched, noRobots, stands = null}) {  // a link is of an ordinary mall
   mlDropCheck(); mlStopJob();
-  Object.assign(MALL, {products, sources, noRobots, auto: {}, touched, built: null, check: null, failed: null, rows: [], step: 1});
+  Object.assign(MALL, {products, sources, noRobots, stands, auto: {}, touched, built: null, check: null, failed: null, rows: [], step: 1});
   MALL.gear.layout = "blocks";
   Object.assign(MALL.gear, gear);
   if (MALL.options) mlFillSelects();
@@ -431,7 +431,7 @@ async function openLink(hash) {
     const prefs = prefsNow();
     linkHeld.line = {prefs: Object.fromEntries(HELD.map(k => [k, prefs[k]])), values: linkValues(), speed: [...speedSet], more: moreProducts.map(p => ({...p}))};
   }
-  if (mode === "mall") linkHeld.mall ??= structuredClone({products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched});
+  if (mode === "mall") linkHeld.mall ??= structuredClone({products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, stands: MALL.stands});
   if (mode === "power") linkHeld.power ??= structuredClone(POWER.gear);
   if (mode === "platform") linkHeld.platform ??= {...PLATFORM.gear};
   if (mode === "upgrades") linkHeld.upgrades ??= structuredClone(upgradesPrefs());

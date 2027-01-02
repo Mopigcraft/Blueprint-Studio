@@ -134,6 +134,7 @@ function showWorking(on) {
   if (!on) return;
   showNote("copyNote", []);
   showNote("aquiloNote", []);
+  showNote("apartNote", []);
   renderLoopNote();
   el("noResult").classList.add("hidden");
   document.body.classList.remove("bare");  // results will come here
@@ -224,6 +225,18 @@ function gearOf(v) {
   return [most(e => e.recipe), most(e => /(^|-)transport-belt$/.test(e.name))].filter(Boolean);
 }
 // ---- end of the gear of a layout ----
+// Several products: what the lines of each alone take, beside the layout on the screen (only the space, not the speed)
+function apartLines(rd, av, all) {
+  const lines = rd.lines_apart;
+  if (!all.length || !lines || !lines.length) return [];
+  const sum = lines.reduce((n, l) => n + l.area, 0), area = av.tile_width * av.tile_height;
+  const parts = lines.map(l => `${recipeName(l.recipe)} ${fmtCount(l.area)}`).join(" + ");
+  const diff = Math.round((area - sum) / sum * 100);
+  return [fill(t("apart_sum"), {sum: fmtCount(sum), parts}),
+    fill(t(diff > 0 ? "apart_more" : diff < 0 ? "apart_less" : "apart_same"), {area: fmtCount(area), p: Math.abs(diff)}),
+    t("apart_only_space")];
+}
+
 function renderActiveSim(autoFit = true) {
   const rd = shownSim();
   if (!rd || !rd.variants || !rd.variants.length) return;
@@ -355,6 +368,7 @@ function renderActiveSim(autoFit = true) {
     : rd.no_heating ? [t(`aquilo_${rd.no_heating}`), t("aquilo_cold")]
     : onAquilo(av) ? [t("aquilo_cold")] : []);
   renderLoopNote();
+  showNote("apartNote", apartLines(rd, av, all));
   renderMadeBy(av);
   renderGraph(av);
   el("kpiDim").textContent = `${av.tile_width}×${av.tile_height}`;

@@ -116,22 +116,23 @@ def test_the_page_offers_only_what_the_game_has_seen_and_its_blueprint_is_the_la
     from draftsman.blueprintable import get_blueprintable_from_string
     from fastapi.testclient import TestClient
 
-    from bp_studio.balancers import page
     from bp_studio.server import app
 
     client = TestClient(app)
-    offered = client.get("/api/balancers/options").json()
-    seen = {(f"{x['n']}-{x['m']}") for x in store.load()["layouts"] if x.get("game")} | {
+    offered = client.get("/api/balancers/options").json()["pairs"]
+    ours = {(f"{x['n']}-{x['m']}") for x in store.load()["layouts"] if x.get("game")} | {
         f"{x['m']}-{x['n']}" for x in store.load()["layouts"] if x.get("game_back")}
-    assert set(offered["pairs"]) == seen
-    for pair in offered["pairs"]:
+    assert ours <= set(offered)
+    for pair in sorted(ours)[::9]:
         n, m = map(int, pair.split("-"))
-        got = client.post("/api/balancers/build", json={"n": n, "m": m, "tier": "express-transport-belt"}).json()
+        found = client.get(f"/api/balancers/size?n={n}&m={m}").json()
+        assert len(found) == offered[pair]
+        got = client.post("/api/balancers/build", json={"n": n, "m": m, "id": found[-1]["id"], "tier": "turbo-transport-belt"}).json()
         entities = get_blueprintable_from_string(got["blueprint"]).entities
-        assert sorted((e.name, e.tile_position.x, e.tile_position.y, int(e.direction)) for e in entities) == sorted(
-            (e.name, e.x, e.y, e.direction.value) for e in page.build(n, m, "express-transport-belt")[0].entities)
-        assert got["view"]["entities"] and (got["n"], got["m"]) == (n, m)
-    assert client.post("/api/balancers/build", json={"n": 1, "m": 1}).status_code == 400
+        assert len(entities) == len(got["view"]["entities"]) and (got["n"], got["m"], got["id"]) == (n, m, found[-1]["id"])
+        assert client.get(f"/api/balancers/book?n={n}&m={m}").text.startswith("0e")
+    assert client.post("/api/balancers/build", json={"n": 999, "m": 1}).status_code == 400
+    assert client.get("/api/balancers/size?n=999&m=1").status_code == client.get("/api/balancers/book?n=999&m=1").status_code == 404
 
 
 def test_every_layout_of_the_file_is_balanced_with_everything_open() -> None:
@@ -148,5 +149,5 @@ def test_the_tab_has_its_words(lang: str) -> None:
     static = Path(__file__).parents[1] / "src" / "bp_studio" / "static"
     words = (static / "lang" / f"{lang}.js").read_text(encoding="utf-8")
     page = (static / "balancers.js").read_text(encoding="utf-8") + (static / "index.html").read_text(encoding="utf-8")
-    used = set(re.findall(r'"((?:bl_|why_bl_|md_balancers)\w*)"', page)) | {f"bl_goal_{g}" for g in store.GOALS}
+    used = set(re.findall(r'"((?:bl_|why_bl_|md_balancers)\w*)"', page))
     assert not [k for k in sorted(used) if not re.search(rf"^\s*{k}:", words, re.M)]

@@ -4,6 +4,7 @@
 const MALL = {
   options: null, step: 1, rows: [], built: null, check: null, busy: false,
   products: [], sources: {}, auto: {}, touched: {},
+  stands: null, kept: null, builtReq: null,  // new blocks beside a mall that stands (below), and the last one copied
   gear: {layout: "blocks", belt: "transport-belt", inserter: "inserter", machine: "assembling-machine-2", pole: "medium-electric-pole", chest: "iron-chest", fill_minutes: 10, search_sec: 15, target_minutes: 60},
 };
 const ML_LAYOUTS = new Set(["blocks", "strip", "wagon"]);
@@ -32,6 +33,7 @@ const ML_PAST_RED = new Set(("medium-electric-pole assembling-machine-2 fast-tra
   "railgun railgun-turret foundation ice-platform big-mining-drill flamethrower-ammo fusion-reactor fusion-generator").split(" "));
 
 function mlApplyHave() {
+  if (MALL.stands) return false;  // the gear of the standing mall, whatever the player has now
   const fits = ML_HAVE[PREFS.have];
   let changed = false;
   for (const [key, value] of Object.entries(fits || {})) {
@@ -68,15 +70,17 @@ const mlName = n => GAME_NAMES[n] || (MALL.options && MALL.options.names[n]) || 
 // The mall's gear from before the answer comes back with the undo; a choice made in the mall since then stays
 const mlGearNow = () => Object.fromEntries(Object.keys(ML_HAVE.start).map(k => [k, MALL.gear[k]]));
 function mlGearBack(was) {
-  for (const [k, v] of Object.entries(was)) if (!MALL.touched[k]) MALL.gear[k] = v;
+  if (!MALL.stands) for (const [k, v] of Object.entries(was)) if (!MALL.touched[k]) MALL.gear[k] = v;
   MALL.built = null; MALL.check = null;
   if (MALL.options) mlFillSelects();
   if (document.body.classList.contains("mode-mall") && !document.body.classList.contains("mode-own")) mlOpen();
 }
 // ---- end of undo of an answer ----
 
+// A saved state of «add to this mall» that is whole (see «New blocks beside a mall that stands»)
+const mlState = s => !!(s && typeof s === "object" && s.add_to && s.add_to.lanes && s.add_to.width > 0 && Array.isArray(s.has) && s.gear && typeof s.gear === "object");
 function mallPrefs() {
-  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, mode: document.body.classList.contains("mode-power") ? "power" : document.body.classList.contains("mode-own") ? "own" : document.body.classList.contains("mode-mall") ? "mall" : "line"};
+  return {products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched, stands: MALL.stands, kept: MALL.kept, mode: document.body.classList.contains("mode-power") ? "power" : document.body.classList.contains("mode-own") ? "own" : document.body.classList.contains("mode-mall") ? "mall" : "line"};
 }
 (() => {
   const kept = PREFS.mall;
@@ -86,16 +90,20 @@ function mallPrefs() {
     if (kept.gear && typeof kept.gear === "object") { const {shape, rows, ...gear} = kept.gear; Object.assign(MALL.gear, gear); if (!ML_LAYOUTS.has(MALL.gear.layout)) MALL.gear.layout = "blocks"; }
     if (kept.touched && typeof kept.touched === "object") Object.assign(MALL.touched, kept.touched);
     else for (const key in kept.gear || {}) if (kept.gear[key] !== ML_DEFAULT_GEAR[key]) MALL.touched[key] = true;  // saved before this was kept
+    if (mlState(kept.stands)) MALL.stands = kept.stands;
+    if (mlState(kept.kept)) MALL.kept = kept.kept;
   }
 })();
 
-const mlLayout = () => ML_LAYOUTS.has(MALL.gear.layout) ? MALL.gear.layout : "blocks";
-const mlRequest = () => ({products: MALL.products, sources: {...MALL.auto, ...MALL.sources}, ...MALL.gear,
+const mlLayout = () => MALL.stands ? "blocks" : ML_LAYOUTS.has(MALL.gear.layout) ? MALL.gear.layout : "blocks";
+const mlRequest = () => ({products: MALL.stands ? MALL.products.filter(p => mlAllowed(p.recipe)) : MALL.products,
+  sources: {...MALL.auto, ...MALL.sources}, ...MALL.gear,
+  ...(MALL.stands ? MALL.stands.gear : {}),  // new blocks are built of what the old mall is built of
   layout: mlLayout(), rows: 3,
-  fill_minutes: Number(MALL.gear.fill_minutes) || 10,
+  fill_minutes: Number((MALL.stands ? MALL.stands.gear : MALL.gear).fill_minutes) || 10,
   search_sec: mlLayout() === "blocks" ? mlSearchSec() : 0,
-  target_minutes: mlLayout() === "blocks" ? mlTarget() : 0,
-  lang: currentLang});
+  target_minutes: mlLayout() === "blocks" && !MALL.stands ? mlTarget() : 0,
+  lang: currentLang, ...(MALL.stands ? {add_to: MALL.stands.add_to} : {})});
 // Minutes after which the last chest should be full (4.14.8); 0 = no target
 function mlTarget() {
   const v = Number(MALL.gear.target_minutes);
@@ -115,6 +123,122 @@ async function mlPost(path, body, signal) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.json();
+}
+
+// ---- New blocks beside a mall that stands ----
+// "Add to this mall" keeps what that mall is: how its belts go on (`stands` of the result, from the server), what it is
+// built of and what it already makes. It is saved with the other settings: the player comes back hours later.
+// `pieces` counts how many times blocks were added, `before` is what the ordinary form held
+const ML_GEAR_OF_MALL = ["belt", "inserter", "machine", "pole", "chest", "fill_minutes"];
+const mlAllowed = name => !MALL.stands || (!MALL.stands.has.includes(name) && !((MALL.options && MALL.options.stations) || []).includes(name));
+
+// The mall on the screen as a state to add to; null: nothing can be added to it
+function mlStateOfBuilt() {
+  const b = MALL.built, req = MALL.builtReq;
+  if (!b || !b.ok || !b.stands || !req) return null;
+  const base = req.add_to && MALL.stands ? MALL.stands : null;
+  return {add_to: b.stands, gear: Object.fromEntries(ML_GEAR_OF_MALL.map(k => [k, req[k]])),
+    has: [...new Set([...(base ? base.has : []), ...b.segments.flatMap(s => s.products)])], pieces: base ? (base.pieces || 0) + 1 : 0};
+}
+
+// The form asks for the new things only, with the gear of the standing mall
+function mlEnterAdd(state) {
+  const before = MALL.stands ? MALL.stands.before : structuredClone({products: MALL.products, sources: MALL.sources, gear: MALL.gear, touched: MALL.touched});
+  MALL.stands = {...state, before};
+  MALL.kept = {...state};
+  Object.assign(MALL.gear, state.gear);
+  MALL.products = []; MALL.sources = {}; MALL.auto = {};
+  mlRestart();
+}
+// Back to the ordinary mall, as it was before
+function mlLeaveAdd() {
+  const before = MALL.stands && MALL.stands.before;
+  MALL.stands = null;
+  if (before) {
+    Object.assign(MALL, {products: before.products, sources: before.sources, touched: before.touched, auto: {}});
+    Object.assign(MALL.gear, before.gear);
+  }
+  mlRestart();
+}
+function mlRestart() {
+  MALL.step = 1;
+  mlStopJob();
+  if (MALL.options) mlFillSelects();
+  mlChanged();
+  el("mlSearch").value = "";
+  mlSuggest(false);
+  keepSoon();
+}
+
+// Over step 1: either what stands already (and the way out), or the offer to go on with the last mall copied
+function mlRenderAddBox() {
+  const box = el("mlAddBox");
+  const {stands, kept} = MALL;
+  const newer = stands && kept && JSON.stringify(kept.add_to) !== JSON.stringify(stands.add_to);
+  box.hidden = !stands && !kept;
+  if (box.hidden) { box.replaceChildren(); box.dataset.sig = ""; return; }
+  const sig = JSON.stringify([currentLang, stands && stands.has, kept && kept.has, newer]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const button = (key, onclick, kind = "btn") => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = kind; b.textContent = t(key); b.onclick = onclick;
+    return b;
+  };
+  const row = document.createElement("div"); row.className = "ml-add-row";
+  const p = document.createElement("p"); p.className = "ml-add-text";
+  if (stands) {
+    const h = document.createElement("h3"); h.textContent = t("ml_add_title");
+    p.textContent = t("ml_add_d");
+    const label = document.createElement("p"); label.className = "ml-muted";
+    label.textContent = `${t("ml_stood")} (${stands.has.length}):`;
+    const stood = document.createElement("div"); stood.className = "ml-stood";
+    stood.append(...stands.has.map(x => chip(x)));
+    row.append(button("ml_add_leave", mlLeaveAdd));
+    if (newer) row.append(button("ml_add_newer", () => mlEnterAdd(kept), "btn soft"));
+    box.replaceChildren(h, p, label, stood, row);
+  } else {
+    p.textContent = fill(t("ml_add_offer"), {n: kept.has.length});
+    row.append(button("ml_add_offer_go", () => mlEnterAdd(kept), "btn soft"));
+    box.replaceChildren(p, row);
+  }
+  move(box, [{opacity: 0, transform: "translateY(-6px)"}, {opacity: 1, transform: "none"}], 260);
+}
+
+// Beside the result of added blocks: where to put them, which poles to wire, what new to bring
+function mlRenderHow(b) {
+  const box = el("mlHow"), more = el("mlAddMore");
+  const added = b && b.up !== undefined;
+  more.classList.toggle("hidden", !b);
+  if (b) {
+    more.textContent = t(added ? "ml_add_built" : "ml_add_start");
+    offFor(more, MALL.busy || MALL.checking ? "why_busy" : b.stands ? "" : b.no_add || "why_add_layout");
+  }
+  box.hidden = !added || !MALL.stands;
+  if (box.hidden) { box.dataset.sig = ""; return; }
+  const s = MALL.stands, up = b.up;
+  const sig = JSON.stringify([currentLang, b.width, b.wire, b.new_lanes, up, b.chest_items]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  const h = document.createElement("h3"); h.textContent = t("ml_how_title");
+  const list = document.createElement("ol"); list.className = "ml-how";
+  const step = text => { const li = document.createElement("li"); li.textContent = text; list.append(li); return li; };
+  const old = t(s.pieces ? "ml_how_last" : "ml_how_old");
+  step([fill(t("ml_how_place"), {o: old}), fill(t(up > 0 ? "ml_how_up" : up < 0 ? "ml_how_down" : "ml_how_level"), {n: Math.abs(up)})].join(" "));
+  if (b.wire) {
+    const [[ax, ay], [bx, by]] = b.wire;
+    step(fill(t("ml_how_wire"), {o: old, x: s.add_to.width + ax + 1, y: ay - up + 1, nx: bx + 1, ny: by + 1}));
+  } else step(t("ml_how_no_wire"));
+  if (!b.new_lanes.length) step(t("ml_how_no_lanes"));
+  for (const n of b.new_lanes) {
+    const lane = t(n.lane === "north" ? "ml_how_north" : "ml_how_south");
+    const li = step("");
+    li.append(makeIcon(n.item), fill(t(n.belt_stands ? "ml_how_lane_old" : "ml_how_lane_new"),
+      {p: mlName(n.item), l: lane, y: n.row + 1, o: old, side: t(n.row < b.height / 2 ? "ml_how_top" : "ml_how_bottom")}));
+  }
+  if (b.chest_items.length) step(fill(t("ml_how_chests"), {p: b.chest_items.map(mlName).join(", ")}));
+  box.replaceChildren(h, list);
+  move(box, [{opacity: 0, transform: "translateY(-6px)"}, {opacity: 1, transform: "none"}], 260);
 }
 
 // ---- Mode ----
@@ -232,7 +356,14 @@ function mlRenderLayout(animate = false) {
   }
   const notBlocks = lay !== "blocks" ? "why_blocks_only" : "";
   offFor(el("mlSearchSec"), notBlocks, "mlLayout");
-  offFor(el("mlTarget"), notBlocks, "mlLayout");
+  offFor(el("mlTarget"), MALL.stands ? "why_add_target" : notBlocks, "mlLayout");
+  const locked = MALL.stands ? "why_add_gear" : "";
+  for (const b of box ? box.querySelectorAll(".om-btn") : []) offFor(b, locked);
+  for (const id of ["mlBelt", "mlInserter", "mlMachine", "mlPole", "mlChest"]) {
+    const pick = el(id).querySelector("button");
+    if (pick) offFor(pick, locked);
+  }
+  offFor(el("mlFill"), locked);
 }
 
 function mlSetLayout(next) {
@@ -293,13 +424,14 @@ function mlRender() {
   next.classList.toggle("hidden", MALL.step === ML_STEPS);
   next.textContent = t(MALL.step === 3 ? "ml_build" : "ml_next");
   offFor(next, !MALL.products.length ? "why_product" : MALL.busy ? "why_busy" : "");
+  mlRenderAddBox();
   mlRenderPresets();
   mlRenderProducts();
   mlRenderLayout();
   if (MALL.step === 2) mlRenderTable();
   if (MALL.step === 4) mlRenderResult();
   else { if (!document.body.classList.contains("mode-own")) mlStage(false); mlRenderRail(); }  // a new language must not take the drawing away
-  if (!MALL.busy) mlStatus(MALL.step === 4 && MALL.built && MALL.built.ok ? mlBuiltText(MALL.built) : MALL.products.length ? fill(t("ml_count"), {n: MALL.products.length}) : t("ml_empty"));
+  if (!MALL.busy) mlStatus(MALL.step === 4 && MALL.built && MALL.built.ok ? mlBuiltText(MALL.built) : MALL.products.length ? fill(t("ml_count"), {n: MALL.products.length}) : t(MALL.stands ? "ml_add_empty" : "ml_empty"));
 }
 
 // ---- The column next to steps 1-3: what the mall holds so far ----
@@ -319,6 +451,7 @@ function mlRenderRail() {
   };
   const parts = [];
   if (n) parts.push(icons(MALL.products.map(p => p.recipe)));
+  if (MALL.stands) parts.push(group(t("ml_stood"), MALL.stands.has));
   if (MALL.step === 2 && MALL.rows.length) {
     for (const s of ["belt", "made", "chest"]) {
       const items = MALL.rows.filter(r => r.source === s).map(r => r.item);
@@ -358,13 +491,14 @@ function mlPresetLists() {
 }
 function mlPresetOn(list) {
   const have = new Set(MALL.products.map(p => p.recipe));
-  return list.length > 0 && list.every(r => have.has(r));
+  const open = list.filter(mlAllowed);
+  return open.length > 0 && open.every(r => have.has(r));
 }
 function mlTogglePreset(key) {
   const lists = mlPresetLists(), list = new Map(lists).get(key);
   if (!mlPresetOn(list)) {
     const have = new Set(MALL.products.map(p => p.recipe));
-    for (const r of list) if (!have.has(r)) MALL.products.push({recipe: r, slots: mlSlots()});
+    for (const r of list) if (!have.has(r) && mlAllowed(r)) MALL.products.push({recipe: r, slots: mlSlots()});
   } else {
     const kept = new Set(key === "all" ? [] : lists.filter(([k, l]) => k !== key && k !== "all" && mlPresetOn(l)).flatMap(([, l]) => l));
     const drop = new Set(list.filter(r => !kept.has(r)));
@@ -403,6 +537,7 @@ function mlRenderPresets() {
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", String(on));
     b.title = t(on ? "ml_pre_off" : "ml_pre_on");
+    offFor(b, new Map(lists).get(b.dataset.preset).some(mlAllowed) ? "" : "why_preset_stands");
   }
 }
 
@@ -414,7 +549,7 @@ function mlSuggest(open = true) {
   const have = new Set(MALL.products.map(p => p.recipe));
   const starts = r => mlName(r.name).toLowerCase().startsWith(text) ? 1 : 0;
   mlHits = !MALL.options ? [] : MALL.options.recipes
-    .filter(r => !have.has(r.name) && (!text || mlName(r.name).toLowerCase().includes(text) || r.display_name.toLowerCase().includes(text) || r.name.includes(text)))
+    .filter(r => !have.has(r.name) && mlAllowed(r.name) && (!text || mlName(r.name).toLowerCase().includes(text) || r.display_name.toLowerCase().includes(text) || r.name.includes(text)))
     .sort((a, b) => (starts(b) - starts(a)) || mlName(a.name).localeCompare(mlName(b.name), numLocale()))
     .slice(0, 80);
   mlAt = Math.min(mlAt, Math.max(0, mlHits.length - 1));
@@ -445,7 +580,7 @@ function mlSuggestRoom() {
 }
 window.addEventListener("resize", mlSuggestRoom);
 function mlAdd(name) {
-  if (!MALL.products.some(p => p.recipe === name)) MALL.products.push({recipe: name, slots: mlSlots()});
+  if (mlAllowed(name) && !MALL.products.some(p => p.recipe === name)) MALL.products.push({recipe: name, slots: mlSlots()});
   el("mlSearch").value = ""; mlAt = 0; markInvalid(el("mlSearch"), false);
   mlChanged();
   mlSuggest(document.activeElement === el("mlSearch"));
@@ -533,7 +668,7 @@ function mlRenderTable() {
         b.type = "button"; b.className = "om-btn"; b.textContent = t("ml_src_" + s); b.dataset.src = s;
         b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(r.source === s));
         b.classList.toggle("active", r.source === s);
-        offFor(b, s === "made" && !r.can_make ? "why_not_made" : "");
+        offFor(b, r.stands ? "why_add_stands" : s === "made" && !r.can_make ? MALL.stands ? "why_add_made" : "why_not_made" : "");
         b.onclick = () => {  // the keyboard; the mouse paints (mlPaint)
           if (ML_PAINT.done) { ML_PAINT.done = false; return; }
           mlSetSource(r, s); MALL.built = null; mlLoadTable();
@@ -542,9 +677,9 @@ function mlRenderTable() {
       }
       const why = document.createElement("span");
       why.className = "ml-why";
-      const own = MALL.sources[r.item] && MALL.sources[r.item] !== r.suggested;
+      const own = !r.stands && MALL.sources[r.item] && MALL.sources[r.item] !== r.suggested;
       why.textContent = own ? fill(t("ml_own"), {s: t("ml_src_" + r.suggested).toLowerCase()})
-        : MALL.auto[r.item] && !MALL.sources[r.item] ? t("ml_hint_no_robots") : t("ml_hint_" + r.why);
+        : !r.stands && MALL.auto[r.item] && !MALL.sources[r.item] ? t("ml_hint_no_robots") : t("ml_hint_" + r.why);
       row.append(name, uses, seg, why);
       return row;
     }));
@@ -577,7 +712,7 @@ function mlSetSource(r, s) {
 }
 function mlPaintRow(row) {
   const r = row.mlRow, s = ML_PAINT.src;
-  if (!r || ML_PAINT.rows.has(row) || (s === "made" && !r.can_make)) return;
+  if (!r || r.stands || ML_PAINT.rows.has(row) || (s === "made" && !r.can_make)) return;
   ML_PAINT.rows.add(row);
   for (const b of row.querySelectorAll(".om-btn")) {
     const on = b.dataset.src === s;
@@ -716,7 +851,7 @@ async function mlBuild() {
     }
     if (MALL.job !== id) return;  // a newer build took over
     if (stale()) return;
-    if (last.result) { have = last.pictures; MALL.built = last.result; mlRender(); }
+    if (last.result) { have = last.pictures; MALL.built = last.result; MALL.builtReq = req; mlRender(); }
     mlProgress(last.share);
     const text = mlLiveSearch(last);
     mlLive(text, last.state === "running" && last.search_sec > 0);
@@ -727,9 +862,9 @@ async function mlBuild() {
   if (MALL.job !== id) return;
   MALL.job = null; MALL.busy = false;
   mlLive(null); mlProgress(null);
-  if (last && last.state === "error") MALL.failed = last.error;
+  if (last && last.state === "error") MALL.failed = last.code ? t("ml_" + last.code) : last.error;
   mlRender();
-  if (last && last.state === "error") mlStatus(t("ml_err") + " " + last.error, true);
+  if (last && last.state === "error") mlStatus(t("ml_err") + " " + MALL.failed, true);
   else if (MALL.built && MALL.built.ok) mlStatus(mlBuiltText(MALL.built));
 }
 
@@ -872,7 +1007,7 @@ function mlRenderBring(b) {
   }
   box.hidden = !(b.bring && b.bring.length);
   if (box.hidden) return;
-  const h = document.createElement("h3"); h.textContent = t("ml_bring_t");
+  const h = document.createElement("h3"); h.textContent = t(b.up !== undefined ? "ml_bring_new" : "ml_bring_t");
   const ul = document.createElement("ul"); ul.className = "ml-made ml-bring";
   for (const x of b.bring) {
     const li = document.createElement("li");
@@ -957,6 +1092,7 @@ function mlRenderResult() {
   el("mlWorking").classList.toggle("hidden", !(MALL.busy && !(b && b.ok)));
   box.classList.toggle("hidden", !(b && b.ok));
   for (const id of ["mlVerify", "mlRebuild"]) offFor(el(id), MALL.busy || MALL.checking ? "why_busy" : "");
+  mlRenderHow(b && b.ok ? b : null);
   el("mlVerify").textContent = t(MALL.checking ? "ml_checking" : "btn_verify_oracle");
   el("mlWorkingWhat").textContent = fill(t("ml_working_what"), {n: MALL.products.length});
   if (!b || !b.ok) {  // never an empty page: the search (the cogs above), or here why there is no layout
@@ -965,15 +1101,17 @@ function mlRenderResult() {
     if (!document.body.classList.contains("mode-own")) mlStage(false);
     return;
   }
+  const added = b.up !== undefined;  // only the new blocks of a mall that stands
   el("mlKpis").replaceChildren(...[
-    ["ml_k_products", MALL.products.length - Object.keys(b.problems || {}).length],
+    ["ml_k_products", added ? b.segments.reduce((n, s) => n + s.products.length, 0) : MALL.products.length - Object.keys(b.problems || {}).length],
     [b.layout === "wagon" ? "ml_k_wagons" : "ml_k_segments", b.segments.length],
     ["ml_k_size", `${b.here_width ?? b.width} × ${b.height}`],
-    ["ml_k_entries", Object.keys(b.entries).length],
-    ["ml_k_fill", fill(t("ml_about"), {m: mlAbout(b.fill_minutes)})],
+    // the time of a chest is not said for added blocks: the estimate does not know when the old mall sends its parts
+    ...(added ? [["ml_k_new_lanes", b.new_lanes.length]] : [["ml_k_entries", Object.keys(b.entries).length],
+      ["ml_k_fill", fill(t("ml_about"), {m: mlAbout(b.fill_minutes)})]]),
     ...(b.target_minutes && !b.target_reached ? [["ml_k_target", mlLimitText(b)]] : []),
     // the time set for a chest, when the whole mall takes clearly longer: said, not left to be noticed
-    ...(MALL.touched.fill_minutes && b.fill_minutes > (Number(MALL.gear.fill_minutes) || 10) * 1.2 ? [["ml_k_set", fill(t("ml_set_miss"), {s: mlMinutes(Number(MALL.gear.fill_minutes) || 10), m: mlAbout(b.fill_minutes)})]] : []),
+    ...(!added && MALL.touched.fill_minutes && b.fill_minutes > (Number(MALL.gear.fill_minutes) || 10) * 1.2 ? [["ml_k_set", fill(t("ml_set_miss"), {s: mlMinutes(Number(MALL.gear.fill_minutes) || 10), m: mlAbout(b.fill_minutes)})]] : []),
     ...(b.pace ? [["ml_k_pace", fill(t("ml_pace"), {m: mlMinutes(b.pace.planned), a: mlMinutes(b.pace.asked)})]] : []),
   ].map(([k, v]) => {
     const d = document.createElement("div"); const s = document.createElement("span"); s.textContent = t(k); const n = document.createElement("b"); n.textContent = v; d.append(s, n);
@@ -987,13 +1125,14 @@ function mlRenderResult() {
   mlRenderBring(b);
   mlRenderRobots(b);
   if (el("mlPasteHow")) el("mlPasteHow").textContent = "";
-  offFor(el("mlVerify"), !MALL.options.game ? "ml_no_game" : MALL.busy || MALL.checking ? "why_busy" : "");
+  offFor(el("mlVerify"), !MALL.options.game ? "ml_no_game" : added ? "why_add_verify" : MALL.busy || MALL.checking ? "why_busy" : "");
+  el("mlCopyWhole").textContent = t(added ? "ml_copy_added" : "ml_copy_whole");
   const verdict = new Map((MALL.check && MALL.check.machines || []).filter(m => !m.head && !m.helper).map(m => [m.recipe, m]));
   // The bus once, belt by belt from the top: what comes in from the west, ★ what the mall makes itself
   const bus = document.createElement("article");
   bus.className = "ml-seg ml-bus";
   const bh = document.createElement("h3");
-  bh.textContent = t("ml_bus_title");
+  bh.textContent = t(added ? "ml_bus_old" : "ml_bus_title");
   const lanes = document.createElement("div");
   lanes.className = "ml-lanes";
   b.bus.forEach((belt, k) => {
@@ -1198,6 +1337,8 @@ el("mlVerify").onclick = mlVerify;
 function mlCopy(btn, get) {
   copyText(btn, get).then(() => {
     if (!btn.classList.contains("good")) return;  // the button says that the copy failed
+    const state = mlStateOfBuilt();  // what the player takes to the game: offered again after the page is opened anew
+    if (state) { MALL.kept = state; keepSoon(); }
     let note = el("mlPasteHow");
     if (!note) {
       note = document.createElement("p");
@@ -1212,6 +1353,10 @@ function mlCopy(btn, get) {
 }
 el("mlCopyBook").onclick = () => mlCopy(el("mlCopyBook"), () => MALL.built && MALL.built.book);
 el("mlCopyWhole").onclick = () => mlCopy(el("mlCopyWhole"), () => MALL.built && MALL.built.whole);
+el("mlAddMore").onclick = () => {
+  const state = mlStateOfBuilt();
+  if (state) mlEnterAdd(state);
+};
 for (const c of document.querySelectorAll(".mode-card")) c.onclick = () => pickMode(c.dataset.mode);
 el("btnMode").onclick = showModePick;
 el("modePick").addEventListener("click", e => { if (e.target === el("modePick")) leaveModePick(); });

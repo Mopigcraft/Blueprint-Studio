@@ -23,7 +23,7 @@ const pwRowMost = (fuel, belt) => Math.min(PW_ROW_MOST, pwRowFeeds(fuel, belt));
 const PW_MJ = {wood: 2, coal: 4, "solid-fuel": 12, "rocket-fuel": 100, "nuclear-fuel": 1210, "yumako-seed": 4, "jellynut-seed": 4};  // in the order of the list
 // A tower eats more wood than its inserters bring; a boiler gets no seeds
 const pwBurns = kind => Object.keys(PW_MJ).filter(n => kind === "burn" ? PW_MJ[n] > 3 && !n.endsWith("-seed") : kind === "heating" ? PW_MJ[n] > 3 : !n.endsWith("-seed"));
-// Two rows of heating towers with a belt each: a tower burns 16 MW and gives 40 (heat_power.py)
+// Two rows of heating towers with a belt each, as many towers as needed (heat_power.py): a tower burns at most 16 MW and gives 40
 const pwTowersFeed = (fuel, belt) => 80 * Math.floor(PW_BELTS[belt] * .9 * PW_MJ[fuel] / 16 + 1e-9);
 const pwTowersMw = (fuel, belt) => Math.min(PW_LIMITS.heating[1], pwTowersFeed(fuel, belt));
 // What the fuel on one belt can power in boilers, however many pumps that takes

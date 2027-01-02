@@ -934,8 +934,8 @@ def test_disabled_mall_fields_live_inside_labels_so_off_for_explains_them() -> N
 
 
 
-def test_balancers_are_hidden_and_the_scrap_page_says_it_is_a_demo() -> None:
+def test_balancers_can_be_chosen_and_the_scrap_page_says_it_is_a_demo() -> None:
     page = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert 'class="mode-card hidden" type="button" data-mode="balancers"' in page
-    assert '"balancers"' not in (STATIC / "start.js").read_text(encoding="utf-8").split("pickMode")[0]
+    assert 'class="mode-card" type="button" data-mode="balancers"' in page
+    assert '"balancers"' in (STATIC / "start.js").read_text(encoding="utf-8").split("pickMode")[0]
     assert 'id="dlgScrapDemo"' in page and 'openDlg("dlgScrapDemo")' in (STATIC / "scrap.js").read_text(encoding="utf-8")

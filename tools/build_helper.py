@@ -97,7 +97,7 @@ def build(out: Path) -> Path:
         nums = tuple(int(x) for x in (__version__.split(".") + ["0", "0", "0"])[:4])
         (tmp / "version.txt").write_text(VERSION_INFO.format(nums=nums, version=__version__), encoding="utf-8")
         sep = os.pathsep
-        data = [(PKG / "static", "bp_studio/static"), (PKG / "rival_control.lua", "bp_studio"), (PKG / "solar_tiles.json", "bp_studio"), (PKG / "balancers" / "base.json", "bp_studio/balancers")]
+        data = [(PKG / "static", "bp_studio/static"), (PKG / "rival_control.lua", "bp_studio"), (PKG / "solar_tiles.json", "bp_studio"), *((PKG / "balancers" / name, "bp_studio/balancers") for name in ("base.json", "known.json"))]
         if (PKG / "words").is_dir():
             data.append((PKG / "words", "bp_studio/words"))
         args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--name", "BlueprintStudio", "--console", "--noupx",

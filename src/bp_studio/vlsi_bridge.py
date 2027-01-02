@@ -219,7 +219,7 @@ def _build_problem_spec(
         "allow_belt_weaving": weave,
         "allow_long_inserters": cfg.allow_long_inserters,
         "inserter_speeds": {name: inserter_speed(name, cfg) for name in INSERTERS},
-        "add_io_signposts": cfg.add_io_signposts,
+        "add_io_signposts": True,  # the checks find the entries by them; `exporter` leaves them out when they are not wanted
         "objective": objective,
         "score_weights": weights_for(objective),
         "target_rate": cfg.target_items_per_sec,

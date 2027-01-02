@@ -604,3 +604,14 @@ def test_the_lower_tier_keeps_half_in_the_game() -> None:
     assert res["ok"] and res["all_full_min"] is not None, got
     assert got["assembling-machine-1"]["half_min"] < 4 and got["assembling-machine-2"]["half_min"] < 8, got
     assert got["assembling-machine-3"]["first_min"] > got["assembling-machine-1"]["half_min"], got
+
+
+def test_both_belts_of_a_part_get_takers() -> None:
+    """Looking at the width alone, the search put nearly everybody on inner belt 1; the machine that fills belt 2 stood,
+    and the last chest was full after 24 minutes instead of 18 (production, 2027-01-01)."""
+    from bp_studio.mall_blocks import UNEVEN, _uneven
+    makers = {("iron-gear-wheel", "I8"): 2, ("iron-gear-wheel", "I14"): 1}
+    fair = [{("iron-gear-wheel", "I8"): 1.0}, {("iron-gear-wheel", "I8"): 1.0, ("iron-gear-wheel", "I14"): 1.0}]
+    assert _uneven(fair, makers) == pytest.approx(0.0)
+    assert _uneven([{("iron-gear-wheel", "I8"): 3.0}], makers) == pytest.approx(UNEVEN * 0.5)
+    assert _uneven([{("iron-gear-wheel", "I14"): 3.0}], makers) == pytest.approx(UNEVEN * 2.0)

@@ -295,7 +295,12 @@ class ModuleSearch(SearchBase):
         )
         sim.history = _thin_history(sim.history)
         if improved:
-            sim.variants = vs[:4]
+            shown = vs[:4]
+            held = lambda v: not is_multi(cfg) and judge.rate_of(v) is not None and not missed(v)  # noqa: E731
+            # Smaller layouts that nobody has tested yet must not push out the one that is known to work: they may all stand still
+            if not any(map(held, shown)):
+                shown[3:] = [v for v in vs[4:] if held(v)][:1] or shown[3:]
+            sim.variants = shown
             sim.version += 1
 
     def _run_rows(

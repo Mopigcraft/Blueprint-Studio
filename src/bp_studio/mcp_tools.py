@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable
+import contextlib
 import difflib
 import json
 import logging
@@ -380,6 +381,26 @@ class Studio:
         finally:
             job.seconds = time.monotonic() - started
             job.over.set()
+            self._keep(job)
+
+    def _keep(self, job: Job) -> None:
+        """A finished design as a file in the folder BP_STUDIO_FINISHED: whoever ordered it may be gone before asking for it."""
+        folder = os.environ.get("BP_STUDIO_FINISHED")
+        if not folder or job.state not in ("done", "stopped"):
+            return
+        try:
+            told = self.design_status({"job_id": job.id, "include_blueprint": True}, threading.Event())
+            if told.get("blueprint"):
+                if job.kind == "mall":  # so that things can be added to it later (`add_to`), after this server is gone
+                    with contextlib.suppress(ToolError):
+                        stands, gear = self._mall_to_go_on_from(job)
+                        told |= {"standing": stands.model_dump(), "gear": gear}
+                Path(folder).mkdir(parents=True, exist_ok=True)
+                part = Path(folder) / f"{job.id}.part"
+                part.write_text(json.dumps(told), encoding="utf-8")
+                part.replace(part.with_suffix(".json"))
+        except Exception:  # noqa: BLE001 - the design itself is fine, only its copy is missing
+            log.exception("Job %s could not be kept", job.id)
 
     def job(self, job_id: str) -> Job:
         with self.lock:
@@ -689,7 +710,14 @@ class Studio:
         if not wanted:
             raise ToolError("Say what the mall should make: products (recipe names), a preset, or both.")
         fields = {k: args[k] for k in ("belt", "inserter", "machine", "pole", "chest", "fill_minutes", "search_sec") if k in args}
+        if args.get("on_belts"):
+            fields["sources"] = {i: "belt" for i in args["on_belts"]}
+        if args.get("add_to"):
+            stands, gear = self._standing_mall(args["add_to"])
+            fields = {**gear, **fields, "add_to": stands}
         req = mall.MallRequest(products=[mall.MallProduct(recipe=n) for n in dict.fromkeys(wanted)], **fields)
+        if req.add_to and (apart := [p.recipe for p in mall_stations.stations(req)]):
+            raise ToolError(f"These stand as stations of their own, not in a mall: {', '.join(apart)}. Order them without add_to.")
         left_out = _left_out(mall.problems(req), req.machine)
         if len(left_out) == len(req.products):
             raise ToolError("The mall can make none of these: " + "; ".join(f"{n} {why}" for n, why in left_out.items()) + ".")
@@ -711,6 +739,31 @@ class Studio:
         self._add(job, queued=True)
         return {"job_id": job.id, "state": job.state, "products": len(req.products) - len(left_out), **({"left_out": left_out} if left_out else {}),
                 "next": "Call design_status with this job_id and wait_sec (e.g. 30) until state is 'done'."}
+
+    def _standing_mall(self, job_id: str) -> tuple[mall.Standing, dict[str, Any]]:
+        """The mall of a finished order, from this server's memory or from its file, and what it was built of."""
+        with self.lock:
+            job = self.jobs.get(job_id)
+        if job is None:
+            folder = os.environ.get("BP_STUDIO_FINISHED")
+            there = [f for f in Path(folder).parent.parent.glob(f"*/{Path(folder).name}/*.json") if f.stem == job_id] if folder else []
+            told = json.loads(there[0].read_text(encoding="utf-8")) if there else {}
+            if "standing" not in told:
+                raise ToolError("add_to: this order is not known any more, so nobody knows what its belts carry. Order a new mall with all the things.")
+            return mall.Standing.model_validate(told["standing"]), told["gear"]
+        built = job.mall.picture if job.mall else None
+        if not job.over.is_set() or not built or not built.get("ok"):
+            raise ToolError("add_to must be the job_id of a finished mall.")
+        return self._mall_to_go_on_from(job)
+
+    @staticmethod
+    def _mall_to_go_on_from(job: Job) -> tuple[mall.Standing, dict[str, Any]]:
+        assert job.mall is not None and job.mall.picture is not None
+        try:
+            stands = mall.standing(job.mall.picture)
+        except ValueError as exc:
+            raise ToolError(f"Nothing can be added to this mall: {exc}.") from exc
+        return stands, {k: getattr(job.mall.req, k) for k in ("belt", "inserter", "machine", "pole", "chest", "fill_minutes")}
 
     def design_status(self, args: dict[str, Any], cancelled: threading.Event) -> dict[str, Any]:
         job = self.job(args["job_id"])
@@ -815,6 +868,21 @@ class Studio:
             **({"left_out": left_out} if left_out else {}),
             **({"layout_note": "The blocks could not hold this list, so it is one long strip."} if built.get("fell_back") else {}),
         }
+        if (old := builder.req.add_to) is not None:
+            best = out["best"]
+            best.pop("inputs")
+            best["place"] = {"x_from_west_edge_of_the_mall": old.width, "y_from_its_top_edge": -built["up"],
+                             "note": "Put the top left corner of this blueprint there: right against the east edge of the mall, so that its belts run on "
+                                     "into these blocks. Everything those belts carry, the made parts too, comes from the mall."}
+            if wire := built.get("wire"):
+                best["power"] = {"pole_of_the_mall": {"x": old.width + wire[0][0], "y": wire[0][1] - built["up"]}, "pole_of_this_blueprint": {"x": wire[1][0], "y": wire[1][1]},
+                                 "note": "Tiles counted from the top left corner of each. Join these two poles with a wire: a blueprint joins only its own poles."}
+            if built["new_lanes"]:
+                best["new_inputs"] = [{k: v for k, v in n.items() if k != "belt_stands"} | {"row_of_this_blueprint": n["row"],
+                                      "how": "an empty lane of a belt that stands: feed it where that belt of the mall is fed" if n["belt_stands"]
+                                      else "a new belt along the outer side of the mall, to the west edge of this blueprint"} for n in built["new_lanes"]]
+                for n in best["new_inputs"]:
+                    del n["row"]
         if not over:
             out["best"]["note"] = "still searching; may get narrower"
         if max_width or max_height:
@@ -1134,7 +1202,7 @@ def _blocks(built: dict[str, Any]) -> list[dict[str, Any]]:
 def _ports(v: BlueprintVariant, cfg: StudioConfig) -> list[dict[str, Any]]:
     """Where things come in and leave, from the top left corner of the layout: the belts and pipes the simulator feeds and
     empties. The panels are not enough: a tight layout has none and the item is written on the belt."""
-    x0, y0 = min(e.x for e in v.entities), min(e.y for e in v.entities)
+    x0, y0 = min(e.x for e in _placed(v, cfg)), min(e.y for e in _placed(v, cfg))  # panels that are left out do not move the corner
     told = {(e.icon_name, e.icon_name in v.raw_inputs_per_sec): e.flow_per_sec for e in v.entities if e.role == "signpost" and e.flow_per_sec is not None}
     out = []
     for way, ends in zip(("in", "out"), _detect_io_ports(v, cfg)):
@@ -1196,6 +1264,11 @@ TOOLS = [
                    "chest": _s("string", "Chest for the products (default iron-chest).", enum=list(mall.CHESTS)),
                    "fill_minutes": _s("number", "How fast an empty mall should fill its chests, minutes (default 10). Shorter needs more belts.", minimum=1, maximum=120),
                    "search_sec": _s("integer", "How long to look for a narrower layout (default 15).", minimum=0, maximum=60),
+                   "on_belts": _s("array", "Ingredients that must come on belts. Without it an ingredient that few products need comes by robots "
+                                           "(requester_items): name all of them while the player has no logistic robots.",
+                                  items={"type": "string", "maxLength": 80}, maxItems=20),
+                   "add_to": _s("string", "job_id of a finished mall that stands already: the answer is only the new blocks, which go right against its "
+                                          "east edge (place) and use its belts and its gears. Everything not given is as in that mall. Better than a second mall."),
                    "max_entities": MAX_ENTITIES}), False),
     _tool("design_platform", "Design a space platform",
           "A space platform that stands over Nauvis and makes space science from asteroid chunks, at once: collectors, crushers, furnace, assemblers, "
@@ -1226,7 +1299,7 @@ TOOLS = [
     _tool("design_power_plant", "Design a power plant",
           "A whole power plant that gives at least the wanted megawatts, at once: steam (boilers and steam engines), solar (panels and "
           "accumulators), nuclear, fusion or heating towers (Space Age), or lightning on Fulgora (there the answer is how many accumulators and rods or collectors, counting the luck of the storms, and one tile to paste many times). The answer has the blueprint string, the materials, what has to come in and where, and "
-          "what the first start needs. planned_mw is what is left for the factory; nuclear, fusion and heating plants are made of whole reactors or towers, so it is rounded up to all they give (next_sizes_mw: one step down and up). With verify_in_game the real Factorio runs it under full load (about 15 s). None of these plants has heat pipes for its buildings, so on Aquilo they freeze and give nothing.",
+          "what the first start needs. planned_mw is what is left for the factory; nuclear, fusion and heating plants are made of whole reactors or towers, so it is rounded up to all they give (next_sizes_mw: one step down and up). With verify_in_game the real Factorio runs it under full load (about 15 s). Heating towers take bought fuel only while they are below 800 degrees, so less of it goes when less power is used; the amounts given are for full load. None of these plants has heat pipes for its buildings, so on Aquilo they freeze and give nothing.",
           _object({"kind": _s("string", "steam: early game; solar; nuclear: from 40 MW up sensible; fusion: Space Age; heating: heating towers (Space Age); lightning: Fulgora only, see `needs` in the answer; fuel: no plant, whole belts of solid fuel made from light oil.", enum=[*power_plants.KINDS, "fuel"]),
                    "megawatts": _s("number", "Power the factory needs. " + "; ".join(f"{k} {a:g}-{b:g}" for k, (a, b) in power_plants.LIMITS.items()) + ".",
                                    minimum=0.5, maximum=max(b for _, b in power_plants.LIMITS.values())),

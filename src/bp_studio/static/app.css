@@ -790,8 +790,12 @@
   #balancersView p { margin: 0; }
   #balancersView .ow-right { position: relative; }
   .bl-count { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s1); }
-  .bl-goal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); }
-  :is(.bl-count, .bl-goal) .pw-kind { justify-content: center; text-align: center; padding-inline: var(--s1); }
+  .bl-list { display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--s2); max-height: 292px; overflow-y: auto; padding: var(--s1); transition: opacity var(--quick); }
+  .bl-list.stale { opacity: .4; }
+  .bl-list .pw-kind { flex-direction: column; gap: 0; }
+  .bl-list small { font-size: var(--fs-xs); color: var(--muted); transition: color var(--calm); }
+  .bl-list .active small { color: inherit; }
+  :is(.bl-count, .bl-list) .pw-kind { justify-content: center; text-align: center; padding-inline: var(--s1); }
   .bl-count .pw-kind:is(:disabled, [aria-disabled="true"]) { opacity: .4; box-shadow: none; }
   #blStageSlot.stale .stage { opacity: 0; pointer-events: none; }
   @media (max-width: 760px) { #balancersView .ow-right:has(.ow-empty.hidden) { order: -1; } }
@@ -945,6 +949,10 @@
   .ow-field { display: grid; gap: var(--s1); font-size: var(--fs-s); color: var(--muted); }
   :is(.ow-field, .pw-use) small { font-size: var(--fs-xs); }
   .ow-field textarea { width: 100%; display: block; resize: vertical; min-height: 72px; font: var(--fs-xs)/1.4 var(--font-code); padding: var(--s2); }
+  .bl-words summary { cursor: pointer; width: fit-content; padding: var(--s1) 0; }
+  .bl-words dl { margin: var(--s1) 0 0; display: grid; gap: var(--s2); }
+  .bl-words dt { color: var(--text); font-weight: 600; }
+  .bl-words dd { margin: 0; }
   .ow-field select { min-height: var(--ctl); min-width: 0; width: 100%; }
   /* A column, not a grid: only here does the negative margin of a folded row take back its gap */
   .own .ml-side, .ow-result { display: flex; flex-direction: column; align-items: stretch; }
@@ -1074,6 +1082,14 @@
   .ml-find:hover, .ml-find:focus-visible { color: var(--accent-text); }
   .ml-find:focus-visible { outline: 2px solid var(--accent); }
   .ml-segs { display: grid; gap: var(--s2); }
+  /* adding to a mall that stands */
+  .ml-addbox { margin: var(--s2) 0; }
+  .ml-add-text { margin: 0 0 var(--s2); }
+  .ml-stood { display: flex; flex-wrap: wrap; gap: var(--s1); max-height: 160px; overflow-y: auto; }
+  .ml-add-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+  .ml-add-more { grid-column: 1 / -1; }
+  .ml-how { margin: 0; padding-left: var(--s5); display: grid; gap: var(--s2); font-size: var(--fs-s); }
+  .ml-how li > img, .ml-how li > .ico { margin-right: var(--s1); vertical-align: middle; }
   /* Ready lists: a switch each, the tick and the colour say that it is on */
   #mlPresets { display: flex; flex-wrap: wrap; gap: var(--s2); }
   .ml-preset { display: inline-flex; align-items: center; gap: var(--s2); min-height: 32px; padding: 0 var(--s3) 0 var(--s2); border-radius: var(--r-s);

@@ -91,6 +91,20 @@ fn connected(a: &OutEntity, b: &OutEntity) -> bool {
     ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt() <= ra.min(rb) + 1e-5
 }
 
+/// A rectangle of tiles: left, top, right, bottom (the last two are outside it).
+type Area = (i32, i32, i32, i32);
+
+fn joined(a: Area, b: Area) -> Area {
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+}
+
+/// How many tiles a pole standing there adds to `core`, the rectangle around everything that takes power. The belts
+/// that lead to the edge of the layout are cut off later, so a pole beside them is not as free as it looks here.
+fn growth(core: Area, ps: &PoleInfo, px: i32, py: i32) -> i32 {
+    let size = |a: Area| (a.2 - a.0) * (a.3 - a.1);
+    size(joined(core, (px, py, px + ps.w, py + ps.h))) - size(core)
+}
+
 pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec) -> (i32, i32, bool) {
     // 1. Remove any useless beacons (0 machines in 9x9 aura)
     let prims: Vec<(i32, i32, i32, i32)> = entities
@@ -136,6 +150,12 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
         .filter(|e| matches!(e.role.as_str(), "primary" | "inserter" | "beacon"))
         .cloned()
         .collect();
+    let mut core: Area = consumers
+        .iter()
+        .chain(&poles)
+        .map(|e| (e.x, e.y, e.x + e.width, e.y + e.height))
+        .reduce(joined)
+        .unwrap_or((0, 0, 1, 1));
 
     for c in &consumers {
         if poles.iter().any(|p| covers(p, c)) {
@@ -143,8 +163,8 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
         }
         let cx = c.x + c.width / 2;
         let cy = c.y + c.height / 2;
-        let mut best_p: Option<(&PoleInfo, i32, i32, i32)> = None;
-        for &ps in &pole_order {
+        let mut best_p: Option<((i32, usize, i32), &PoleInfo, i32, i32)> = None;
+        for (kind, &ps) in pole_order.iter().enumerate() {
             let m = (ps.supply - ps.w) / 2;
             let x_lo = (c.x - m - ps.w + 1).max(0);
             let x_hi = (c.x + c.width + m - 1).min(max_x + 2);
@@ -165,18 +185,16 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
                         }
                     }
                     if free {
-                        let score = (px - cx).abs() + (py - cy).abs();
-                        if best_p.map(|b| score < b.3).unwrap_or(true) {
-                            best_p = Some((ps, px, py, score));
+                        let key = (growth(core, ps, px, py), kind, (px - cx).abs() + (py - cy).abs());
+                        if best_p.map(|b| key < b.0).unwrap_or(true) {
+                            best_p = Some((key, ps, px, py));
                         }
                     }
                 }
             }
-            if best_p.is_some() {
-                break;
-            }
         }
-        if let Some((ps, px, py, _)) = best_p {
+        if let Some((_, ps, px, py)) = best_p {
+            core = joined(core, (px, py, px + ps.w, py + ps.h));
             let pe = new_pole(ps, px, py, spec);
             for tx in px..(px + ps.w) {
                 for ty in py..(py + ps.h) {
@@ -216,9 +234,9 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
         let (ux, uy) = centre(&poles[u]);
         let (vx, vy) = centre(&poles[v]);
         let ru = pole_spec(&poles[u].name).reach;
-        // The free spot nearest to v that is still on the wire of u
-        let mut best: Option<(f64, &PoleInfo, i32, i32)> = None;
-        for &ps in &pole_order {
+        // A free spot on the wire of u: one that gets well on towards v, then one that adds no area, then the nearest
+        let mut best: Option<((bool, i32, usize, f64), &PoleInfo, i32, i32)> = None;
+        for (kind, &ps) in pole_order.iter().enumerate() {
             let r = ru.min(ps.reach);
             let span = r.ceil() as i32 + 1;
             for py in (uy as i32 - span)..=(uy as i32 + span) {
@@ -232,16 +250,19 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
                         continue;
                     }
                     let dv = ((cx - vx).powi(2) + (cy - vy).powi(2)).sqrt();
-                    if dv < dist - 1e-6 && best.map(|b| dv < b.0).unwrap_or(true) {
-                        best = Some((dv, ps, px, py));
+                    if dv >= dist - 1e-6 {
+                        continue;
+                    }
+                    let slow = dv > (dist - r * 0.5).max(r);
+                    let key = (slow, growth(core, ps, px, py), kind, dv);
+                    if best.map(|b| key.partial_cmp(&b.0) == Some(std::cmp::Ordering::Less)).unwrap_or(true) {
+                        best = Some((key, ps, px, py));
                     }
                 }
             }
-            if best.is_some() {
-                break;
-            }
         }
         let Some((_, ps, px, py)) = best else { break };
+        core = joined(core, (px, py, px + ps.w, py + ps.h));
         let pe = new_pole(ps, px, py, spec);
         for tx in px..(px + ps.w) {
             for ty in py..(py + ps.h) {
@@ -268,4 +289,68 @@ pub fn finalize_power_and_trim(entities: &mut Vec<OutEntity>, spec: &ProblemSpec
     let w = entities.iter().map(|e| e.x + e.width).max().unwrap_or(1);
     let h = entities.iter().map(|e| e.y + e.height).max().unwrap_or(1);
     (w, h, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec(pole: &str) -> ProblemSpec {
+        serde_json::from_value(serde_json::json!({
+            "score_weights": {"aspect_free": 2.0, "aspect_tiles": 1.0, "transport_tiles": 0.1, "power_tiles": 0.1,
+                              "cap_at_target": true, "rate_exponent": 1.0, "target_tolerance": 0.98, "shortfall_factor": 2.0},
+            "machines": [], "nets": [], "belt_name": "b", "belt_ug_name": "u", "belt_splitter_name": "s", "belt_ug_max_gap": 4,
+            "belt_alt_name": "b", "belt_alt_ug_name": "u", "belt_alt_ug_max_gap": 4, "inserter_tier": "inserter",
+            "beacon_module": "m", "beacon_speed_per_mod": 0.0, "beacon_power_per_mod": 0.0, "beacon_strategy": "none",
+            "pole_type": pole, "quality": "normal", "allow_direct_insertion": true, "allow_belt_weaving": true,
+            "add_io_signposts": true, "objective": "balanced", "target_rate": 1.0, "time_limit_ms": 100, "workers": 1, "seed": 1,
+        }))
+        .unwrap()
+    }
+
+    fn thing(name: &str, role: &str, x: i32, y: i32, w: i32, h: i32) -> OutEntity {
+        let mut e = new_pole(&MED, x, y, &spec("medium-electric-pole"));
+        (e.name, e.role, e.width, e.height) = (name.to_string(), role.to_string(), w, h);
+        e
+    }
+
+    /// Two inserters in opposite corners and belts next to the second one: its nearest free tile is outside.
+    fn cornered() -> Vec<OutEntity> {
+        vec![
+            thing("inserter", "inserter", 0, 0, 1, 1),
+            thing("inserter", "inserter", 6, 6, 1, 1),
+            thing("transport-belt", "in_belt", 5, 6, 1, 1),
+            thing("transport-belt", "in_belt", 6, 5, 1, 1),
+        ]
+    }
+
+    fn powered(entities: &[OutEntity]) -> bool {
+        let poles: Vec<OutEntity> = entities.iter().filter(|e| e.role == "pole").cloned().collect();
+        components(&poles).len() == 1
+            && entities.iter().filter(|e| e.role == "inserter" || e.role == "primary").all(|c| poles.iter().any(|p| covers(p, c)))
+    }
+
+    #[test]
+    fn a_pole_takes_a_free_tile_inside_before_it_makes_the_layout_larger() {
+        let mut entities = cornered();
+        let (w, h, ok) = finalize_power_and_trim(&mut entities, &spec("medium-electric-pole"));
+        assert!(ok && powered(&entities));
+        assert_eq!((w, h), (7, 7));
+    }
+
+    #[test]
+    fn a_small_pole_inside_is_better_than_a_substation_outside() {
+        // no 2x2 hole is left inside the 7x7 square, single tiles are
+        let mut entities = cornered();
+        for y in 0..7 {
+            for x in 0..7 {
+                if (x + y) % 2 == 1 && !entities.iter().any(|e| e.x == x && e.y == y) {
+                    entities.push(thing("transport-belt", "in_belt", x, y, 1, 1));
+                }
+            }
+        }
+        let (w, h, ok) = finalize_power_and_trim(&mut entities, &spec("auto_substation"));
+        assert!(ok && powered(&entities));
+        assert_eq!((w, h), (7, 7));
+    }
 }

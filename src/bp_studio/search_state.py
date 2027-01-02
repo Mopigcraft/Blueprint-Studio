@@ -232,6 +232,7 @@ class ContinuousSimJob:
         self.found_from = 0.0
         self.given_up = False  # nothing found comes near the ready shape: the rest of the search is left out
         self.hopeless_at = 0.0  # when that was seen first, also in a search that goes on all the same
+        self.lines_apart: list[dict[str, object]] | None = None  # several products: the size of each line alone (`apart.lines_area`)
         self.short = ""  # several products: what the closest refused layout made (`sessions._only_passing`)
         self.no_heating = ""  # heating was wanted and there are no heated rows for the order: why (`aquilo.why_not`)
         self.started_at = time.perf_counter()

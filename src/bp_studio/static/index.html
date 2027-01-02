@@ -103,6 +103,7 @@
       <div id="loopNote" class="planet-note quiet" role="status"><div><p id="loopNoteText"></p></div></div>
       <div id="aquiloNote" class="planet-note" role="status"><div><p id="aquiloNoteText"></p></div></div>
       <div id="copyNote" class="planet-note" role="status"><div><p id="copyNoteText"></p></div></div>
+      <div id="apartNote" class="planet-note quiet" role="status"><div><p id="apartNoteText"></p></div></div>
     </div>
     <div id="railActions" class="rail-actions hidden">
       <button class="btn" type="button" onclick="openDlg('dlgDetails')" data-i18n="b_details">Details</button>
@@ -441,6 +442,7 @@
     <div class="mall-body">
       <div class="mall-page" data-page="1">
         <p class="score-note" data-i18n="ml_s1_d"></p>
+        <article id="mlAddBox" class="ml-seg ml-addbox" aria-live="polite" hidden></article>
         <div class="bar-row">
           <span data-i18n="ml_presets"></span><span id="mlPresets" class="chips"></span>
           <div class="grow"></div>
@@ -506,12 +508,14 @@
         <div id="mlResult" class="ml-result hidden">
           <!-- Like the production line: what was made and what to do with it on the left, the drawing fills the rest -->
           <aside class="ml-side">
+            <article id="mlHow" class="ml-seg" role="status" hidden></article>
             <div id="mlKpis" class="ml-kpis"></div>
             <div class="ml-actions">
               <button id="mlCopyBook" class="btn soft" type="button" data-i18n="ml_copy_book"></button>
               <button id="mlCopyWhole" class="btn soft" type="button" data-i18n="ml_copy_whole"></button>
               <button id="mlVerify" class="btn" type="button" data-i18n="btn_verify_oracle"></button>
               <button id="mlRebuild" class="btn" type="button" data-i18n="ml_rebuild"></button>
+              <button id="mlAddMore" class="btn soft ml-add-more hidden" type="button"></button>
             </div>
             <div id="mlSegments" class="ml-segs"></div>
             <p class="ml-muted ml-legend" data-i18n="ml_legend"></p>
@@ -837,15 +841,20 @@
         <p class="ml-muted" data-i18n="bl_what"></p>
         <div class="ow-field"><span data-i18n="bl_in"></span><div id="blIn" class="bl-count" role="group" data-i18n-label="bl_in"></div></div>
         <div class="ow-field"><span data-i18n="bl_out"></span><div id="blOut" class="bl-count" role="group" data-i18n-label="bl_out"></div></div>
-        <label class="ow-field"><span data-i18n="bl_belt"></span><select id="blBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option><option value="turbo-transport-belt"></option></select></label>
-        <div class="ow-field"><span data-i18n="bl_goal"></span><div id="blGoal" class="bl-goal" role="group" data-i18n-label="bl_goal"></div></div>
-        <label class="ow-check"><input id="blFull" type="checkbox"/><span data-i18n="bl_full"></span></label>
+        <label class="ow-field"><span data-i18n="bl_more"></span><select id="blMore"></select></label>
+        <label class="ow-field"><span data-i18n="bl_belt"></span><select id="blBelt"><option value="transport-belt"></option><option value="fast-transport-belt"></option><option value="express-transport-belt"></option><option value="turbo-transport-belt"></option></select><small id="blBeltNote" role="status"></small></label>
+        <div class="ow-field"><span id="blListName"></span><div id="blList" class="bl-list" role="group" aria-labelledby="blListName"></div>
+          <details id="blWords" class="bl-words"><summary data-i18n="bl_words"></summary><dl id="blWordsList"></dl></details></div>
         <div id="blResult" class="ow-result hidden">
           <div id="blKpis" class="ml-kpis"></div>
           <div class="pw-actions"><button id="blCopy" class="btn soft" type="button" data-i18n="btn_copy_bp"></button></div>
           <p id="blNote" class="ow-limit"></p>
+          <p id="blFrom" class="ml-muted"></p>
           <p class="ml-muted" data-i18n="paste_how"></p>
         </div>
+        <div class="ow-field"><span data-i18n="bl_books"></span>
+          <div class="pw-actions"><button id="blBook" class="btn" type="button"></button><button id="blBookAll" class="btn" type="button" data-i18n="bl_book_all"></button></div>
+          <p class="ml-muted" data-i18n="bl_books_d"></p></div>
       </aside>
       <div class="ow-right">
         <p id="blEmpty" class="ow-empty" data-i18n="bl_empty"></p>
@@ -887,8 +896,7 @@
         <button class="mode-card" type="button" data-mode="upgrades">
           <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="36" height="36" rx="4"/><path d="M24 34V14M15 23l9-9 9 9"/><path d="M16 34h16"/></svg>
           <b data-i18n="md_upgrades"></b><span data-i18n="md_upgrades_d"></span></button>
-        <!-- Balancers are not ready to be shown (31.12.2026): without "hidden", and with "balancers" back in start.js, the tab is here again -->
-        <button class="mode-card hidden" type="button" data-mode="balancers">
+        <button class="mode-card" type="button" data-mode="balancers">
           <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h12l16 20h12M4 34h12l16-20h12"/><rect x="20" y="9" width="8" height="30" rx="2"/></svg>
           <b data-i18n="md_balancers"></b><span data-i18n="md_balancers_d"></span></button>
       </div>

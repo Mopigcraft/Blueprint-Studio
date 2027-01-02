@@ -1,8 +1,10 @@
 """A power plant with heating towers (Space Age): fuel is burnt at 250% into heat, heat makes steam, steam drives turbines.
 
 One block at any power, placed by rule like the nuclear plant: heating towers edge to edge in two rows whose backs carry the fuel
-belts, heat pipes going out like the teeth of a comb with heat exchangers on both sides, turbines behind them.
-A tower burns its 16 MW of fuel all the time, also when the factory takes less.
+belts, heat pipes going out like the teeth of a comb with heat exchangers on both sides, turbines behind them. Towers are whole, so the
+power grows by 40 MW; with an odd number the upper row has one more than the lower one.
+A tower with fuel burns 16 MW all the time, also when the factory takes less. So every inserter reads the heat of its tower and adds
+fuel only while it is colder than `COLD`: when little power is used the towers stay hot and take less.
 
 `burn`: the same block for what Gleba has too much of. Everything comes mixed on one belt from the left; the towers there burn all
 of it, whatever the factory takes, so the belt never stops. Towers for bought fuel may stand on the right with a belt of their own:
@@ -148,24 +150,32 @@ def build(mw: float, fuel: str = "solid-fuel", belt: str = "transport-belt") -> 
     low, high = LIMITS
     if not (math.isfinite(mw) and low <= mw <= high):
         raise PlantError(f"heating towers: from {low:g} to {high:g} MW, not {mw:g}")
-    rows = 1 if mw <= 2 * TOWER_MW else 2
-    one = mw / rows
-    towers = math.ceil(one / TOWER_MW - 1e-9)
-    one = towers * TOWER_MW  # a tower burns its fuel at full anyway: use all of its heat
-    exchangers, turbines = math.ceil(one / EXCHANGER_MW - 1e-9), math.ceil(one / TURBINE_MW - 1e-9)
-    eaten = towers * TOWER_FUEL_MW / FUELS[fuel]
+    towers = math.ceil(mw / TOWER_MW - 1e-9)  # whole towers, all of their heat used
+    rows = [towers] if towers <= 2 else [(towers + 1) // 2, towers // 2]
+    eaten = rows[0] * TOWER_FUEL_MW / FUELS[fuel]
     if eaten > 0.9 * BELTS[belt].items_per_sec:
         raise PlantError(f"{fuel}: one row of towers eats {eaten:.3g}/s, more than {belt} brings; take a faster belt or a better fuel")
-    g = _half(towers, exchangers, turbines, fuel, belt)
-    if rows == 2:
-        other = g.mirrored(9)
+    halves, made = [], 0.0
+    for n in rows:
+        exchangers, turbines = math.ceil(n * TOWER_MW / EXCHANGER_MW - 1e-9), math.ceil(n * TOWER_MW / TURBINE_MW - 1e-9)
+        halves.append(_half(n, exchangers, turbines, fuel, belt))
+        made += min(turbines * TURBINE_MW, exchangers * EXCHANGER_MW, n * TOWER_MW)
+    g = halves[0]
+    if len(halves) == 2:
+        other = halves[1].mirrored(9)
         for e in other.things:
             if e.name == "heating-tower":
                 e.direction = N  # a tower has no direction, the mirroring gives it one
         g.add(other)
         one_water(g)
+    for e in g.things:
+        if e.name == "fast-inserter":  # a red wire to the tower it feeds, above or below it
+            tower = g.at.get((e.x, e.y - 1))
+            if tower is None or tower.name != "heating-tower":
+                tower = g.at[e.x, e.y + 1]
+            e.condition = {"tower": (tower.x - e.x, tower.y - e.y), "below": COLD}
     g.join_poles()
-    return _finished(g, mw, round(rows * min(turbines * TURBINE_MW, exchangers * EXCHANGER_MW, towers * TOWER_MW), 3))
+    return _finished(g, mw, round(made, 3))
 
 
 def burn(surplus: dict[str, float], top_up: bool = False, mw: float = 0.0, fuel: str = "rocket-fuel") -> HeatPlant:

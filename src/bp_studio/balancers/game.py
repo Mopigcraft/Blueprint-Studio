@@ -19,7 +19,7 @@ from bp_studio.procs import remove_dir
 
 LUA = r"""
 local data = require("balancer_data")
-local WARMUP, MEASURE = data.warmup, data.measure
+local WARMUP, MEASURE, EVERY = data.warmup, data.measure, data.every
 local DIRS = {[0] = defines.direction.north, defines.direction.east, defines.direction.south, defines.direction.west}
 
 local function setup()
@@ -34,7 +34,8 @@ local function setup()
     local list = {}
     for i, b in ipairs(job.belts) do
       list[i] = {entity_number = i, name = b.name, position = {b.x + b.w / 2, b.y + b.h / 2}, direction = DIRS[b.dir],
-        type = b.kind == "under" and (b.enter and "input" or "output") or nil}
+        type = b.kind == "under" and (b.enter and "input" or "output") or nil, input_priority = b.input_priority, output_priority = b.output_priority,
+        filter = b.filter and {name = b.filter, quality = "normal", comparator = "="} or nil}
     end
     local bag = game.create_inventory(1)
     bag.insert({name = "blueprint", count = 1})
@@ -74,14 +75,14 @@ local function setup()
       for lane = 1, 2 do table.insert(state.exits, {e = at[x.x .. "," .. x.y], lane = lane, count = 0, x = x.x, y = x.y}) end
     end
     storage.jobs[j] = state
-    y0 = y0 + job.height + 4
+    y0 = y0 + job.height + 12  -- further than any tunnel reaches, or one that stands open would join the next layout
   end
 end
 
 script.on_event(defines.events.on_tick, function(ev)
   if not storage.jobs then setup() end
-  local counting = ev.tick > WARMUP
-  for _, job in ipairs(storage.jobs) do
+  local counting, look, empty = ev.tick > WARMUP, ev.tick % EVERY == 0, ev.tick % (2 * EVERY) == 0 or EVERY == 1
+  for _, job in ipairs(look and storage.jobs or {}) do
     for _, f in ipairs(job.feeds) do
       local line = f.e.get_transport_line(f.lane)
       if line.can_insert_at_back() then
@@ -89,7 +90,7 @@ script.on_event(defines.events.on_tick, function(ev)
         if counting then f.count = f.count + 1 end
       end
     end
-    for _, x in ipairs(job.exits) do
+    for _, x in ipairs(empty and job.exits or {}) do
       local line = x.e.get_transport_line(x.lane)
       local n = #line
       if n > 0 then
@@ -114,8 +115,11 @@ end)
 """
 
 
-def measure(specs: list[dict[str, Any]], tier: str = "transport-belt", warmup: int = 9000, ticks: int = 3600, timeout: float = 600.0) -> list[dict[tuple[int, int, int], float]]:
-    """For every spec: (x, y, lane 1 or 2) of its entries and exits -> belts that went in or out there."""
+def measure(specs: list[dict[str, Any]], tier: str = "transport-belt", warmup: int = 9000, ticks: int = 3600, timeout: float = 600.0,
+            every: int = 1) -> list[dict[tuple[int, int, int], float]]:
+    """For every spec: (x, y, lane 1 or 2) of its entries and exits -> belts that went in or out there.
+
+    `every`: ticks between two looks at the entries; with turbo belts 2 is exactly one thing on a lane, and half the work."""
     jobs = [{
         "belts": s["belts"], "feeds": s["feeds"], "exits": s["exits"],
         "width": max(b["x"] + b["w"] for b in s["belts"]), "height": max(b["y"] + b["h"] for b in s["belts"]),
@@ -127,7 +131,7 @@ def measure(specs: list[dict[str, Any]], tier: str = "transport-belt", warmup: i
         (mods / "mod-list.json").write_text(json.dumps({"mods": [{"name": n, "enabled": True} for n in ("base", "elevated-rails", "quality", "space-age")]}), encoding="utf-8")
         scenario = sandbox / "scenarios" / "bp_balancer"
         scenario.mkdir(parents=True)
-        (scenario / "balancer_data.lua").write_text("return " + _to_lua_value({"warmup": warmup, "measure": ticks, "jobs": jobs}) + "\n", encoding="utf-8")
+        (scenario / "balancer_data.lua").write_text("return " + _to_lua_value({"warmup": warmup, "measure": ticks, "every": every, "jobs": jobs}) + "\n", encoding="utf-8")
         (scenario / "control.lua").write_text(LUA + game_clock.LUA, encoding="utf-8")
         ini = sandbox / "config.ini"
         ini.write_text(f"[path]\nread-data=__PATH__executable__\\..\\..\\data\nwrite-data={str(sandbox).replace(chr(92), '/')}\n", encoding="utf-8")

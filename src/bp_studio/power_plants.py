@@ -752,7 +752,7 @@ def power_steps(kind: str, made: float) -> tuple[float | None, float | None]:
     elif kind == "fusion":
         sizes = [_fusion_net(n) for n in range(1, 60)]
     elif kind == "heating":
-        sizes = [40.0, *(80.0 * n for n in range(1, 8))]
+        sizes = [40.0 * n for n in range(1, 14)]
     else:
         return None, None
     most = next((s for s in sizes if s >= LIMITS[kind][1]), sizes[-1]) if kind in LIMITS else sizes[-1]
