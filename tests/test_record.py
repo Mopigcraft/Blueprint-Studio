@@ -1,6 +1,9 @@
 """The list a search shows keeps what is known to work."""
 import time
 
+import pytest
+
+from bp_studio import judge
 from bp_studio.models import BlueprintVariant, StudioConfig
 from bp_studio.module_search import ModuleSearch
 from bp_studio.search_state import ContinuousSimJob, SimRequest
@@ -10,11 +13,13 @@ from bp_studio.sessions import SESSION_MANAGER
 def _layout(name: str, side: int, score: float, real: float | None = None) -> BlueprintVariant:
     return BlueprintVariant.model_construct(
         variant_id=name, path_name=name, entities=[], tile_width=side, tile_height=side, items_per_sec=1.0, power_mw=0.0, score=score,
-        score_breakdown=None, real_items_per_sec=real, simulated_items_per_sec=None, products=[], strategy_tag="none|vlsi_2d", flow_problems=[],
+        score_breakdown=None, real_items_per_sec=real, simulated_items_per_sec=real, products=[], strategy_tag="none|vlsi_2d", flow_problems=[],
     )
 
 
-def test_a_layout_that_held_in_the_game_stays_on_the_list_when_smaller_untested_ones_come():
+@pytest.mark.parametrize("no_game", [False, True])  # with Factorio, and with the simulator alone
+def test_a_layout_that_held_in_the_game_stays_on_the_list_when_smaller_untested_ones_come(monkeypatch, no_game):
+    monkeypatch.setattr(judge, "alone", lambda: no_game)
     sim = ContinuousSimJob("s", SimRequest(config=StudioConfig(target_recipe="rocket-part", target_items_per_sec=1.0)))
     found = {f"small{i}": _layout(f"small{i}", 10 + i, i) for i in range(4)}
     found["held"] = _layout("held", 20, 100.0, real=1.8)
